@@ -12,7 +12,7 @@ const execute = promisify(execFile);
 const sourceSchema = z.object({ url: z.url().refine(value => { const u=new URL(value); return ['http:','https:'].includes(u.protocol) && !u.username && !u.password; }), headers: z.record(z.string().regex(/^[A-Za-z0-9-]+$/), z.string().max(4096).refine(v=>!/[\r\n]/.test(v))).default({}) });
 const inputSchema = sourceSchema.extend({ id:z.string().uuid(), position:z.number().finite().nonnegative().default(0), audio:z.string().nullable().default(null), speed:z.number().min(0.25).max(4).default(1), forceVideo:z.boolean().default(false), conversionEnabled:z.boolean().default(true) });
 const PROTOCOLS = 'http,https,tcp,tls,crypto';
-export async function createMediaService({ directory, binaries }) {
+export async function createMediaService({ directory, binaries, probeTimeout = 30000 }) {
   await rm(directory, { recursive:true, force:true }); await mkdir(directory, { recursive:true });
   const suffix = process.platform === 'win32' ? '.exe' : '';
   const ffmpeg = join(binaries, 'ffmpeg'+suffix), ffprobe = join(binaries,'ffprobe'+suffix);
@@ -120,12 +120,13 @@ export async function createMediaService({ directory, binaries }) {
     if(probeCache.has(key))return probeCache.get(key);
     const controller = new AbortController(); probes.set(input.id, controller);
     let stdout;
-    try { ({stdout}=await execute(ffprobe,[...networkArgs(input),'-v','error','-show_streams','-show_format','-of','json',input.url],{signal:controller.signal,timeout:30000,maxBuffer:2*1024*1024,windowsHide:true})); }
+    try { ({stdout}=await execute(ffprobe,[...networkArgs(input),'-v','error','-show_streams','-show_format','-of','json',input.url],{signal:controller.signal,timeout:probeTimeout,maxBuffer:2*1024*1024,windowsHide:true})); }
     catch (error) {
+      if (controller.signal.aborted) throw new Error('Playback cancelled');
       const detail = String(error.stderr ?? error.message ?? '');
       const status = detail.match(/(?:HTTP(?: error)?|Server returned)\s*([45](?:\d|x){2})/i)?.[1];
       const reason = status ? 'The provider returned HTTP '+status+(status==='404'?' (video link not found).':'.')
-        : /timed? ?out|ETIMEDOUT/i.test(detail) ? 'The provider took too long to respond.'
+        : error.killed || /timed? ?out|ETIMEDOUT/i.test(detail) ? 'The provider took too long to respond.'
         : /resolve|ENOTFOUND/i.test(detail) ? 'The provider address could not be reached.'
         : /refused|reset|unreachable|network|I\/O error/i.test(detail) ? 'The network connection to the provider failed.'
         : 'The provider did not return a readable video.';
