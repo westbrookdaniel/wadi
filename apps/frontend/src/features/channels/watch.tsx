@@ -5,13 +5,12 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { Artwork } from '@/components/artwork'
 import { ErrorState } from '@/components/status'
 import { Button } from '@/components/ui/button'
-import { rankStreams } from '@/features/media/detail/auto-pick'
 import { ChannelPlaybackContext, type ChannelPlayer } from '@/features/media/detail/player/channel-playback'
 import { localFailure } from '@/features/media/detail/provider-status'
 import { shouldAsk } from '@/features/media/detail/player/still-watching'
 import { StillWatching } from '@/features/media/detail/player/still-watching-screen'
 import type { PlayableStream, PlaybackTarget } from '@/features/media/detail/types'
-import { useSourceRanking } from '@/features/media/detail/use-source-ranking'
+import { useSourcePick } from '@/features/media/detail/use-source-pick'
 import { useStreams } from '@/features/media/detail/use-streams'
 import { usePlayerFullscreen } from '@/lib/keyboard'
 import { cn } from '@/lib/utils'
@@ -100,20 +99,12 @@ function TunedProgramme({ tuned, channel, ...shared }: Shared & { tuned: Tuned; 
     return { mediaType: item.media.type, mediaId: item.media.id, videoId: item.video, channel: true, episodeContext: item.video ? { season: season ? Number(season) : null, episode: episode ? Number(episode) : null, title: item.title ?? '' } : null }
   }, [item])
   const { settings, ready } = usePlaybackDefaults()
-  const context = useSourceRanking(target)
   const streams = useStreams(target.mediaType, target.videoId ?? target.mediaId, ready)
-  const best = ready ? rankStreams(streams.data, settings, context).find(row => row.eligible)?.stream : undefined
-  const [patient, setPatient] = useState(true)
+  const { pick } = useSourcePick(streams, target)
   const [sourcesOpen, setSourcesOpen] = useState(false)
-  const waiting = Boolean(best) && streams.isFetching && patient
-  useEffect(() => {
-    if (!best) return
-    const timer = window.setTimeout(() => setPatient(false), 4000)
-    return () => window.clearTimeout(timer)
-  }, [Boolean(best)]) // eslint-disable-line react-hooks/exhaustive-deps
   // Where to join is decided when a source is ready, not when the search for one began.
   const [playing, setPlaying] = useState<{ stream: PlayableStream; startAt: number } | null>(null)
-  if (!playing && best && !waiting) setPlaying({ stream: best, startAt: !tuned.live ? 0 : channel.mode === 'waits' ? channel.position ?? 0 : Math.max(0, unixTime() - item.start) })
+  if (!playing && pick) setPlaying({ stream: pick.stream, startAt: !tuned.live ? 0 : channel.mode === 'waits' ? channel.position ?? 0 : Math.max(0, unixTime() - item.start) })
   const searched = ready && !streams.isFetching && (streams.isSuccess || streams.isError)
 
   const { send, finish, markWatched } = useProgrammeReports(channel, item)
@@ -128,7 +119,7 @@ function TunedProgramme({ tuned, channel, ...shared }: Shared & { tuned: Tuned; 
   }, [finish, onNext])
 
   if (!playing || unavailable) return <Screen>
-    {unavailable || searched && !best ? <Failure tuned={tuned} channel={channel} {...shared} /> : <Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} />}
+    {unavailable || searched && !pick ? <Failure tuned={tuned} channel={channel} {...shared} /> : <Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} />}
     <ChannelList {...shared} open={shared.surfing.listOpen} />
   </Screen>
   const playback = {

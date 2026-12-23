@@ -24,7 +24,7 @@ it('lists what was tried, why it failed and what is left', () => {
   expect(screen.getByRole('heading', { name: 'None of these would start' })).toBeInTheDocument()
   expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual([expect.stringContaining('4K Dolby VisionNo response after 8 seconds'), expect.stringContaining("1080p WEB-DLCouldn't play this video")])
   expect(container.textContent).not.toContain('secret')
-  fireEvent.click(screen.getByRole('button', { name: /1080p WEB-DL HEVC.*2\.6 GB/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^1080p WEB-DL HEVC.*2\.6 GB/ }))
   expect(onSelect).toHaveBeenCalledWith(untried)
   fireEvent.click(screen.getByRole('button', { name: 'Try these again' }))
   fireEvent.click(screen.getByRole('button', { name: 'All sources' }))

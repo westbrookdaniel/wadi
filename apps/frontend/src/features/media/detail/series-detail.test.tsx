@@ -207,7 +207,7 @@ describe("SeriesDetailPage", () => {
       episodeId: "s2e1",
     });
 
-    await userEvent.click(within(screen.getByLabelText('Available streams')).getByRole('button', { name: 'Back' }));
+    await userEvent.click(within(screen.getByLabelText('Available sources')).getByRole('button', { name: 'Back' }));
     expect(onSelectionChange).toHaveBeenCalledWith({
       season: 2,
       episodeId: null,
@@ -245,7 +245,7 @@ it('keeps the linked provider ID selected after duplicate episodes merge', async
   const page = renderSeriesDetailPage({ preferredVideoId: 'provider-b:2:1' })
   try {
     await waitFor(() => expect(apiRequestMock).toHaveBeenCalledWith('/api/streams/series/provider-b%3A2%3A1?addon_id=b', expect.objectContaining({ signal: expect.any(AbortSignal) })))
-    expect(within(screen.getByLabelText('Available streams')).getByRole('button', { name: 'Back' })).toBeInTheDocument()
+    expect(within(screen.getByLabelText('Available sources')).getByRole('button', { name: 'Back' })).toBeInTheDocument()
     expect(screen.getByText('Merged premiere')).toBeInTheDocument()
   } finally { page.unmount(); useAppStore.getState().setActiveProfileId(null) }
 })

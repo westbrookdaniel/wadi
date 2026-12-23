@@ -351,7 +351,7 @@ function MediaRoute() {
     }
     if (!useDeviceStore.getState().tvMode && playbackPrefs.data.stream_action === 'external') {
       const url = getStreamUrl(stream)
-      if (!url) { setLaunchFailure({ stream, message: 'This stream has no playable link.' }); return }
+      if (!url) { setLaunchFailure({ stream, message: 'This source has no link to play.' }); return }
       externalLaunch.launch(stream, () => openExternalPlayback(url, playbackPrefs.data!))
       return
     }
@@ -389,7 +389,7 @@ function MediaRoute() {
           onNavigate={(path) => navigate({ to: path })}
         >
           <Dialog open={Boolean(launchFailure)} onOpenChange={open => { if (!open) externalLaunch.dismiss() }}>
-            <DialogContent><DialogTitle>Open stream</DialogTitle><DialogDescription>{launchFailure?.message}</DialogDescription>
+            <DialogContent><DialogTitle>Open source</DialogTitle><DialogDescription>{launchFailure?.message}</DialogDescription>
               <SettingsSelect aria-label="External player" value={chosenPlayer} onValueChange={value => { setChosenPlayer(value); externalLaunch.clearMessage() }}>{externalPlayers.filter(player => player.id !== 'custom').map(player => <option key={player.id} value={player.id}>{player.label}</option>)}</SettingsSelect>
               <Button onClick={() => {
                 const url = launchFailure ? getStreamUrl(launchFailure.stream) : null

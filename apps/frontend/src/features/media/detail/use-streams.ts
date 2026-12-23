@@ -1,6 +1,8 @@
-import { useQueries, useQuery, type QueryClient } from '@tanstack/react-query'
+import { useCallback, useMemo } from 'react'
+import { useQueries, useQuery, type QueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { addonsQuery, streamsQuery } from '@/api/queries'
 import type { AddonRecord } from '@/api/types'
+import type { PlayableStream } from './types'
 
 export function streamAddons(addons: AddonRecord[], type: string, id: string) {
   return addons.filter(addon => addon.manifest.resources?.some(resource => {
@@ -10,27 +12,32 @@ export function streamAddons(addons: AddonRecord[], type: string, id: string) {
   }))
 }
 
+export type Sources = ReturnType<typeof useStreams>
+
 // Separate cache entries let each provider publish or retain its own results.
 export function useStreams(type: string, id: string, enabled = true) {
-  const addons = useQuery({ ...addonsQuery(), enabled })
-  const providers = streamAddons(addons.data ?? [], type, id)
+  const { data, error, isFetching, isSuccess, isError, refetch } = useQuery({ ...addonsQuery(), enabled })
+  const providers = useMemo(() => streamAddons(data ?? [], type, id), [data, type, id])
   return useQueries({
     queries: providers.map(addon => streamsQuery(type, id, enabled, addon.id)),
-    combine: results => ({
+    // Kept between renders, or a list of several hundred is put together again on every one.
+    combine: useCallback((results: UseQueryResult<PlayableStream[]>[]) => ({
       data: results.flatMap(result => result.data ?? []),
-      isFetching: enabled && (addons.isFetching || results.some(result => result.isFetching)),
-      isSuccess: addons.isSuccess && (results.length === 0 || results.some(result => result.isSuccess)),
-      isError: addons.isError || results.some(result => result.isError),
-      error: addons.error,
-      failures: results.flatMap((result, index) => result.error ? [{
-        id: providers[index].id,
-        provider: providers[index].manifest.name ?? providers[index].id,
-        message: result.error.message,
-        isRetrying: result.isFetching,
+      addons: results.map((result, index) => ({
+        addon: providers[index],
+        name: providers[index].manifest.name ?? providers[index].id,
+        state: result.isFetching && (!result.data || result.error) ? 'searching' as const : result.error ? 'failed' as const : 'done' as const,
+        message: result.error?.message ?? null,
         onRetry: () => { void result.refetch() },
-      }] : []),
-      refetch: () => addons.error ? addons.refetch() : Promise.allSettled(results.map(result => result.refetch())),
-    }),
+      })),
+      isFetching: enabled && (isFetching || results.some(result => result.isFetching)),
+      /** Some addon has yet to give its first answer. Looking again for more is not that. */
+      isSearching: enabled && (isFetching && !data || results.some(result => result.isFetching && !result.data)),
+      isSuccess: isSuccess && (results.length === 0 || results.some(result => result.isSuccess)),
+      isError: isError || results.some(result => result.isError),
+      error,
+      refetch: () => error ? refetch() : Promise.allSettled(results.map(result => result.refetch())),
+    }), [providers, enabled, data, error, isFetching, isSuccess, isError, refetch]),
   })
 }
 

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StreamPlaybackPage } from '../stream-playback-page'
@@ -50,12 +50,54 @@ function show(series = false) {
 it('switches to the requested resolution at the paused position and retains the playback session', async () => {
   const view = show()
   await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ url: sources[0].url })))
-  fireEvent.click(screen.getByRole('button', { name: 'Quality & sources' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
   const quality = await screen.findByRole('combobox', { name: 'Playback quality' })
   await waitFor(() => expect(quality).toBeEnabled())
   fireEvent.change(quality, { target: { value: '720' } })
   await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ url: sources[1].url, savedPosition: 42, watched: false, autoPlay: false })))
   expect(view.change).toHaveBeenCalledWith(expect.objectContaining({ url: sources[1].url }), expect.objectContaining({ mediaId: 'film' }))
+  view.unmount(); view.client.clear()
+})
+
+it('offers the sources beside the video, with the one playing first and a fix that keeps the place', async () => {
+  const view = show()
+  await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ url: sources[0].url })))
+  const open = screen.getByRole('button', { name: 'Sources' })
+  open.focus(); fireEvent.click(open)
+  const drawer = within(await screen.findByRole('dialog', { name: 'Sources' }))
+  expect(open).toHaveAttribute('aria-expanded', 'true')
+  expect(drawer.getByText('Playing now')).toBeInTheDocument()
+  // The player beside it is still there to use.
+  expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument()
+  await waitFor(() => expect(document.querySelectorAll('[data-source]')).toHaveLength(1))
+  expect(drawer.getByRole('button', { name: 'Something else: Next best match' })).toBeInTheDocument()
+  expect(drawer.queryByRole('button', { name: /Wrong language|Subtitles/ })).toBeNull()
+  fireEvent.click(drawer.getByRole('button', { name: 'Keeps buffering: 720p' }))
+  await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ url: sources[1].url, savedPosition: 42, autoPlay: false })))
+  expect(screen.queryByRole('dialog', { name: 'Sources' })).toBeNull()
+  view.unmount(); view.client.clear()
+})
+
+it('starts the next episode with one source, without waiting for every addon', async () => {
+  useAutoPlayback.getState().update({ autoplayNext: true, preferredResolution: 1080 })
+  mocks.time = 1000
+  const hd = { url: 'https://example.test/two-hd', name: '[RD+]', title: '1080p' }, small = { url: 'https://example.test/two-small', name: '[RD+]', title: '720p' }
+  const original = mocks.request.getMockImplementation()!, slow = Promise.withResolvers<unknown>(), late = Promise.withResolvers<unknown>()
+  mocks.request.mockImplementation((path: string, options?: { body?: unknown }) => {
+    if (path === '/api/addons') return Promise.resolve({ items: ['fast', 'slow', 'late'].map(id => ({ id, manifest: { name: id, resources: ['stream'], types: ['series'] } })) })
+    if (path.includes('/streams/series/two')) return path.endsWith('fast') ? Promise.resolve({ responses: [{ addon_id: 'fast', response: { streams: [small] } }] }) : path.endsWith('slow') ? slow.promise : late.promise
+    return original(path, options)
+  })
+  const view = show(true); await waitFor(() => expect(requested('/streams/series/one')).toBeGreaterThan(0)); end()
+  fireEvent.click(screen.getByRole('button', { name: /now|Play next|Continue/i }))
+  await waitFor(() => expect(requested('/streams/series/two')).toBe(3))
+  await act(() => new Promise(resolve => setTimeout(resolve, 50)))
+  expect(view.change).not.toHaveBeenCalled()
+  // Everything that was asked for, so the third addon has no say.
+  await act(async () => slow.resolve({ responses: [{ addon_id: 'slow', response: { streams: [hd] } }] }))
+  await waitFor(() => expect(view.change).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ url: hd.url }), expect.objectContaining({ videoId: 'two' })))
+  await act(async () => late.resolve({ responses: [{ addon_id: 'late', response: { streams: [{ ...hd, url: 'https://example.test/two-late' }] } }] }))
+  expect(view.change).toHaveBeenCalledOnce()
   view.unmount(); view.client.clear()
 })
 

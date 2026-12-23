@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils";
 import { useAppStore } from '@/store/app-store'
 import { readLastSeason, saveLastSeason, formatEpisodeReleaseDate } from './series-url-state'
 import { DetailShell } from "./detail-shell";
-import { DetailStreamControls } from "./detail-stream-controls";
+import { SourceList, SourcesHeading } from "./source-list";
 import type { Episode, PlaybackTarget, PlayableStream } from "./types";
 
 type SeriesStep = "episodes" | "streams";
@@ -128,11 +128,11 @@ export function SeriesDetailPage({
       detailsLoading={detailsLoading}
       onBack={onBack}
       sideLabel={
-        step === "streams" ? "Available streams" : "Available episodes"
+        step === "streams" ? "Available sources" : "Available episodes"
       }
       sideTitle={
         step === "streams" && selectedEpisode ? (
-          <span className="flex items-center gap-3">
+          <SourcesHeading sources={streams}><span className="flex items-center gap-3">
             <Button
               data-tv-back
               aria-label="Back"
@@ -150,20 +150,15 @@ export function SeriesDetailPage({
               Back
             </Button>
             <span className="min-w-0">{selectedEpisode.title}</span>
-          </span>
+          </span></SourcesHeading>
         ) : "Episodes"
       }
       sideContent={
         step === "streams" && selectedEpisode ? (
-          <div className="flex min-h-0 flex-1 flex-col gap-3">
-            <DetailStreamControls
+            <SourceList
               key={`${media.id}:${selectedEpisodeId ?? selectedEpisode.id}`}
               target={{ mediaType: media.type, mediaId: media.id, videoId: selectedEpisode.id, episodeContext: selectedEpisode }}
-              error={streams.error}
-          failures={streams.failures}
-              onRetry={() => void streams.refetch()}
-              streams={streams.data ?? []}
-              isLoading={streams.isFetching}
+              sources={streams}
               onPlay={(stream) =>
                 onPlay(stream, {
                   mediaType: media.type,
@@ -179,7 +174,6 @@ export function SeriesDetailPage({
                 })
               }
             />
-          </div>
         ) : !episodes.length && (episodeCatalog.isLoading || detailsLoading) ? (
           <EpisodeListSkeleton />
         ) : (

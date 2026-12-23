@@ -19,7 +19,12 @@ export function rankStreams(streams: PlayableStream[], settings: AutoPlaybackSet
   // Some addons never say how a source starts. Leaving all of theirs out would look like finding nothing.
   const speaks = only && automatic ? new Set(streams.filter(saysHowItStarts).map(stream => stream.addon_id)) : null
   const excluded = settings.excludedWords.split(',').map(word => word.trim().toLowerCase()).filter(Boolean)
+  const seen = new Map<string, number>()
   return streams.map((stream, index) => {
+    // The same source keeps its key when slower addons answer or its link is made anew.
+    const words = [stream.addon_id, stream.name, stream.title, stream.description, stream.behaviorHints?.filename].join('|')
+    const copy = seen.get(words) ?? 0
+    seen.set(words, copy + 1)
     const metadata = parseStreamMetadata(stream)
     const resolution = metadata.resolution.value
     const size = metadata.sizeBytes.value
@@ -45,7 +50,7 @@ export function rankStreams(streams: PlayableStream[], settings: AutoPlaybackSet
     const reliability = settings.learnSourceReliability && context.reliability ? context.reliability(stream) : 0
     score += reliability
     return {
-      stream, index, score, start, sameRelease, preferredAddon, reliability,
+      key: `${words}|${copy}`, stream, index, score, start, sameRelease, preferredAddon, reliability,
       /** Wadi may start this by itself. */
       eligible: direct && allowed && startsWell,
       /** Kept out by a rule. One that only has to download first is not: it has a place of its own. */
@@ -54,11 +59,11 @@ export function rankStreams(streams: PlayableStream[], settings: AutoPlaybackSet
   }).sort((a, b) => Number(b.eligible) - Number(a.eligible)
     || Number(a.start === 'download') - Number(b.start === 'download')
     || (settings.cachedMode === 'any' ? 0 : Number(b.start === 'ready') - Number(a.start === 'ready'))
-    || b.score - a.score || a.index - b.index)
+    || b.score - a.score || Number(b.start === 'ready') - Number(a.start === 'ready') || a.index - b.index)
 }
 
 /** How long a choice waits for slower addons, counted from when there was one to make. */
-const patience = { none: 0, usual: 4000, poor: 12_000 }
+export const patience = { none: 0, usual: 4000, poor: 12_000 }
 /**
  * Nothing slower could improve on a ready source with everything asked for. One that falls well short waits for
  * every addon, which the server gives ten seconds each. The rest wait a moment.
