@@ -74,6 +74,8 @@ test('an unknown email gets the same answers, the same limits and no account', a
 test('a slow or failing email shows in neither the answer nor its timing, and is logged without details', async t => {
   let release; const held = new Promise(resolve => { release = resolve; });
   const warnings = []; t.mock.method(console, 'warn', (...values) => warnings.push(JSON.stringify(values)));
+  // How Vercel keeps a function running for work left after the answer.
+  const context = Symbol.for('@vercel/request-context'), left = []; globalThis[context] = { get: () => ({ waitUntil: work => left.push(work) }) }; t.after(() => { delete globalThis[context]; });
   const { ask, finish, login, db } = await start(t, {
     sendResetCode: async ({ code }) => { await held; throw new Error(`refused ${email} ${code}`); },
     sendPasswordChanged: async () => { throw new Error(`refused ${email}`); },
@@ -82,6 +84,7 @@ test('a slow or failing email shows in neither the answer nor its timing, and is
   release();
   await db.run('UPDATE password_resets SET code_hash=?', digest(challenge + email + '12345678'));
   assert.equal((await finish(challenge, '12345678')).status, 200); assert.equal((await login(next)).status, 200);
+  assert.equal(left.length, 2); await Promise.all(left);
   assert.deepEqual(warnings, Array(2).fill('["Password email not sent",{"reason":"Error"}]'));
 });
 
