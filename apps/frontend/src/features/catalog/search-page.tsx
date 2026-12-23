@@ -52,6 +52,7 @@ export function SearchPage({ onOpenMedia }: { onOpenMedia: (media: MediaPreview)
         <Input
           ref={searchInput}
           className="min-h-[50px] border-0 bg-transparent px-0 focus-visible:ring-0 [&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none"
+          id="catalog-search"
           type="search"
           aria-label="Search films and series"
           maxLength={120}
