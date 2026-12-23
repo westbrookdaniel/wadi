@@ -40,20 +40,21 @@ export function createPlan(data, input, { seekable = true, playlist = false } = 
   // Copied audio can only start where copied video does, so converting one converts both.
   const copyAudio = audio?.codec_name === 'aac' && (!video || copyVideo);
   const convertsVideo = Boolean(video) && !copyVideo, convertsAudio = Boolean(audio) && !copyAudio;
+  const startTime = Number(data.format?.start_time) || 0, length = Number(data.format?.duration) || 0;
   return {
     video, audio, audioTracks, subtitles, textSubtitles, copyVideo, copyAudio,
     mode: direct ? 'direct' : convertsVideo ? 'video' : convertsAudio ? 'audio' : 'remux',
     needsConversion: !direct && (convertsVideo || convertsAudio && audio.codec_name !== 'aac'),
     hdr: HDR_TRANSFERS.includes(video?.color_transfer),
-    startTime: Number(data.format?.start_time) || 0,
-    duration: Number(data.format?.duration) || 0,
+    startTime,
+    // A Matroska file that does not count from zero gives the time it ends at as its length.
+    duration: containers.includes('matroska') && length > startTime ? length - startTime : length,
     seekable,
   };
 }
 
 function videoArgs(plan, encoder) {
-  // Blu-ray style H.264 can begin at a keyframe that FFmpeg sends without the headers decoders need.
-  if (plan.copyVideo) return ['-c:v', 'copy', ...(plan.video.codec_name === 'h264' ? ['-bsf:v', 'h264_mp4toannexb,dump_extra=freq=keyframe'] : [])];
+  if (plan.copyVideo) return ['-c:v', 'copy'];
   // 1080p keeps slower computers ahead of playback, and suits these bitrates better than 4K.
   const filters = ["scale=w='trunc(min(1920,iw)/2)*2':h=-2"];
   // Without this, HDR colours look grey and washed out once converted.
@@ -75,10 +76,13 @@ export function converterArgs(plan, { input, network, output, encoder, position,
     // Copied video starts at the keyframe before the position, and its audio must start there too.
     // Without byte ranges there is no skipping ahead: read from the top and drop what comes before.
     ...(plan.seekable ? [...(plan.copyVideo || !plan.video ? ['-noaccurate_seek'] : []), ...seek] : []),
-    '-i', input, '-copyts'];
-  const skip = plan.seekable || !position ? [] : ['-ss', String(position + plan.startTime)];
-  // Files need not count from zero, and dropping the start of the output resets its clock.
-  const clock = [...skip, '-output_ts_offset', String(skip.length ? position : -plan.startTime)];
+    '-i', input];
+  // After a skip only the file's own clock says where the keyframe was, and that need not count from zero.
+  // Reading from the top, FFmpeg counts from zero itself, and dropping the start of an output resets its clock.
+  const skipped = plan.seekable && position > 0;
+  if (skipped) args.push('-copyts');
+  const subtitleClock = skipped ? ['-output_ts_offset', String(-plan.startTime)] : [];
+  const clock = plan.seekable || !position ? subtitleClock : ['-ss', String(position), '-output_ts_offset', String(position)];
   if (plan.video) args.push('-map', `0:${plan.video.index}`, ...videoArgs(plan, encoder));
   if (plan.audio) {
     const count = Math.min(plan.audio.channels || 2, channels);
@@ -86,23 +90,47 @@ export function converterArgs(plan, { input, network, output, encoder, position,
   }
   args.push('-sn', '-dn', ...clock, '-max_muxing_queue_size', '2048', '-muxdelay', '0', '-muxpreload', '0', '-f', 'hls', '-hls_time', '4', '-hls_list_size', '24',
     '-method', 'PUT', '-http_persistent', '0', '-hls_segment_filename', output('segment%d.ts'), output('index.m3u8'));
-  // Text subtitles inside the file arrive alongside the video, as one growing WebVTT each.
-  for (const stream of plan.textSubtitles) args.push('-map', `0:${stream.index}`, ...clock, '-c:s', 'webvtt', '-flush_packets', '1', '-method', 'PUT', '-f', 'webvtt', output(`subtitle${stream.index}.vtt`));
+  // Text subtitles inside the file arrive alongside the video, as one growing WebVTT each. They keep any
+  // lines from before the position, because dropping those would reset their clock too.
+  for (const stream of plan.textSubtitles) args.push('-map', `0:${stream.index}`, ...subtitleClock, '-c:s', 'webvtt', '-flush_packets', '1', '-method', 'PUT', '-f', 'webvtt', output(`subtitle${stream.index}.vtt`));
   return args;
+}
+
+/** What each MPEG-TS packet carries, and whether a new frame or block of sound begins there. */
+function* payloads(ts) {
+  for (let start = 0; start + 188 <= ts.length; start += 188) {
+    const at = start + 4 + (ts[start + 3] & 32 ? 1 + ts[start + 4] : 0);
+    if (ts[start] !== 0x47 || !(ts[start + 3] & 16) || at >= start + 188) continue;
+    const data = ts.subarray(at, start + 188);
+    yield { pid: ts.readUInt16BE(start + 1) & 0x1fff, data, begins: Boolean(ts[start + 1] & 64) && data.length >= 14 && data.readUIntBE(0, 3) === 1 };
+  }
 }
 
 /** The time that players line up with zero: the earliest timestamp in an MPEG-TS segment, which need not be the first. */
 export function firstTimestamp(ts) {
   let earliest = Infinity;
-  const read = at => (ts[at] >> 1 & 7) * 2 ** 30 + ((ts[at + 1] << 7 | ts[at + 2] >> 1) * 2 ** 15) + (ts[at + 3] << 7 | ts[at + 4] >> 1);
-  for (let start = 0; start + 188 <= ts.length; start += 188) {
-    if (ts[start] !== 0x47 || !(ts[start + 1] & 64)) continue;
-    let at = start + 4;
-    if (ts[start + 3] & 32) at += 1 + ts[at];
-    if (at + 14 > start + 188 || ts.readUIntBE(at, 3) !== 1 || !(ts[at + 7] & 128)) continue;
-    earliest = Math.min(earliest, read(at + 9) / 90000);
+  for (const { data, begins } of payloads(ts)) {
+    if (!begins || !(data[7] & 128)) continue;
+    earliest = Math.min(earliest, ((data[9] >> 1 & 7) * 2 ** 30 + ((data[10] << 7 | data[11] >> 1) * 2 ** 15) + (data[12] << 7 | data[13] >> 1)) / 90000);
   }
   return Number.isFinite(earliest) ? earliest : null;
+}
+
+/** Whether H.264 begins with a frame that Chromium agrees to start from. Blu-ray and broadcast video often refers back past its keyframes. */
+export function startsCleanly(ts) {
+  let video;
+  const frame = [];
+  for (const { pid, data, begins } of payloads(ts)) {
+    if (begins && video === pid) break;
+    if (begins && !video && (data[3] & 0xf0) === 0xe0) video = pid;
+    if (video === pid) frame.push(data);
+  }
+  const bytes = Buffer.concat(frame);
+  for (let at = bytes.indexOf('\0\0\x01', 6, 'latin1'); at >= 0; at = bytes.indexOf('\0\0\x01', at + 3, 'latin1')) {
+    const type = bytes[at + 3] & 31;
+    if (type === 1 || type === 5) return type === 5;
+  }
+  return true;
 }
 
 const trackDetails = stream => ({ id: String(stream.index), label: stream.tags?.title ?? stream.tags?.language ?? '', language: stream.tags?.language ?? '' });

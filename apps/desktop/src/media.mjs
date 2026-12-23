@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { createSource, forwardedHeaders, httpReason } from './source.mjs';
-import { converterArgs, createPlan, describeAudio, describeSubtitles, firstTimestamp } from './plan.mjs';
+import { converterArgs, createPlan, describeAudio, describeSubtitles, firstTimestamp, startsCleanly } from './plan.mjs';
 const execute = promisify(execFile);
 const sourceSchema = z.object({ url: z.url().refine(value => { const u=new URL(value); return ['http:','https:'].includes(u.protocol) && !u.username && !u.password; }), headers: z.record(z.string().regex(/^[A-Za-z0-9-]+$/), z.string().max(4096).refine(v=>!/[\r\n]/.test(v))).default({}) });
 const inputSchema = sourceSchema.extend({
@@ -29,6 +29,9 @@ function playlistStatus(detail) {
   const status = detail.match(/(?:HTTP(?: error)?|Server returned)\s*([45](?:\d|x){2})/i)?.[1];
   return status && (Number(status) || status);
 }
+// The Linux build carries its own C library, which crashes on the system's character set modules. Every
+// MPEG-TS file and live channel asks for one to read its name, and does without when there are none.
+const TOOLS = { windowsHide: true, ...(process.platform === 'linux' ? { env: { ...process.env, GCONV_PATH: '/nonexistent' } } : {}) };
 const FAILURES = {
   conversionOff: 'This stream needs audio or video conversion. Enable conversion in device settings or choose another stream.',
   disk: 'This computer has run out of disk space for playback.',
@@ -65,6 +68,8 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
   const secret = randomBytes(32).toString('base64url');
   const producerSecret = randomBytes(32).toString('base64url');
   const jobs = new Map(), resources = new Map(), probeCache = new Map(), inputs = new Map();
+  /** Videos that Chromium cannot pick up partway through unless they are converted. */
+  const uncopyable = new Set();
   let closed = false, hardwareFailed = false;
   /** Sessions still being opened, each with the signal that cancels it. */
   const opening = new Map();
@@ -136,7 +141,15 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
         if (req.headers.expect === '100-continue') res.writeContinue();
         const path = join(job.path, file);
         const bytes = await store(req, path + '.upload', SEGMENT_BYTES, job.abort.signal);
-        if (job.offset === null) await readOffset(job, path + '.upload');
+        const start = await readStart(path + '.upload');
+        if (job.plan.copyVideo && job.plan.video.codec_name === 'h264' && !startsCleanly(start)) {
+          uncopyable.add(job.key);
+          // Until the player has something, the converter can start again unnoticed.
+          if (job.begin === null) job.process.kill('SIGKILL');
+          else fail(job, job.input.conversionEnabled ? FAILURES.converter : FAILURES.conversionOff, job.input.conversionEnabled);
+          res.destroy(); return;
+        }
+        job.offset ??= firstTimestamp(start) ?? job.start;
         await rename(path + '.upload', path);
         job.sizes.set(file, bytes);
       }
@@ -146,12 +159,11 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
       throw error;
     } finally { release(); }
   }
-  async function readOffset(job, path) {
+  async function readStart(path) {
     const file = await open(path);
     try {
       const { buffer, bytesRead } = await file.read(Buffer.alloc(4 * 1024 * 1024), 0, 4 * 1024 * 1024, 0);
-      const first = firstTimestamp(buffer.subarray(0, bytesRead));
-      job.offset = first ?? job.start;
+      return buffer.subarray(0, bytesRead);
     } finally { await file.close(); }
   }
 
@@ -201,6 +213,8 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
   const address=`127.0.0.1:${server.address().port}`, base=`http://${address}/${secret}`;
   const inputUrl = id => `http://${address}/${producerSecret}/${id}/input`;
   const networkArgs = (input, source) => ['-protocol_whitelist',PROTOCOLS,
+    // Newer FFmpeg does not look inside a file for a playlist that its name and type do not mention.
+    ...(source?.playlist === 'hls' ? ['-f','hls'] : []),
     // Everything else is read through this service, which has its own shorter limits.
     ...(source?.playlist ? ['-rw_timeout','15000000'] : []),
     ...(source?.playlist && forwardedHeaders(input.headers).length ? ['-headers',forwardedHeaders(input.headers).map(([k,v])=>`${k}: ${v}\r\n`).join('')] : [])];
@@ -208,7 +222,7 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
   const probe = async (input, source, key, signal) => {
     if(probeCache.has(key)){const {data,...facts}=probeCache.get(key);Object.assign(source,facts);return data;}
     try {
-      const inspect = address => execute(ffprobe,[...networkArgs(input, source),'-v','error','-show_streams','-show_format','-of','json',address],{signal,timeout:probeTimeout,maxBuffer:2*1024*1024,windowsHide:true});
+      const inspect = address => execute(ffprobe,[...networkArgs(input, source),'-v','error','-show_streams','-show_format','-of','json',address],{...TOOLS,signal,timeout:probeTimeout,maxBuffer:2*1024*1024});
       let result;
       try { result = await inspect(inputUrl(input.id)); }
       // FFmpeg opens a playlist by its own address, so that its headers go to the provider.
@@ -231,11 +245,11 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
   };
 
   const describe = (job, plan, url) => ({ id: job.id, url, duration: plan.duration, offset: job.segments[0]?.start ?? 0, position: job.begin, hasVideo: Boolean(plan.video), hasAudio: Boolean(plan.audio),
-    audioTracks: describeAudio(plan), selectedAudioTrackId: plan.audio ? String(plan.audio.index) : null, mode: plan.mode, live: job.source.playlist && !plan.duration,
+    audioTracks: describeAudio(plan), selectedAudioTrackId: plan.audio ? String(plan.audio.index) : null, mode: plan.mode, live: Boolean(job.source.playlist) && !plan.duration,
     subtitles: describeSubtitles(plan).map(track => ({ ...track, url: track.text && plan.mode !== 'direct' ? `${base}/session/${job.id}/subtitle${track.id}.vtt` : null })) });
 
-  function convert(job, input, encoder) {
-    const plan = job.plan;
+  function convert(job, encoder) {
+    const { plan, input } = job;
     const args = converterArgs(plan, {
       input: job.source.playlist ? input.url : inputUrl(job.id), network: networkArgs(input, job.source), encoder,
       position: job.start, channels: input.audioChannels,
@@ -246,7 +260,7 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
     // A failed attempt can leave an empty segment behind.
     job.segments=[];job.sizes.clear();job.offset=null;
     const converting=Boolean(plan.video)&&!plan.copyVideo, hardware=converting&&encoder!=='libx264';
-    const child=spawn(ffmpeg,args,{stdio:['ignore','ignore','pipe'],windowsHide:true});job.process=child;job.encoder=plan.video?(converting?encoder:'copy'):null;
+    const child=spawn(ffmpeg,args,{...TOOLS,stdio:['ignore','ignore','pipe']});job.process=child;job.encoder=plan.video?(converting?encoder:'copy'):null;
     let detail = '';
     child.stderr.setEncoding('utf8').on('data', text => { detail = (detail + text).slice(-4096); });
     child.on('error',()=>fail(job, FAILURES.start));
@@ -261,19 +275,19 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
         const status = job.source.playlist && playlistStatus(detail);
         if (status) { fail(job, httpReason(status)); return; }
         // Every system words a missing or busy encoder differently, so any early failure gets one try in software.
-        if (hardware && !produced) { job.replacedEncoder = true; convert(job, input, 'libx264'); return; }
+        if (hardware && !produced) { job.replacedEncoder = true; convert(job, 'libx264'); return; }
         if (hardware) hardwareFailed = true;
         // Some files cannot be copied as they are, such as H.264 in an AVI, but still convert.
-        if (plan.copyVideo && !produced) {
+        if (plan.copyVideo && (!produced || job.begin === null)) {
           if (!input.conversionEnabled) { fail(job, FAILURES.conversionOff); return; }
-          job.plan = createPlan(job.data, { ...input, forceVideo: true }, plan); convert(job, input, encoder); return;
+          job.plan = createPlan(job.data, { ...input, forceVideo: true }, plan); convert(job, encoder); return;
         }
         fail(job, FAILURES.converter, true); return;
       }
       if (!produced) {
         // Pictures often stop a little before the sound, leaving nothing to convert at the very end.
         const earlier = Math.max(0, Math.min(job.start, plan.duration || job.start) - 10);
-        if (!job.steppedBack && earlier < job.start) { job.steppedBack = true; job.start = earlier; convert(job, input, encoder); return; }
+        if (!job.steppedBack && earlier < job.start) { job.steppedBack = true; job.start = earlier; convert(job, encoder); return; }
         fail(job, FAILURES.unreadable); return;
       }
       if (plan.duration && job.segments.at(-1).end < plan.duration - Math.max(30, plan.duration * 0.02)) { fail(job, FAILURES.short); return; }
@@ -290,6 +304,7 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
     let data, plan;
     try {
       data=await probe(input, source, key, signal); cancelled();
+      if(uncopyable.has(key)&&input.conversionEnabled)input={...input,forceVideo:true};
       plan=createPlan(data,input,source);
       if (!input.conversionEnabled && plan.needsConversion) throw new Error(FAILURES.conversionOff);
       for(const job of jobs.values())await stop(job);
@@ -300,7 +315,7 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
     // Nothing waits between here and the job existing, so no stop can be missed.
     const position=source.playlist&&!plan.duration?0:input.position;
     // Every time here is a time in the film. The converter begins at `start` or the keyframe before it, which `offset` then records.
-    const job={id,key,path,source,data,plan,idle:0,failure:null,retry:false,finished:false,process:null,encoder:null,abort:new AbortController(),waiters:new Set(),uploads:Promise.resolve(),
+    const job={id,key,path,input,source,data,plan,idle:0,failure:null,retry:false,finished:false,process:null,encoder:null,abort:new AbortController(),waiters:new Set(),uploads:Promise.resolve(),
       start:position,offset:null,position,begin:null,segments:[],sizes:new Map(),subtitles:{}};
     jobs.set(id,job);
     if(plan.mode==='direct') {
@@ -309,7 +324,7 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
     }
     const encoder=process.env.WADI_VIDEO_ENCODER ?? (process.platform==='darwin'?'h264_videotoolbox':'libx264');
     if(!ENCODERS.includes(encoder)){await stop(job);throw new Error('Unsupported WADI_VIDEO_ENCODER');}
-    convert(job,input,hardwareFailed?'libx264':encoder);
+    convert(job,hardwareFailed?'libx264':encoder);
     // Wait as long as something is still arriving, and no longer.
     let received=-1,quiet=0;
     const ticker=setInterval(()=>{

@@ -51,7 +51,7 @@ export function createSource({ url, headers }, { video = true, stallMs = STALL_M
     res.writeHead(status).end();
   };
   /** Nothing here can be read as a video. FFmpeg is given the address instead. */
-  const foundPlaylist = res => { source.playlist = true; refuse(res, 404); };
+  const foundPlaylist = (res, kind) => { source.playlist = kind; refuse(res, 404); };
 
   async function open(first, last, signal) {
     // One value for each name, however the addon capitalised it.
@@ -98,7 +98,7 @@ export function createSource({ url, headers }, { video = true, stallMs = STALL_M
         const part = /^bytes (\d+)-\d+\/(\d+)/.exec(response.headers.get('content-range') ?? '');
         if (!sent) {
           if (response.ok) {
-            if (video && (/mpegurl|dash\+xml/i.test(type) || /\.(m3u8|mpd)$/i.test(new URL(response.url).pathname))) { drop(response); foundPlaylist(res); return; }
+            if (video && (/mpegurl|dash\+xml/i.test(type) || /\.(m3u8|mpd)$/i.test(new URL(response.url).pathname))) { drop(response); foundPlaylist(res, 'named'); return; }
             size = part ? Number(part[2]) : response.status === 200 && !packed && Number(response.headers.get('content-length')) || null;
             source.seekable = response.status === 206;
             promisesRanges ||= source.seekable || !packed && /bytes/i.test(response.headers.get('accept-ranges') ?? '');
@@ -121,7 +121,7 @@ export function createSource({ url, headers }, { video = true, stallMs = STALL_M
           if (video && response.ok && first + sent === 0) {
             // Hosts often send a playlist, or a real video, under the wrong type.
             const text = Buffer.from(chunk.subarray(0, 512)).toString('utf8').replace(/^\uFEFF/, '');
-            if (PLAYLIST.test(text)) { foundPlaylist(res); return; }
+            if (PLAYLIST.test(text)) { foundPlaylist(res, text.includes('#EXTM3U') ? 'hls' : 'dash'); return; }
             if (/^text\/html/i.test(type) && /^\s*</.test(text)) throw new Failure('The provider sent a web page instead of a video.');
           }
           tries = 0; source.reconnecting = false;

@@ -36,6 +36,7 @@ const clip = (seconds, sound = seconds) => ['-f', 'lavfi', '-i', `testsrc2=size=
 const serving = (name, options = {}) => ({ answer: async (req, res) => {
   const body = typeof name === 'string' ? await readFile(join(directory, name)) : name();
   const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ''), first = range ? Number(range[1]) : 0, end = range?.[2] ? Number(range[2]) + 1 : body.length;
+  if (options.wholeOnly) { res.writeHead(200, { 'Content-Length': body.length }).end(body); return; }
   const whole = !range || options.wholeFromStart && !first;
   if (first >= body.length) { res.writeHead(416).end(); return; }
   res.writeHead(whole ? 200 : 206, { 'Content-Type': options.type ?? 'video/x-matroska', 'Accept-Ranges': 'bytes', 'Content-Length': end - first, ...(whole ? {} : { 'Content-Range': `bytes ${first}-${end - 1}/${body.length}` }) }).end(body.subarray(first, end));
@@ -187,6 +188,20 @@ test('subtitles inside the file keep their times on a host without byte ranges',
   assert.match(text, /00:32\.0\d\d --> 00:32\.9\d\d[^\n]*\nLine 32/);
 }));
 
+test('picture, subtitles and length agree when the file does not count from zero', { timeout: 30000 }, async () => {
+  await make('late.mkv', '-i', join(directory, 'film.mkv'), '-map', '0', '-c', 'copy', '-output_ts_offset', '100');
+  for (const wholeOnly of [false, true]) await session(serving('late.mkv', { wholeOnly }), { position: 31 }, async ({ service, start }) => {
+    const opened = await start();
+    assert.equal(Math.round(opened.duration), 60);
+    assert.ok(opened.offset > 29.8 && opened.offset < 31.2, `began at ${opened.offset}`);
+    const { error, length } = await watch(service, opened);
+    assert.equal(error, undefined);
+    // Without ranges, copied pictures begin at the next keyframe instead of the one before.
+    if (!wholeOnly) assert.ok(Math.abs(opened.offset + length - 60) < .5, `ended at ${opened.offset + length}`);
+    assert.match(await (await fetch(opened.subtitles[0].url)).text(), /00:32\.0\d\d --> 00:32\.9\d\d[^\n]*\nLine 32/);
+  });
+});
+
 test('a recording whose clock starts over still counts from the beginning', { timeout: 30000 }, async () => {
   await make('recording.ts', '-i', join(directory, 'small.mkv'), '-c', 'copy', '-output_ts_offset', '95410');
   await session(serving('recording.ts', { type: 'video/mp2t' }), {}, async ({ start }) => {
@@ -219,12 +234,22 @@ test('a session that has to begin long before the position still starts, without
   });
 });
 
-test('open-GOP video carries the headers a decoder needs wherever it starts', { timeout: 30000 }, async () => {
+test('video that refers back past its keyframes is converted, because Chromium cannot start from them', { timeout: 30000 }, async () => {
   await make('open.mkv', ...clip(20), '-c:v', 'libx264', '-x264-params', 'open-gop=1:keyint=50:min-keyint=50:bframes=3:b-adapt=0:scenecut=0', '-c:a', 'aac');
-  await session(serving('open.mkv'), { position: 12 }, async ({ start }) => {
-    const { url } = await start(), ts = Buffer.from(await (await fetch(new URL('segment0.ts', url))).arrayBuffer());
-    assert.ok(ts.includes(Buffer.from([0, 0, 1, 0x67])), 'has a sequence header');
+  await session(serving('open.mkv'), { position: 12 }, async ({ service, start }) => {
+    const opened = await start();
+    assert.equal(opened.mode, 'video');
+    assert.equal((await watch(service, opened)).error, undefined);
   });
+  // The first frame is always a clean one, so from the beginning this shows only once playback is under way.
+  await session(serving('open.mkv'), {}, async ({ service, start }) => {
+    const opened = await start();
+    if (opened.mode === 'remux') {
+      assert.deepEqual((({ error, retry }) => ({ error, retry }))(await watch(service, opened)), { error: 'This video could not be read or converted.', retry: true });
+      assert.equal((await start({ id: randomUUID() })).mode, 'video');
+    } else assert.equal(opened.mode, 'video');
+  });
+  await session(serving('open.mkv'), { position: 12, conversionEnabled: false }, async ({ start }) => assert.rejects(start(), /Enable conversion/));
 });
 
 test('HDR converts even when the file leaves out some colour details', { timeout: 30000 }, async () => {
