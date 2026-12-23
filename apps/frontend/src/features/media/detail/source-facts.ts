@@ -28,7 +28,7 @@ export function ownTitle(stream: PlayableStream, addonName = '') {
   for (const text of [title, description, name, filename]) {
     const lines = (text ?? '').split('\n').flatMap(line => {
       // Service tags, emoji and flags, then figures that a row shows for itself or nobody chooses by.
-      const words = line.replace(/(?:👤|👥|🌱|⚙|🔎|🔍|🔗|📹|🔊|⭐|🏷)\uFE0F?[^\p{Extended_Pictographic}]*/gu, ' ').replace(/\[[^\]]{0,14}(?:\+|⚡|⬇|download|cached)[^\]]*\]/giu, ' ').replace(/\p{Extended_Pictographic}|\p{So}|\uFE0F|\u200D/gu, ' ')
+      const words = line.replace(/(?:👤|👥|🌱|⚙|🔎|🔍|🔗|📹|🔊|⭐|🏷|🧑\u200D💻)\uFE0F?[^\p{Extended_Pictographic}]*/gu, ' ').replace(/\[[^\]]{0,14}(?:\+|⚡|⬇|download|cached)[^[\]]*\]/giu, ' ').replace(/\p{Extended_Pictographic}|\p{So}|\uFE0F|\u200D/gu, ' ')
       const spaced = /\S\s+\S/.test(words) ? words : words.replace(/\.(?:mkv|mp4|avi|webm|m?ts)\s*$/i, '').replace(/[._]+/g, ' ').replace(/(?<!\d)([257]) ([01])(?!\d)/g, '$1.$2')
       const kept = spaced.replace(/\.(?:mkv|mp4|avi|webm|m?ts)\b/gi, '').replace(/\b\d+(?:[.,]\d+)?\s*(?:[kmgt]i?b(?:\/s)?|seed(?:er)?s?|peers?)\b/gi, ' ')
         // Addons sign the name, not the title.
@@ -40,11 +40,12 @@ export function ownTitle(stream: PlayableStream, addonName = '') {
   return null
 }
 
-/** Something extra for each source whose row would otherwise read just like another's: who released it, where it is from, or as a last resort its own words or number. */
-export function tellApart(streams: PlayableStream[]) {
+/** Something extra for each source whose row would otherwise read just like another's: who released it, where it is from, or as a last resort its own words or number.
+ *  `whole` is for the rows that say their resolution, as in `sourceFacts`. */
+export function tellApart(streams: PlayableStream[], whole: (stream: PlayableStream) => boolean = () => false) {
   const alike = new Map<string, PlayableStream[]>()
   for (const stream of streams) {
-    const words = JSON.stringify([stream.addon_id, parseStreamMetadata(stream).resolution.value, sourceFacts(stream, undefined, false)]), same = alike.get(words)
+    const words = JSON.stringify([stream.addon_id, parseStreamMetadata(stream).resolution.value, sourceFacts(stream, undefined, whole(stream))]), same = alike.get(words)
     if (same) same.push(stream)
     else alike.set(words, [stream])
   }
@@ -53,15 +54,19 @@ export function tellApart(streams: PlayableStream[]) {
     if (same.length < 2) continue
     const uses = new Map<string, number>()
     const known = same.map(stream => {
-      const { releaseGroup, site } = parseStreamMetadata(stream), { title } = sourceFacts(stream, undefined, false)
+      const { releaseGroup, site } = parseStreamMetadata(stream), { title } = sourceFacts(stream, undefined, whole(stream))
       // Not what the row already says.
-      const names = [releaseGroup.value, site.value].filter(name => name !== null && name !== title), own = names.length ? null : ownTitle(stream)
+      const names = [...new Set([releaseGroup.value, site.value])].filter(name => name !== null && name !== title)
+      const own = names.length ? null : ownTitle(stream)
       for (const name of new Set([...names, own])) if (name) uses.set(name, (uses.get(name) ?? 0) + 1)
       return { names, own }
     })
     const once = (name: string | null) => name !== null && uses.get(name) === 1
-    // Two copies of one release from one place are the same to anyone choosing, so they may read the same.
-    same.forEach((stream, index) => extra.set(stream, known[index].names.find(once) ?? (known[index].names.join(', ') || (once(known[index].own) ? known[index].own! : `No. ${index + 1}`))))
+    // Two from one place may read the same. Their file names usually only differ past the end of the line, and are behind the details button.
+    same.forEach((stream, index) => {
+      const { names, own } = known[index]
+      extra.set(stream, names.find(once) ?? (names.join(', ') || (once(own) ? own! : `No. ${index + 1}`)))
+    })
   }
   return extra
 }

@@ -35,6 +35,11 @@ it('is not slowed down by an addon that sends far too much text', () => {
   expect(sourceFacts({ title: 'Lantern '.repeat(10_000) }).title.length).toBeLessThanOrEqual(200)
   expect(performance.now() - before).toBeLessThan(1000)
 })
+it.each(['[⚡', '🔎 ', '🏷 ', '⚙🔍', '[a][a]\n'])('is not slowed down by %j again and again', part => {
+  const text = part.repeat(2000), before = performance.now()
+  for (let copy = 0; copy < 10; copy++) sourceFacts({ name: text, title: text, description: text, behaviorHints: { filename: text } })
+  expect(performance.now() - before).toBeLessThan(500)
+})
 
 describe('sources as Comet writes them', () => {
   const comet = (file: string, group: string | null, site: string, quality = ''): PlayableStream => ({
@@ -55,5 +60,14 @@ describe('sources as Comet writes them', () => {
   it('says what is already in your library, and does not number copies it can describe', () => {
     const copy = comet('Paper Lanterns S01E01 1080p WEB', null, 'DebridAccount|torbox', 'WEB')
     expect(hints(copy, { ...copy }, comet('Paper Lanterns S01E01 1080p WEB', null, 'Nyaa', 'WEB'))).toEqual(['In your library', 'In your library', 'Nyaa'])
+  })
+  it('says each name once', () => {
+    const same = { title: 'Paper Lanterns S01E01 1080p WEB h264-kestrel\n⚙️ kestrel' }
+    expect(hints(same, { ...same })).toEqual(['kestrel', 'kestrel'])
+  })
+  it('names the group on rows that say their resolution instead', () => {
+    const rows = ['Kestrel', 'Heron'].map(group => comet(`Paper Lanterns S01E01 [1080p][${group}]`, null, 'EXT'))
+    expect(hints(...rows)).toEqual([undefined, undefined])
+    expect([...tellApart(rows, () => true).values()]).toEqual(['Kestrel', 'Heron'])
   })
 })

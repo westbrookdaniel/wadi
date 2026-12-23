@@ -51,6 +51,8 @@ export function SourceList({ sources, target, best = true, without = [], onPlay 
     // Rules only ever guide what Wadi picks, so without that there is nothing they hide.
     const hidden = settings.enabled ? rows.filter(row => row.hidden) : []
     const download = rows.filter(row => row.start === 'download' && !hidden.includes(row))
+    // These rows have no heading, so they say their resolution.
+    const folded = new Set([...download, ...hidden].map(row => row.stream))
     const groups = new Map<number, RankedSource[]>()
     for (const row of rows) {
       if (row.start === 'download' || settings.enabled && row.hidden) continue
@@ -59,7 +61,7 @@ export function SourceList({ sources, target, best = true, without = [], onPlay 
     }
     return {
       groups: [...groups].sort(([a], [b]) => b - a), download, hidden,
-      hints: tellApart(rows.map(row => row.stream)),
+      hints: tellApart(rows.map(row => row.stream), stream => folded.has(stream)),
     }
   }, [ranked, settings.enabled, addon, top, hiddenLinks])
 
