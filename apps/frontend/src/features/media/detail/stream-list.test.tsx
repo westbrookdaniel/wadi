@@ -102,3 +102,19 @@ describe('StreamList source filtering', () => {
     expect(screen.queryByText('Alpha Two')).not.toBeInTheDocument()
   })
 })
+
+it('keeps focus on a stream when a slower addon reorders the list', async () => {
+  apiRequestMock.mockResolvedValue({ items: [] })
+  const first = { addon_id: 'a', title: '720p First', url: 'https://example.invalid/1' }, late = { addon_id: 'b', title: '1080p Late', url: 'https://example.invalid/2' }
+  const page = (streams: (typeof first)[], isLoading: boolean, failed = 0) => <QueryClientProvider client={queryClient}><StreamList streams={streams} isLoading={isLoading} failed={failed} onPlay={() => {}} /></QueryClientProvider>
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const view = render(page([first], true))
+  expect(screen.getByText('Checking for more…')).toBeInTheDocument()
+  screen.getByRole('button', { name: /First/ }).focus()
+  view.rerender(page([late, first], false, 1))
+  expect(screen.getByRole('button', { name: /First/ })).toHaveFocus()
+  expect(screen.queryByText('Checking for more…')).not.toBeInTheDocument()
+  expect(screen.getByText(/1 addon failed/)).toBeInTheDocument()
+  view.rerender(page([], false, 2))
+  expect(screen.getByText('No streams loaded')).toBeInTheDocument()
+})

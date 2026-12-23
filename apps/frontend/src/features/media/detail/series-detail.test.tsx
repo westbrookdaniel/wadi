@@ -2,7 +2,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { afterEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
+
+import { useAppStore } from "@/store/app-store";
 
 import type { MediaPreview } from "@/api/types";
 
@@ -256,9 +258,35 @@ describe("SeriesDetailPage opened from a card", () => {
     const view = render(page({ id: "series-1", type: "series", name: "Series One", raw: {} }, true));
     expect(screen.getByRole("heading", { name: "Series One" })).toBeInTheDocument();
     expect(await screen.findByRole("status", { name: "Loading episodes" })).toBeInTheDocument();
-    expect(screen.queryByText(/No episodes returned|No description available/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No episodes|No description available/)).not.toBeInTheDocument();
     view.rerender(page(createMedia(), false));
     expect(await screen.findByText("Pilot")).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Loading episodes" })).not.toBeInTheDocument();
+  });
+});
+
+describe("episodes without a result", () => {
+  beforeEach(() => useAppStore.setState({ activeProfileId: "profile" }));
+  afterEach(() => useAppStore.setState({ activeProfileId: null }));
+  const renderSeries = () => render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <SeriesDetailPage media={{ ...createMedia(), raw: {} }} onBack={() => {}} onPlay={() => {}} />
+    </QueryClientProvider>,
+  );
+
+  it("shows a placeholder, not an empty message, while loading", () => {
+    apiRequestMock.mockImplementation(() => new Promise(() => {}));
+    renderSeries();
+    expect(screen.getByRole("status", { name: "Loading episodes" })).toBeInTheDocument();
+    expect(screen.queryByText(/No episodes/)).not.toBeInTheDocument();
+  });
+
+  it("explains a failure and retries", async () => {
+    apiRequestMock.mockRejectedValue(new Error("Offline"));
+    renderSeries();
+    expect(await screen.findByText("Could not load episodes. Offline")).toBeInTheDocument();
+    apiRequestMock.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(apiRequestMock).toHaveBeenCalled();
   });
 });

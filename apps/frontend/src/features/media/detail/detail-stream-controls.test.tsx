@@ -45,7 +45,7 @@ it('handles loading, errors/retry, empty and unavailable streams without launchi
   view.rerender(page(streams, false, new Error('Provider unavailable')))
   expect(screen.getByRole('alert')).toHaveTextContent('Provider unavailable')
   await userEvent.click(screen.getByRole('button', { name: 'Retry' })); expect(retry).toHaveBeenCalledOnce()
-  view.rerender(page([])); expect(screen.getByText('No streams returned.')).toBeInTheDocument()
+  view.rerender(page([])); expect(screen.getByText('No streams found')).toBeInTheDocument()
   view.rerender(page([{ title: 'Broken source', url: '' }]))
   const broken = screen.getByRole('button', { name: /Broken source/ })
   expect(broken).toBeDisabled(); await userEvent.click(broken)
@@ -100,7 +100,7 @@ it('keeps cached streams usable through a refetch and error, replacing only on s
   request.mockImplementation((path: string) => path.startsWith('/api/streams/') ? new Promise(resolve => { resolveRefresh = resolve }) : Promise.resolve(response()))
   let refresh!: Promise<void>
   act(() => { refresh = qc.invalidateQueries({ queryKey: ['streams', 'movie', movie.id] }) })
-  await screen.findByText('Refreshing streams…')
+  await screen.findByText('Checking for more…')
   await userEvent.click(screen.getByRole('button', { name: /Synthetic A/ }))
   expect(play).toHaveBeenCalledOnce()
   await act(async () => { resolveRefresh(response([streams[1]])); await refresh })
