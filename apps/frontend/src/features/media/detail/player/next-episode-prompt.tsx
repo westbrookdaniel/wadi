@@ -23,7 +23,7 @@ export function NextEpisodePrompt({ episode, seconds, paused = false, sourcesOpe
   const progress = <div className="h-full bg-primary transition-[width]" style={{width:`${remaining / seconds * 100}%`}} />
   const small = <section aria-label="Up next" data-over-sources={sourcesOpen || undefined} className={cn('dark flex items-center gap-2 overflow-hidden rounded-2xl border border-white/15 bg-zinc-950/95 py-2 pr-2 pl-4 text-white shadow-xl', sourcesOpen ? 'fixed z-[51]' : 'absolute z-20 right-6 bottom-(--player-above-controls) left-6 sm:left-auto sm:w-[380px]')}>
     <div className="min-w-0 flex-1"><p className="truncate text-xs text-white/55">{label}</p><h3 className="truncate text-sm font-medium">{episode.title}</h3><p role="status" className="truncate text-xs text-white/60">{status}</p></div>
-    <Button size="sm" onClick={play}><Play className="size-4" />Play now</Button>
+    <Button size="sm" className="h-11" onClick={play}><Play className="size-4" />Play now</Button>
     <button aria-label="Cancel autoplay" onClick={onCancel} className="grid size-11 shrink-0 place-items-center rounded hover:bg-white/10"><X className="size-4" /></button>
     <div className="absolute inset-x-0 bottom-0 h-1 bg-white/10">{progress}</div>
   </section>

@@ -1406,7 +1406,8 @@ function reportHeight(controls: HTMLDivElement | null) {
   const viewport = controls?.closest<HTMLElement>('.player-viewport')
   if (!controls || !viewport) return
   const size = new ResizeObserver(() => viewport.style.setProperty('--player-controls-room', `${controls.offsetHeight}px`))
-  size.observe(controls)
+  // Their padding counts too: Safari's bars and turning a phone change that on its own.
+  size.observe(controls, { box: 'border-box' })
   return () => size.disconnect()
 }
 
