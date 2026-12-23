@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { createApp } from './main.js';
 import { testDatabase, testInvite } from './test-database.js';
 
-test('IntroDB defaults on and the preference persists per account across sessions and profiles', async t => {
+test('IntroDB defaults on, follows the profile across sessions, and falls back to the earlier account choice', async t => {
   let code;
   const { app, db } = createApp({ database: await testDatabase(t), sendVerificationEmail: async message => { code = message.code; } });
   const server = createServer(app); server.listen(0, '127.0.0.1'); await once(server, 'listening');
@@ -36,7 +36,16 @@ test('IntroDB defaults on and the preference persists per account across session
   const profile = await request('/api/profiles', alice.token, 'POST', { name: 'Other profile' }, 201);
   await request('/api/profiles/select', alice.token, 'POST', { profile_id: profile.id });
   assert.deepEqual(await request(settings, alice.token), { enabled: true });
-  assert.equal((await request('/api/account/export', alice.token)).account.introdb_enabled, true);
-  await request(settings, secondSession.token, 'PUT', { enabled: false });
+  // One profile's choice leaves the others alone.
+  await request(settings, alice.token, 'PUT', { enabled: false });
   assert.deepEqual(await request(settings, alice.token), { enabled: false });
+  assert.deepEqual(await request(settings, secondSession.token), { enabled: true });
+  const exported = await request('/api/account/export', alice.token);
+  assert.equal(exported.account.introdb_enabled, true);
+  assert.equal(exported.user_settings.find(row => row.profile_id === profile.id).skip_segments_enabled, false);
+  // Someone who opted out for the whole account before profiles had their own setting stays opted out.
+  await db.run('UPDATE users SET introdb_enabled=FALSE WHERE id=?', bob.user.id);
+  await db.run('UPDATE user_settings SET skip_segments_enabled=NULL WHERE user_id=?', bob.user.id);
+  assert.deepEqual(await request(settings, bob.token), { enabled: false });
+  assert.deepEqual(await request('/api/skip-segments?imdb_id=tt0903747&season=1&episode=1', bob.token), { items: [] });
 });

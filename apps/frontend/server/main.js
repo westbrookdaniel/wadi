@@ -30,6 +30,13 @@ const profileInput = z.object({ name: z.string().trim().min(1).max(40), avatar_k
         return false;
     } })(), 'Choose an avatar or enter an HTTP image URL').default('avatar-1'), theme_color: z.string().nullable().optional() });
 const listInput = z.object({ name: z.string().trim().min(1).max(100), description: z.string().nullable().optional() });
+// Existing device styles are carried over as they are, so colours stay free text here.
+const subtitleStyleSchema = z.object({
+    subtitle_size: z.number().min(0.1).max(5), subtitle_text_color: z.string().max(100),
+    subtitle_background_color: z.string().max(100), subtitle_background_opacity: z.number().min(0).max(1),
+    subtitle_outline_color: z.string().max(100), subtitle_outline_width: z.number().min(0).max(6),
+    subtitle_outline_style: z.string().max(100), subtitle_font_family: z.string().max(100),
+}).strict();
 const digest = value => createHash('sha256').update(value).digest('hex');
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const now = () => new Date().toISOString();
@@ -137,6 +144,24 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         await ownProfile(req, req.params.id);
         await run("UPDATE user_settings SET auto_playback_json='{}',updated_at=wadi_now() WHERE user_id=? AND profile_id=?", req.user.id, req.params.id);
         res.json({ settings: null });
+    });
+    const subtitlePath = '/api/profiles/:id/subtitle-style';
+    app.get(subtitlePath, async (req, res) => {
+        await ownProfile(req, req.params.id);
+        const row = await get('SELECT subtitle_style_json AS value FROM user_settings WHERE user_id=? AND profile_id=?', req.user.id, req.params.id);
+        const saved = row ? JSON.parse(row.value) : {};
+        res.json({ style: Object.keys(saved).length ? saved : null });
+    });
+    app.put(subtitlePath, async (req, res) => {
+        await ownProfile(req, req.params.id);
+        const value = subtitleStyleSchema.parse(req.body);
+        await run('INSERT INTO user_settings(user_id,profile_id,subtitle_style_json) VALUES(?,?,?) ON CONFLICT(user_id,profile_id) DO UPDATE SET subtitle_style_json=excluded.subtitle_style_json,updated_at=wadi_now()', req.user.id, req.params.id, JSON.stringify(value));
+        res.json({ style: value });
+    });
+    app.delete(subtitlePath, async (req, res) => {
+        await ownProfile(req, req.params.id);
+        await run("UPDATE user_settings SET subtitle_style_json='{}',updated_at=wadi_now() WHERE user_id=? AND profile_id=?", req.user.id, req.params.id);
+        res.json({ style: null });
     });
     app.get('/api/profiles', async (req, res) => res.json({ items: (await all('SELECT * FROM profiles WHERE user_id=? ORDER BY created_at', req.user.id)) }));
     app.post('/api/profiles', async (req, res) => {
@@ -314,6 +339,12 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     const addonView = ({ manifest_json, config_json, user_id, ...row }) => ({ ...row, manifest: manifestSchema.parse(JSON.parse(manifest_json)), config: config_json ? JSON.parse(config_json) : null });
     const userAddons = async (req) => (await all('SELECT * FROM addons WHERE user_id=? ORDER BY sort_order, installed_at, id', req.user.id)).map(addonView);
     const ownAddon = async (req, id) => addonView((await get('SELECT * FROM addons WHERE id=? AND user_id=?', id, req.user.id)) ?? fail(404, 'Addon not found'));
+    // Write only when an addon starts or stops failing. A 404 is an answer, not a failure.
+    const recordAddonResult = async (addon, error) => {
+        const failure = error && error.upstreamStatus !== 404 ? error.message : null;
+        if (failure === (addon.last_error ?? null)) return;
+        await run('UPDATE addons SET last_failed_at=?,last_error=? WHERE id=?', failure ? now() : null, failure, addon.id);
+    };
     app.get('/api/addons', async (req, res) => res.json({ items: (await userAddons(req)) }));
     app.put('/api/addons/order', async (req, res) => {
         const ids = z.object({ ids: z.array(identity).max(200) }).parse(req.body).ids;
@@ -335,11 +366,20 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
             if (action === 'preview')
                 return res.json({ source_url: source, transport, manifest, favicon_url: manifest.logo ?? new URL('/favicon.ico', url).href, installed_addon_id: existing?.id ?? null });
             const id = existing?.id ?? randomUUID();
-            (await run("INSERT INTO addons(id,user_id,source_url,transport,manifest_json,sort_order) VALUES(?,?,?,?,?,(SELECT COALESCE(MAX(sort_order),-1)+1 FROM addons)) ON CONFLICT(user_id,source_url) DO UPDATE SET manifest_json=excluded.manifest_json,transport=excluded.transport,updated_at=wadi_now()", id, req.user.id, source, transport, JSON.stringify(manifest)));
+            (await run("INSERT INTO addons(id,user_id,source_url,transport,manifest_json,sort_order) VALUES(?,?,?,?,?,(SELECT COALESCE(MAX(sort_order),-1)+1 FROM addons)) ON CONFLICT(user_id,source_url) DO UPDATE SET manifest_json=excluded.manifest_json,transport=excluded.transport,last_failed_at=NULL,last_error=NULL,updated_at=wadi_now()", id, req.user.id, source, transport, JSON.stringify(manifest)));
             res.status(201).json((await ownAddon(req, id)));
         });
     app.get('/api/addons/:id', async (req, res) => res.json((await ownAddon(req, req.params.id))));
     app.delete('/api/addons/:id', async (req, res) => { (await ownAddon(req, req.params.id)); (await run('DELETE FROM addons WHERE id=?', req.params.id)); res.sendStatus(204); });
+    app.post('/api/addons/:id/check', async (req, res) => {
+        const addon = await ownAddon(req, req.params.id);
+        let error = null;
+        try { manifestSchema.parse(await fetchJson(manifestUrl(addon.source_url))); }
+        catch (caught) { error = caught instanceof z.ZodError ? new Error('The addon sent an unexpected answer.') : caught; }
+        // Asking for the addon itself, so even a 404 means it is not there.
+        await recordAddonResult(addon, error && { message: error.message });
+        res.json(await ownAddon(req, addon.id));
+    });
     app.post('/api/addons/:id/configure', async (req, res) => { (await ownAddon(req, req.params.id)); (await run("UPDATE addons SET config_json=?,updated_at=wadi_now() WHERE id=?", JSON.stringify(req.body), req.params.id)); res.json((await ownAddon(req, req.params.id))); });
     async function searchIntegrationMedia(userId, query, type) {
         const addons = await userAddons({ user: { id: userId } });
@@ -389,6 +429,7 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
                     url.searchParams.set('config', JSON.stringify(a.config));
                 return { addon_id: a.id, response: await fetchJson(url) };
             }));
+            await Promise.allSettled(results.map((result, index) => recordAddonResult(addons[index], result.reason)));
             if (Buffer.byteLength(JSON.stringify(results)) > 4 * 1024 * 1024) fail(502, 'Combined addon response is too large. Reduce installed addons or narrow the query.');
             res.json({ responses: results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []), errors: results.flatMap((r, i) => r.status === 'rejected' ? [{ addon_id: addons[i].id, error: r.reason.message }] : []) });
         });

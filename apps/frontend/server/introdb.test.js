@@ -16,7 +16,7 @@ test('route validates IDs, caches requests, contains failures and forwards no cr
   const calls = []; let clock = 0; let response = { ok: true, json: async () => ({ intro: { start_sec: 2, end_sec: 40 } }) };
   const app = express();
   app.use((req, _res, next) => { req.user = { id: 'test-user' }; next(); });
-  addIntroDbRoutes(app, { db: { get: async () => ({ introdb_enabled: true }) }, now: () => clock, fetchImpl: async (...args) => { calls.push(args); if (response instanceof Error) throw response; return response; } });
+  addIntroDbRoutes(app, { db: { get: async () => ({ enabled: true }) }, now: () => clock, fetchImpl: async (...args) => { calls.push(args); if (response instanceof Error) throw response; return response; } });
   const server = createServer(app); server.listen(0, '127.0.0.1'); await once(server, 'listening');
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${server.address().port}/api/skip-segments?`;
@@ -40,8 +40,8 @@ test('route validates IDs, caches requests, contains failures and forwards no cr
 test('account preference defaults on, persists across devices, isolates users and gates cached segments', async t => {
   const enabled = new Map(); let calls = 0;
   const db = {
-    get: async (_sql, id) => ({ introdb_enabled: enabled.get(id) ?? true }),
-    run: async (_sql, value, id) => { enabled.set(id, value); },
+    get: async (_sql, _profile, id) => ({ enabled: enabled.get(id) ?? true }),
+    run: async (_sql, id, _profile, value) => { enabled.set(id, value); },
   };
   const app = express(); app.use(express.json());
   // Authenticated identity normally comes from main.js's session middleware.

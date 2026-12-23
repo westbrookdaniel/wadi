@@ -2,6 +2,8 @@ import { z } from 'zod'
 
 export const autoPlaybackSchema = z.object({
   enabled: z.boolean().default(false),
+  // The Picture choice these values started from; null means none was ever chosen.
+  preset: z.enum(['best', 'balanced', 'small']).nullable().default(null),
   skipSelection: z.boolean().default(false),
   autoplayNext: z.boolean().default(false),
   nextEpisodeLeadSeconds: z.number().int().min(0).max(600).default(0),
