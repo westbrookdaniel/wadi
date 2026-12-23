@@ -21,7 +21,7 @@ function FineTuningForm() {
   const changed = changedKeys(settings), preset = currentPreset(settings)
   const set = <K extends keyof AutoPlaybackSettings>(key: K, delay?: number) => (value: AutoPlaybackSettings[K], later = delay) => update(key, current => ({ ...current, [key]: value }), later)
   const row = (id: SettingId, key: FineKey) => ({ id, dense: true, changed: changed.includes(key), onReset: () => update(`reset:${key}`, current => resetKeys(current, [key])) })
-  const toggle = (id: SettingId, key: 'enabled' | 'allowHdr' | 'excludeCam' | 'allowUnknown' | 'preferCompatible' | 'learnSourceReliability' | 'prefetchNext' | 'preferBingeGroup', help?: string) =>
+  const toggle = (id: SettingId, key: 'enabled' | 'allowHdr' | 'excludeCam' | 'allowUnknown' | 'preferCompatible' | 'learnSourceReliability' | 'prefetchNext' | 'preferBingeGroup' | 'askStillWatching', help?: string) =>
     <SettingRow {...row(id, key)} help={help}><Switch checked={settings[key]} onChange={set(key)} /></SettingRow>
   const resolutions = (key: 'preferredResolution' | 'maxResolution') => <ValueSelect value={String(settings[key])} onChange={value => set(key)(Number(value))}
     options={[...new Set([480, 720, 1080, 1440, 2160, settings[key]])].sort((a, b) => a - b).map(value => [String(value), resolutionLabel(value)])} />
@@ -67,6 +67,7 @@ function FineTuningForm() {
       {toggle('same-release', 'preferBingeGroup', 'Keeps sound and subtitles in step, when your addon says which belong together')}
       <SettingRow id="countdown" dense help={settings.autoplayNext ? undefined : 'Used when Play the next episode is on'}><AmountSelect value={settings.countdownSeconds} onChange={set('countdownSeconds')} common={[3, 5, 10, 15, 20, 30]} min={3} max={30} unit="seconds" format={seconds} /></SettingRow>
       <SettingRow {...row('countdown-start', 'nextEpisodeLeadSeconds')} help="Never before halfway"><AmountSelect value={settings.nextEpisodeLeadSeconds} onChange={set('nextEpisodeLeadSeconds')} common={[0, 15, 30, 60, 90, 120, 180, 300, 600]} min={0} max={600} unit="seconds" format={value => value ? `${seconds(value)} before the end` : 'At the end'} /></SettingRow>
+      {toggle('still-watching', 'askStillWatching', 'After 3 hours with nothing pressed, before the next episode or channel programme')}
     </Section>
 
     <Section title="Watch progress">

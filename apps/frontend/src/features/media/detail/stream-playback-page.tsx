@@ -6,6 +6,7 @@ import type { MediaPreview } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { OpeningScreen, type OpeningState } from './opening-screen'
+import { usePlayerFullscreen } from '@/lib/keyboard'
 import { getStreamUrl } from './stream-playback'
 import type { PlaybackTarget, PlayableStream } from './types'
 const MediaPlayerPage = lazy(() => import('./player').then(module => ({ default: module.MediaPlayerPage })))
@@ -30,6 +31,7 @@ function ExternalPlaybackPage({ media, stream, target, onBack }: {
   </Dialog>
 }
 export function StreamPlaybackPage(props: Parameters<typeof ExternalPlaybackPage>[0]) {
+  usePlayerFullscreen()
   const tvMode = useDeviceStore(state => state.tvMode)
   const prefs = useQuery(playbackPreferencesQuery)
   const playable = Boolean(props.stream.url && /^https?:\/\//i.test(props.stream.url))

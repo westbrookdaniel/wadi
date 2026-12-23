@@ -10,7 +10,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 function props(): ComponentProps<typeof PlayerChrome> {
   return {
     ...initialLocalPlaybackState,
-    playerRef: { current: null }, mediaName: 'Test film',
+    mediaName: 'Test film',
     state: { ...initialPlayerState, status: 'loading', duration: 180, currentTime: 90, playing: true, hasAudio: true },
     warning: null, episodeContext: null, hasEpisodeSwapper: true, forceVisible: false,
     subtitleTracks: [], castReady: false, castConnected: false, castUnavailableReason: null,

@@ -53,7 +53,7 @@ describe('the search index', () => {
       enabled: 'pick-for-me', preferredResolution: 'preferred-resolution', maxResolution: 'highest-resolution', qualityWeight: 'resolution-weight', sizeWeight: 'size-weight', maxSizeGB: 'largest-file',
       codec: 'video-format', allowHdr: 'hdr', preferredAddon: 'preferred-addon', cachedMode: 'cached-mode', cachedIndicator: 'cached-indicator', excludeCam: 'skip-cam', allowUnknown: 'missing-details', excludedWords: 'words-to-avoid',
       autoRecover: 'switch-sources', recoveryAttempts: 'retry-limit', startupTimeoutSeconds: 'startup-wait', preferCompatible: 'browser-formats', learnSourceReliability: 'remember-worked', prefetchNext: 'find-early', preferBingeGroup: 'same-release',
-      autoplayNext: 'next-episode', countdownSeconds: 'countdown', nextEpisodeLeadSeconds: 'countdown-start', ignoreStartSeconds: 'started-after', finishRemainingSeconds: 'finished-with', language: 'audio-language', preset: 'picture',
+      autoplayNext: 'next-episode', countdownSeconds: 'countdown', nextEpisodeLeadSeconds: 'countdown-start', askStillWatching: 'still-watching', ignoreStartSeconds: 'started-after', finishRemainingSeconds: 'finished-with', language: 'audio-language', preset: 'picture',
       // Already had no control and no effect; kept so saved settings stay valid.
       skipSelection: null,
     }

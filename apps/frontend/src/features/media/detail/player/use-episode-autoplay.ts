@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef } from 'react'
 
 /** One prompt per episode, including after cancellation or a source change. */
-export function useEpisodeAutoplay({ episodeKey, enabled, playing, currentTime, duration, leadSeconds, onPrompt }: {
+export function useEpisodeAutoplay({ episodeKey, enabled, playing, currentTime, duration, leadSeconds, waitForEnd, onPrompt }: {
   episodeKey: string
   enabled: boolean
   playing: boolean
   currentTime: number
   duration: number
   leadSeconds: number
+  /** True while the prompt must not cover something still playing. */
+  waitForEnd?: () => boolean
   onPrompt: () => void
 }) {
   const previousEpisode = useRef(episodeKey)
@@ -24,7 +26,7 @@ export function useEpisodeAutoplay({ episodeKey, enabled, playing, currentTime, 
       promptedEpisode.current = null
       return
     }
-    if (leadSeconds > 0 && playing && Number.isFinite(duration) && duration > 0 && currentTime >= Math.max(duration / 2, duration - leadSeconds)) onEnded()
-  }, [episodeKey, leadSeconds, playing, duration, currentTime, onEnded])
+    if (leadSeconds > 0 && playing && Number.isFinite(duration) && duration > 0 && currentTime >= Math.max(duration / 2, duration - leadSeconds) && !waitForEnd?.()) onEnded()
+  }, [episodeKey, leadSeconds, playing, duration, currentTime, waitForEnd, onEnded])
   return onEnded
 }

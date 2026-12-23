@@ -43,6 +43,11 @@ test('playback defaults sync across sessions, isolate profiles and accounts, val
   for (const patch of [{ recoveryAttempts: 6 }, { startupTimeoutSeconds: 0 }, { autoRecover: 'yes' }, { preferredResolution: 9999 }, { cachedMode: 'only', cachedIndicator: ' ' }, { profile_id: bob.active_profile_id }]) {
     await request(path, alice.token, 'PUT', { ...settings, ...patch }, 400);
   }
+  // Apps from before an option existed leave it out when they save something else.
+  await request(path, alice.token, 'PUT', { ...updated, preset: 'small', askStillWatching: false });
+  const { preset: _preset, askStillWatching: _ask, ...fromOlderApp } = updated;
+  assert.deepEqual(await request(path, alice.token, 'PUT', fromOlderApp), { settings: { ...updated, preset: 'small', askStillWatching: false } });
+  await request(path, alice.token, 'PUT', updated);
   const exported = await request('/api/account/export', alice.token);
   assert.deepEqual(JSON.parse(exported.user_settings.find(row => row.profile_id === alice.active_profile_id).auto_playback_json), updated);
   await request(path, alice.token, 'DELETE');
