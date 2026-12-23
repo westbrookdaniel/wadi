@@ -5,7 +5,7 @@ import { ToastProvider } from './ui/toast'
 import { useAppStore } from '@/store/app-store'
 import { router } from '@/router'
 
-vi.mock('@/router', () => ({ router: { navigate: vi.fn(async () => {}) } }))
+vi.mock('@/router', () => ({ router: { navigate: vi.fn(async () => {}), state: { location: { pathname: '/search' } } } }))
 afterEach(() => { useAppStore.getState().setToken(null); vi.restoreAllMocks(); vi.clearAllMocks() })
 
 it('offers fullscreen, navigation and shortcut help while leaving input and modal keys alone', () => {
@@ -28,4 +28,25 @@ it('offers fullscreen, navigation and shortcut help while leaving input and moda
   fireEvent.keyDown(document.body, { key: 'f', code: 'KeyF' })
   expect(fullscreen).toHaveBeenCalledOnce()
   unmount()
+})
+
+it('focuses the search box when its page is slow to arrive, unless Search was left first', async () => {
+  useAppStore.getState().setToken('test-session')
+  const frames = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => requestAnimationFrame(resolve)) }
+  const { unmount } = render(<ToastProvider><AppKeyboardShortcuts /></ToastProvider>)
+  const box = document.createElement('input'); box.type = 'search'
+  fireEvent.keyDown(document.body, { key: '/', code: 'Slash' })
+  await frames()
+  document.body.append(box)
+  await frames()
+  expect(box).toHaveFocus()
+  box.remove()
+  fireEvent.keyDown(document.body, { key: '/', code: 'Slash' })
+  await frames()
+  router.state.location.pathname = '/settings'
+  await frames()
+  document.body.append(box)
+  await frames()
+  expect(box).not.toHaveFocus()
+  box.remove(); unmount()
 })
