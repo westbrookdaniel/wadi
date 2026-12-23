@@ -2,7 +2,7 @@ import { nearestTarget } from './tv-spatial'
 import { useEffect, useState } from 'react'
 import { useDeviceStore } from '@/store/device-store'
 import { TvKeyboard } from './tv/tv-keyboard'
-import { isTextEntry } from './tv/text-entry'
+import { isTextEntry } from '@/lib/keyboard'
 
 const selector = 'a[href], button, input, select, textarea, summary, [tabindex], [role="slider"]'
 const memories = new Map<string, { key: string; region: string | undefined }>()

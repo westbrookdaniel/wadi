@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button } from './button'
-import { isTextEntry } from '@/components/tv/text-entry'
+import { isTextEntry } from '@/lib/keyboard'
 import { cn } from '@/lib/utils'
 import { dismissToast, useToastStore, type ToastItem } from './toast-context'
 
