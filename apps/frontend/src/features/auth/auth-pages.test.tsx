@@ -172,6 +172,6 @@ it('sends another code after a minute without losing the password, even if one t
     expect(await screen.findByRole('status')).toHaveTextContent('If that email has a Wadi account, we’ve sent a new code.')
     expect(calls.at(-1)?.body).toEqual({ email: 'sam@example.com', challenge })
     expect(screen.queryByRole('alert')).not.toBeInTheDocument(); expect(screen.getByRole('button', { name: /Resend code in/ })).toBeDisabled()
-    expect(screen.getByLabelText('Reset code')).toHaveValue(''); expect(screen.getByLabelText('New password')).toHaveValue('long-password')
+    expect(screen.getByLabelText('Reset code')).toHaveValue(''); expect(screen.getByLabelText('Reset code')).toHaveFocus(); expect(screen.getByLabelText('New password')).toHaveValue('long-password')
   } finally { vi.useRealTimers() }
 })

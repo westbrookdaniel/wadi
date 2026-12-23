@@ -300,13 +300,14 @@ function ResetPassword({ initialEmail, back, onReset }: { initialEmail: string; 
         <Label htmlFor="reset-username">Email</Label>
         <Input id="reset-username" readOnly tabIndex={-1} type="email" autoComplete="username" value={email.trim()} className="h-6 border-0 bg-transparent p-0 text-sm text-ellipsis text-muted-foreground" />
       </div>
-      <CodeInput label="Reset code" code={code} onChange={setCode} />
+      {/* A new key focuses it again: the button that sent the code is disabled by then. */}
+      <CodeInput key={`code-${sent.times}`} label="Reset code" code={code} onChange={setCode} />
       <Label htmlFor="reset-password">New password</Label>
       <Input ref={passwordInput} id="reset-password" type="password" autoComplete="new-password" maxLength={1024} value={password} onChange={event => { setPassword(event.target.value); setProblem(null) }} aria-invalid={problem ? true : undefined} aria-describedby={problem ? 'reset-problem' : 'reset-effect'} className="h-11 border border-border bg-background/70 text-base" />
       <p id="reset-effect" className="text-sm text-muted-foreground">At least 8 characters. Your other devices and connected apps will be signed out.</p>
       {alert}
       <Button type="submit" className="h-11" disabled={code.length !== 8 || reset.isPending}>{reset.isPending ? 'Saving…' : 'Set new password'}</Button>
-      <ResendButton key={sent.times} resend={() => { setProblem(null); reset.reset(); send.mutate(undefined, { onSuccess: () => setResent(true) }) }} resending={send.isPending} />
+      <ResendButton key={`resend-${sent.times}`} resend={() => { setProblem(null); reset.reset(); send.mutate(undefined, { onSuccess: () => setResent(true) }) }} resending={send.isPending} />
       {resent ? <p role="status" className="text-center text-sm text-muted-foreground">If that email has a Wadi account, we’ve sent a new code.</p> : null}
       <Button type="button" variant="link" onClick={() => { setEntering(false); setResent(false); setProblem(null); reset.reset(); send.reset() }}>Use a different email</Button>
     </form>
