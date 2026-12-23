@@ -10,7 +10,9 @@ import { ChannelPlaybackContext, type ChannelPlayer } from '@/features/media/det
 import { noteInput } from '@/features/media/detail/player/still-watching'
 import type { PlayableStream, PlaybackTarget } from '@/features/media/detail/types'
 import { useAutoPlayback } from '@/store/auto-playback'
+import { toggleAppFullscreen } from '@/lib/keyboard'
 import { useDeviceStore } from '@/store/device-store'
+import { fakeFullscreen } from '@/test/fullscreen'
 
 import type { Channel, Programme } from './channels'
 import { ChannelsArea } from './channels-area'
@@ -32,7 +34,7 @@ vi.mock('@/features/media/detail/player', async () => {
     const channel = useContext(ChannelPlaybackContext)
     const [{ failed = false, casting = false, ...state }, setState] = useState<Partial<ChannelPlayer['state']> & { failed?: boolean; casting?: boolean }>({ status: 'loading', currentTime: 0, duration: 0 })
     drive = next => setState(current => ({ ...current, ...next })); endProgramme = () => channel?.onEnded()
-    return <div data-testid="player" data-channel={String(target.channel)} data-video={target.videoId ?? target.mediaId} data-start={Math.round(channel?.startAt ?? -1)} data-url={stream.url}>{channel?.render({ state: state as ChannelPlayer['state'], seek, controlsVisible: true, failed, casting })}</div>
+    return <div data-testid="player" className="player-viewport" data-channel={String(target.channel)} data-video={target.videoId ?? target.mediaId} data-start={Math.round(channel?.startAt ?? -1)} data-url={stream.url}>{channel?.render({ state: state as ChannelPlayer['state'], seek, controlsVisible: true, failed, casting })}</div>
   } }
 })
 
@@ -324,6 +326,19 @@ describe('watching', () => {
       await leave(); await answer()
       expect(on.onBack).not.toHaveBeenCalled()
     })
+  })
+  it('stays fullscreen from one programme and channel to the next, and leaves it with the player', async () => {
+    fakeFullscreen(); watch(); await player(); await toggleAppFullscreen()
+    act(() => endProgramme()); await waitFor(() => expect(screen.getByTestId('player').dataset.video).toMatch(/^Signal/))
+    expect(document.fullscreenElement).not.toBeNull()
+    key('2'); key('Enter'); await waitFor(() => expect(screen.getByTestId('player').dataset.video).toMatch(/^Harbour/))
+    expect(document.fullscreenElement).not.toBeNull()
+    cleanup(); await waitFor(() => expect(document.fullscreenElement).toBeNull())
+  })
+  it('stays fullscreen after the player when it was so before', async () => {
+    fakeFullscreen(); await toggleAppFullscreen(); watch(); await player()
+    await toggleAppFullscreen(); await toggleAppFullscreen(); cleanup(); await wait(20)
+    expect(document.fullscreenElement).not.toBeNull()
   })
   it('starts over and gets back to live', async () => {
     watch(); await player(); act(() => drive({ status: 'ready', duration: 2700, currentTime: 1800 }))

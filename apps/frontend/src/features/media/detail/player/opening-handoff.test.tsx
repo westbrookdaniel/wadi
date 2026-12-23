@@ -8,6 +8,7 @@ import type { DesktopBridge } from '@/lib/desktop'
 import { useSourceHistory } from '@/store/source-history'
 import { ChannelPlaybackContext, type ChannelPlayer } from './channel-playback'
 import { MediaPlayerPage } from './media-player-page'
+import { fakeFullscreen } from '@/test/fullscreen'
 
 // The real page, opening screen, recovery and desktop session hook. Only the API, the desktop
 // bridge and the browser's media decoder are replaced, each held until a test lets it go.
@@ -267,4 +268,25 @@ it('does not hold a problem on this computer against the source, and says so onc
   expect(record).not.toHaveBeenCalled()
   expect(document.body).not.toHaveTextContent('Playback error')
   view.close()
+})
+
+it('stays fullscreen from one episode to the next, and leaves it with the player', async () => {
+  fakeFullscreen()
+  const view = await play()
+  fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' })); await settle()
+  expect(document.fullscreenElement).not.toBeNull()
+  view.goTo(episode('two', 2)); await screen.findByRole('button', { name: 'Pause' })
+  expect(document.fullscreenElement).not.toBeNull()
+  view.close(); await settle()
+  expect(document.fullscreenElement).toBeNull()
+})
+
+it('leaves fullscreen even when the player closes while the browser is still on its way in', async () => {
+  fakeFullscreen()
+  const enter = document.documentElement.requestFullscreen, ready = Promise.withResolvers<void>()
+  vi.spyOn(Element.prototype, 'requestFullscreen').mockImplementation(async function(this: Element) { await ready.promise; await enter.call(this) })
+  const view = await play()
+  fireEvent.click(screen.getByRole('button', { name: 'Fullscreen' })); view.close()
+  ready.resolve(); await settle()
+  expect(document.fullscreenElement).toBeNull()
 })

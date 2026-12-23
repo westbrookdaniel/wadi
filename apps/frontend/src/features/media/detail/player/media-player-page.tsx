@@ -56,7 +56,6 @@ import {
   VolumeX,
 } from 'lucide-react'
 import {
-  type RefObject,
   useCallback,
   useContext,
   useEffect,
@@ -83,6 +82,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { toggleAppFullscreen } from '@/lib/keyboard'
 import { cn } from '@/lib/utils'
 import { stateBlock } from '@/lib/styles'
 import { useAppStore } from '@/store/app-store'
@@ -184,7 +184,6 @@ export function MediaPlayerPage({
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const { canvasRef: frozenRef, capture: freezeFrame, clear: clearFrozenFrame } = useFrozenFrame(desktop ? videoRef : canvasRef)
-  const playerRef = useRef<HTMLDivElement | null>(null)
   const lastSavedRef = useRef(0)
   const progressMutateRef = useRef<((payload: { position: number; duration?: number | null; target: PlaybackTarget; submittedAt: number; profileId: string | null }) => void) | null>(null)
   const castTransport = useMemo(() => getChromecastTransport(), [])
@@ -670,7 +669,7 @@ export function MediaPlayerPage({
       onToggleMute,
       onVolumeChange: onVolume,
       onChangeSpeed,
-      onToggleFullscreen: () => { if (!opening) toggleFullscreen(playerRef.current) },
+      onToggleFullscreen: () => { if (!opening) toggleFullscreen() },
     },
   )
 
@@ -717,7 +716,6 @@ export function MediaPlayerPage({
     <TooltipProvider>
       <div className="min-h-dvh bg-black">
         <div
-          ref={playerRef}
           className="dark player-viewport group/player relative grid h-dvh overflow-hidden bg-black text-white"
           onPointerMove={revealControls}
           onPointerDown={revealControls}
@@ -769,7 +767,6 @@ export function MediaPlayerPage({
             streamLink={activeStream.url}
             onOpenSources={!castConnected ? () => setSourceSheetOpen(true) : undefined}
             skipSegment={introDbEnabled && effectiveState.status === 'ready' ? activeSegment(segments.data ?? [], effectiveState.currentTime, effectiveState.duration) : undefined}
-            playerRef={playerRef}
             mediaName={media.name}
             state={effectiveState}
             warning={effectiveState.warning}
@@ -914,7 +911,6 @@ export function PlayerChrome(props: ComponentProps<typeof DesktopPlayerChrome>) 
 function DesktopPlayerChrome({
   streamLink,
   skipSegment,
-  playerRef,
   mediaName,
   state,
   warning,
@@ -967,7 +963,6 @@ function DesktopPlayerChrome({
 }: {
   onOpenSources?: () => void
   skipSegment?: SkipSegment
-  playerRef: RefObject<HTMLDivElement | null>
   mediaName: string
   state: PlayerState
   warning: string | null
@@ -1341,7 +1336,7 @@ function DesktopPlayerChrome({
                   size="icon-sm"
                   className="rounded-full text-white hover:bg-white/14 focus-visible:ring-white/30"
                   type="button"
-                  onClick={() => toggleFullscreen(playerRef.current)}
+                  onClick={toggleFullscreen}
                   aria-label="Fullscreen"
                 >
                   <Maximize aria-hidden="true" />
@@ -1591,16 +1586,7 @@ function formatEpisodeBadge(season: number | null, episode: number | null) {
 }
 
 
-function toggleFullscreen(element: HTMLElement | null) {
-  if (!element) {
-    return
-  }
-  if (document.fullscreenElement) {
-    void document.exitFullscreen()
-  } else {
-    void element.requestFullscreen()
-  }
-}
+const toggleFullscreen = () => void toggleAppFullscreen().catch(() => { /* This browser has no fullscreen for pages. */ })
 
 function finiteDuration(duration: number) {
   return Number.isFinite(duration) && duration > 0 ? duration : null

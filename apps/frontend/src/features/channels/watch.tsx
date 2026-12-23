@@ -13,6 +13,7 @@ import { StillWatching } from '@/features/media/detail/player/still-watching-scr
 import type { PlayableStream, PlaybackTarget } from '@/features/media/detail/types'
 import { useSourceRanking } from '@/features/media/detail/use-source-ranking'
 import { useStreams } from '@/features/media/detail/use-streams'
+import { usePlayerFullscreen } from '@/lib/keyboard'
 import { cn } from '@/lib/utils'
 import { usePlaybackDefaults } from '@/store/use-playback-defaults'
 
@@ -28,6 +29,7 @@ const unixTime = () => Date.now() / 1000
 type Tuned = { channel: string; item: Programme; live: boolean; attempt: number; over?: boolean }
 
 export function WatchPage({ id, startOver, onTuned, onBack }: { id: string; startOver: boolean; onTuned: (id: string) => void; onBack: () => void }) {
+  usePlayerFullscreen()
   const client = useQueryClient()
   const { guide, error, refresh } = useGuide()
   const { settings } = usePlaybackDefaults()
