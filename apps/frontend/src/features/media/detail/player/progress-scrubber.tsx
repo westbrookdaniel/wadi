@@ -31,7 +31,7 @@ export function ProgressScrubber({
     <div
       className={cn(
         'relative h-5 cursor-pointer touch-none content-center rounded-full',
-        compact ? 'w-[120px] @max-[580px]:hidden' : 'w-full',
+        compact ? 'w-[120px] @max-[760px]:hidden' : 'w-full',
         disabled && 'cursor-default opacity-50',
       )}
       role="slider"

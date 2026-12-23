@@ -1,8 +1,15 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useCallback, useRef } from 'react'
 
 import { queryKeys, setWatchState } from '@/api/queries'
 import { reportPlaying, updateGuide, type Channel, type Programme } from './channels'
+
+export function markWatched(client: QueryClient, item: Programme) {
+  const { type, id } = item.media
+  void setWatchState({ media_type: type, media_id: id, video_id: item.video, watched: true }).then(() => {
+    for (const queryKey of [['episodes', id], queryKeys.watchData(type, id), queryKeys.continueWatching(20), queryKeys.continueWatching(12)]) void client.invalidateQueries({ queryKey })
+  }, () => { /* Playback goes on; it can still be marked by hand. */ })
+}
 
 /** What the server hears about the programme on screen. Reports go one at a time and stop once it is over. */
 export function useProgrammeReports(channel: Channel, item: Programme) {
@@ -20,11 +27,5 @@ export function useProgrammeReports(channel: Channel, item: Programme) {
     await queue.current
     return true
   }, [])
-  const markWatched = useCallback(() => {
-    const { type, id } = item.media
-    void setWatchState({ media_type: type, media_id: id, video_id: item.video, watched: true }).then(() => {
-      for (const queryKey of [['episodes', id], queryKeys.watchData(type, id), queryKeys.continueWatching(20), queryKeys.continueWatching(12)]) void client.invalidateQueries({ queryKey })
-    }, () => { /* Playback goes on; it can still be marked by hand. */ })
-  }, [client, item])
-  return { send, finish, markWatched }
+  return { send, finish, markWatched: useCallback(() => markWatched(client, item), [client, item]) }
 }

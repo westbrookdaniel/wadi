@@ -9,7 +9,7 @@ import { defaultAutoPlayback } from '@/store/auto-playback'
 import { noteInput, shouldAsk } from './still-watching'
 import { readPlaybackPosition, savePlaybackPosition } from '../playback-session'
 
-const mocks = vi.hoisted(() => ({ request: vi.fn(), desktop: vi.fn(), desktopPlayer: vi.fn(), canvases: vi.fn(), url: vi.fn(), update: vi.fn(), reset: vi.fn(), desktopState: {} }))
+const mocks = vi.hoisted(() => ({ request: vi.fn(), desktop: vi.fn(), desktopPlayer: vi.fn(), canvases: vi.fn(), url: vi.fn(), update: vi.fn(), reset: vi.fn(), desktopState: {}, audio: [] as unknown[] }))
 vi.mock('@/api/client', () => ({ apiRequest: mocks.request, ApiError: Error }))
 vi.mock('@/lib/desktop', () => ({ desktopBridge: mocks.desktop }))
 vi.mock('./use-player-preferences', () => ({ usePlayerPreferences: () => ({ playbackState: initialLocalPlaybackState, updatePlaybackState: mocks.update, resetToDefaults: mocks.reset }) }))
@@ -20,7 +20,7 @@ const transport = { setOptions: async () => {}, getCastState: () => tv.state, on
 vi.mock('mediabunny', () => ({
   ALL_FORMATS: [],
   UrlSource: class { constructor(url: string) { mocks.url(url) } },
-  Input: class { computeDuration = async () => 1000; getAudioTracks = async () => []; getPrimaryVideoTrack = async () => ({ codec: 'h264', displayWidth: 1280, displayHeight: 720, canDecode: async () => true, canBeTransparent: async () => false }); dispose() {} },
+  Input: class { computeDuration = async () => 1000; getAudioTracks = async () => mocks.audio; getPrimaryVideoTrack = async () => ({ codec: 'h264', displayWidth: 1280, displayHeight: 720, canDecode: async () => true, canBeTransparent: async () => false }); dispose() {} },
   CanvasSink: class { canvases(position: number) { mocks.canvases(position); return { next: async () => ({ done: true }), return: async () => ({ done: true }) } } },
   AudioBufferSink: class {},
 }))
@@ -30,7 +30,7 @@ beforeEach(() => {
   mocks.desktop.mockReturnValue(undefined)
   vi.stubGlobal('AudioContext', class { state = 'suspended'; currentTime = 0; destination = {}; resume = async () => {}; createGain() { return { gain: { value: 0 }, connect() {} } }; close = async () => {} })
 })
-afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); useAppStore.setState({ activeProfileId: null }); localStorage.clear() })
+afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); mocks.audio = []; tv.state = 'NOT_CONNECTED'; useAppStore.setState({ activeProfileId: null }); localStorage.clear() })
 
 function play({ startAt = 640, sourcesOpen = false } = {}) {
   savePlaybackPosition(target, 300)
@@ -97,6 +97,16 @@ it('sends a channel to a TV from where it is, follows it, and keeps no history',
   await waitFor(() => expect(next.client.isFetching()).toBe(0))
   expect(tv.sent.mock.calls.filter(([message]) => message.commandName === 'load')).toHaveLength(1)
   next.unmount(); next.client.clear(); tv.state = 'NOT_CONNECTED'
+})
+
+it('says that the sound can’t play here, but not while the TV plays it', async () => {
+  mocks.audio = [{ id: 2, codec: 'ac3', languageCode: 'eng', name: null, canDecode: async () => false }]
+  const here = play()
+  expect(await screen.findByText('This source has sound this device can’t play.')).toBeInTheDocument(); here.unmount(); here.client.clear()
+  vi.stubGlobal('cast', { framework: { CastState: { CONNECTED: 'CONNECTED' } } }); tv.state = 'CONNECTED'
+  const there = play()
+  await waitFor(() => expect(there.draw).toHaveBeenLastCalledWith(expect.objectContaining({ casting: true, state: expect.objectContaining({ status: 'ready' }) })))
+  expect(screen.queryByText(/This source has sound/)).toBeNull(); there.unmount(); there.client.clear()
 })
 
 it('hears nothing from the TV about a programme until the TV has loaded it', async () => {

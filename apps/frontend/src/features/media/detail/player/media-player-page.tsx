@@ -7,7 +7,10 @@ import { formatTimestamp } from './format-timestamp'
 import { ProgressScrubber } from './progress-scrubber'
 import { useFrozenFrame } from './use-frozen-frame'
 import { streamAddon } from '../addon-name'
-import { localFailure, recoveryLine } from '../provider-status'
+import { codecProblem, localFailure, recoveryLine } from '../provider-status'
+import { externalPlayerName, openExternalPlayback } from '../external-players'
+import { toast } from '@/components/ui/toast-context'
+import { useIsPhone } from '@/hooks/use-media-query'
 import type { OpeningState } from '../opening-screen'
 import { FailedScreen } from '../failed-screen'
 import { useMediabunnyPlayer } from './use-mediabunny-player'
@@ -147,6 +150,8 @@ export function MediaPlayerPage({
   // Two addons can give the same link under different names.
   const describedStream = currentSources.data.includes(activeStream) ? activeStream : currentSources.data.find(candidate => candidate.url === streamUrl) ?? activeStream
   const externalPreferences = useQuery(playbackPreferencesQuery)
+  /** Set when videos usually play in another app. */
+  const elsewhere = externalPreferences.data?.stream_action === 'external' ? normalizePlaybackPreferences(externalPreferences.data) : null
   const desktop = desktopBridge()
   const conversionEnabled = useDeviceStore(state => state.conversionEnabled)
   const setConversionEnabled = useDeviceStore(state => state.setConversionEnabled)
@@ -764,7 +769,16 @@ export function MediaPlayerPage({
             skipSegment={introDbEnabled && effectiveState.status === 'ready' ? activeSegment(segments.data ?? [], effectiveState.currentTime, effectiveState.duration) : undefined}
             mediaName={media.name}
             state={effectiveState}
-            warning={effectiveState.warning}
+            // While casting, the TV plays the sound and the picture.
+            warning={castConnected && codecProblem(effectiveState.warning ?? '') ? null : effectiveState.warning}
+            wayOut={elsewhere && activeStream.url ? {
+              label: elsewhere.external_player_preset === 'm3u' ? 'Download playlist' : `Open in ${externalPlayerName(elsewhere) ?? 'your player'}`,
+              onClick: () => {
+                if (player.state.playing) onTogglePlay()
+                void openExternalPlayback(activeStream.url!, elsewhere, player.state.currentTime).catch(error => toast({ title: error instanceof Error ? error.message : 'Could not open that player.' }))
+              },
+            } : { label: 'Choose another source', onClick: () => setSourceSheetOpen(true) }}
+            channelLine={channel?.line}
             episodeContext={activeTarget.episodeContext ?? null}
             hasEpisodeSwapper={Boolean(activeTarget.seriesEpisodes?.length)}
             forceVisible={controlsVisible || !player.state.playing || episodeSheetOpen || sourceSheetOpen}
@@ -905,6 +919,8 @@ export function PlayerChrome({
   mediaName,
   state,
   warning,
+  wayOut,
+  channelLine,
   episodeContext,
   hasEpisodeSwapper,
   forceVisible,
@@ -962,6 +978,10 @@ export function PlayerChrome({
   mediaName: string
   state: PlayerState
   warning: string | null
+  /** What to do about a format that can't be played here. */
+  wayOut?: { label: string; onClick: () => void }
+  /** A channel's own second line, on a phone. */
+  channelLine?: string
   episodeContext: PlaybackTarget["episodeContext"]
   hasEpisodeSwapper: boolean
   forceVisible: boolean
@@ -1010,6 +1030,7 @@ export function PlayerChrome({
   onToggleMute: () => void
   onSelectAudioTrack: (id: string | null) => void
 }) {
+  const phone = useIsPhone()
   const skipPrompt = useSkipPrompt(skipSegment)
   const disabled = !canControlPlayback(state)
   const actualVolume = state.muted ? 0 : state.volume
@@ -1081,7 +1102,7 @@ export function PlayerChrome({
       )}
     >
       <div className="player-top-controls pointer-events-auto flex items-start justify-between gap-3 p-4 sm:p-6">
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
             <Button
               variant="ghost"
               size="icon-lg"
@@ -1092,16 +1113,15 @@ export function PlayerChrome({
             >
               <ArrowLeft aria-hidden="true" />
             </Button>
-          <button type="button" className="player-episode flex items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-white/10" onClick={hasEpisodeSwapper ? onOpenEpisodeSwapper : undefined} disabled={!hasEpisodeSwapper} aria-label={hasEpisodeSwapper ? 'Choose episode' : undefined}>
-            <div className="grid gap-0.5"><span className="max-w-[55vw] truncate text-sm font-medium">{mediaName}</span>{episodeContext ? <span className="max-w-[55vw] truncate text-xs text-white/65">{formatEpisodeBadge(episodeContext.season, episodeContext.episode)} · {episodeContext.title}</span> : null}</div>
+          <button type="button" className="player-episode flex min-w-0 items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-white/10" onClick={hasEpisodeSwapper ? onOpenEpisodeSwapper : undefined} disabled={!hasEpisodeSwapper} aria-label={hasEpisodeSwapper ? 'Choose episode' : undefined}>
+            <div className="grid min-w-0 gap-0.5"><span className="truncate text-sm font-medium max-sm:text-base">{mediaName}</span>{phone && channelLine ? <span className="truncate text-xs text-white/65">{channelLine}</span> : episodeContext ? <span className="truncate text-xs text-white/65">{formatEpisodeBadge(episodeContext.season, episodeContext.episode)} · {episodeContext.title}</span> : null}</div>
           </button>
         </div>
 
-        {warning ? (
-          <p className="max-w-[min(520px,60vw)] rounded-md bg-black/62 px-3 py-2 text-right text-xs font-medium text-white/78">
-            {warning}
-          </p>
-        ) : null}
+        {warning ? <div className="player-problem flex items-center justify-between gap-3 rounded-xl bg-[#1c1e22]/90 px-3 text-[13px] leading-snug text-white/90">
+          <p role="status" className="min-w-0 py-2.5">{codecProblem(warning) ?? warning}</p>
+          {wayOut && codecProblem(warning) ? <button type="button" onClick={wayOut.onClick} className="min-h-11 shrink-0 rounded-md font-semibold text-primary focus-visible:outline-2 focus-visible:outline-white">{wayOut.label}</button> : null}
+        </div> : null}
       </div>
 
       <div ref={reportHeight} className="player-bottom-controls pointer-events-auto grid gap-1 px-4 pb-4 sm:px-6 sm:pb-6">
@@ -1113,8 +1133,8 @@ export function PlayerChrome({
           onChange={onSeek}
         />
 
-        <div className="player-toolbar @container grid gap-1 px-1 py-1">
-          <div className="flex min-h-11 items-center gap-2 @max-[580px]:grid @max-[580px]:grid-cols-[auto_1fr_auto]">
+        <div className="player-toolbar @container grid gap-1 px-1 py-1 max-[340px]:px-0 [@media(max-height:500px)]:px-0">
+          <div className="flex min-h-11 items-center gap-2 @max-[760px]:grid @max-[760px]:grid-cols-[auto_1fr_auto]">
           <TooltipButton label={state.playing ? 'Pause' : 'Play'}>
             <Button
               variant="ghost"
@@ -1129,11 +1149,11 @@ export function PlayerChrome({
             </Button>
           </TooltipButton>
 
-          <span className="min-w-[104px] whitespace-nowrap text-sm font-medium tabular-nums text-white/86 @max-[580px]:min-w-0">
+          <span className="min-w-[104px] whitespace-nowrap text-sm font-medium tabular-nums text-white/86 @max-[760px]:min-w-0">
             {state.live ? 'Live' : `${formatTimestamp(state.currentTime)}${state.duration > 0 ? ` / ${formatTimestamp(state.duration)}` : ''}`}
           </span>
 
-          <div className="flex items-center gap-2 @max-[580px]:col-start-3 @max-[580px]:row-start-1">
+          <div className="flex items-center gap-2 @max-[760px]:col-start-3 @max-[760px]:row-start-1">
             <TooltipButton label={state.muted ? 'Unmute' : 'Mute'}>
               <Button
                 variant="ghost"
@@ -1157,7 +1177,7 @@ export function PlayerChrome({
             />
           </div>
 
-            <div className="ml-auto flex items-center gap-1 @max-[580px]:col-span-3 @max-[580px]:col-start-1 @max-[580px]:row-start-2 @max-[580px]:w-full @max-[580px]:justify-between @max-[580px]:gap-0 @max-[320px]:flex-wrap @max-[320px]:justify-start">
+            <div className="ml-auto flex items-center gap-1 @max-[760px]:col-span-3 @max-[760px]:col-start-1 @max-[760px]:row-start-2 @max-[760px]:w-full @max-[760px]:justify-between @max-[760px]:gap-0 @max-[320px]:flex-wrap @max-[320px]:justify-start">
               {!castConnected ? <>
               <div className="relative">
                 <TooltipButton label="Playback speed">
@@ -1173,7 +1193,7 @@ export function PlayerChrome({
                     }}
                     aria-label="Playback speed"
                   >
-                    <Timer aria-hidden="true" className="size-3.5" />
+                    <Timer aria-hidden="true" className="size-3.5 @max-[340px]:hidden" />
                     <span className="text-[11px]">{speedLabel}</span>
                   </Button>
                 </TooltipButton>
@@ -1327,7 +1347,7 @@ export function PlayerChrome({
               {onOpenSources ? <TooltipButton label="Sources">
                 <Button variant="ghost" size="sm" type="button" onClick={onOpenSources} aria-label="Sources" aria-haspopup="dialog" aria-expanded={Boolean(sourcesOpen)}
                   className="h-8 rounded-full text-white hover:bg-white/14 focus-visible:ring-white/30 aria-expanded:text-primary">
-                  <Layers aria-hidden="true" className="size-4" />{sourceLabel ? <span className="text-[11px] @max-[580px]:hidden">{sourceLabel}</span> : null}
+                  <Layers aria-hidden="true" className="size-4" />{sourceLabel ? <span className="text-[11px] @max-[760px]:hidden">{sourceLabel}</span> : null}
                 </Button>
               </TooltipButton> : null}
               <CopyStreamLink url={streamLink} />

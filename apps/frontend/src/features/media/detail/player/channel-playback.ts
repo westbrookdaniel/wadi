@@ -6,6 +6,8 @@ export type ChannelPlayer = { state: PlayerState; seek: (seconds: number) => voi
 /** Present while a channel drives the player: it says where to begin, what follows, and draws over the video. */
 export type ChannelPlayback = {
   startAt: number
+  /** Such as "3 Harbour nights, S2 E4". */
+  line?: string
   onEnded: () => void
   render: (player: ChannelPlayer) => ReactNode
 }

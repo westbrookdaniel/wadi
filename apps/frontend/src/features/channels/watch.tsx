@@ -1,7 +1,8 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Radio, RotateCcw, Tv } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
+import { playbackPreferencesQuery } from '@/api/queries'
 import { Artwork } from '@/components/artwork'
 import { ErrorState } from '@/components/status'
 import { Button } from '@/components/ui/button'
@@ -9,14 +10,17 @@ import { ChannelPlaybackContext, type ChannelPlayer } from '@/features/media/det
 import { localFailure } from '@/features/media/detail/provider-status'
 import { shouldAsk } from '@/features/media/detail/player/still-watching'
 import { StillWatching } from '@/features/media/detail/player/still-watching-screen'
-import type { PlayableStream, PlaybackTarget } from '@/features/media/detail/types'
+import type { PlayableStream } from '@/features/media/detail/types'
+import { normalizePlaybackPreferences } from '@/features/media/detail/stream-playback'
 import { useSourcePick } from '@/features/media/detail/use-source-pick'
 import { useStreams } from '@/features/media/detail/use-streams'
 import { usePlayerFullscreen } from '@/lib/keyboard'
 import { cn } from '@/lib/utils'
 import { usePlaybackDefaults } from '@/store/use-playback-defaults'
 
-import { clockTime, lineup, onNow, programmeLine, reportPlaying, toMedia, updateGuide, useGuide, useNow, type Channel, type Programme } from './channels'
+import { clockTime, joinAt, lineup, moveOn, onNow, programmeLine, toMedia, toTarget, useGuide, useNow, type Channel, type Programme } from './channels'
+import { ExternalChannel } from './external-channel'
+import { forgetAsk, takeAsk, type Showing } from './opened-channel'
 import { useChannelSurfing } from './use-channel-surfing'
 import { useProgrammeReports } from './use-programme-reports'
 
@@ -25,15 +29,40 @@ const MediaPlayerPage = lazy(() => import('@/features/media/detail/player').then
 const ignoreOpening = () => {}
 const unixTime = () => Date.now() / 1000
 /** One attempt at one programme. `live` joins it where the channel is; otherwise it plays from the beginning. `over` means it has ended and the viewer is being asked before anything else starts. */
-type Tuned = { channel: string; item: Programme; live: boolean; attempt: number; over?: boolean }
+type Tuned = Showing & { attempt: number; over?: boolean }
 
-export function WatchPage({ id, startOver, onTuned, onBack }: { id: string; startOver: boolean; onTuned: (id: string) => void; onBack: () => void }) {
+type Props = { id: string; startOver: boolean; onTuned: (id: string) => void; onBack: () => void }
+
+/** Plays a channel in Wadi, or gives it a screen of its own when videos play in another app. */
+export function WatchPage(props: Props) {
+  const { guide, error, refresh } = useGuide()
+  const saved = useQuery(playbackPreferencesQuery)
+  // Settled once, so a change made on another device doesn't stop what is playing. Neither does an answer that comes after a failure.
+  const [preferences, setPreferences] = useState(saved.data && normalizePlaybackPreferences(saved.data))
+  if (!preferences && !saved.isPending) setPreferences(normalizePlaybackPreferences(saved.data))
+  const [asked, setAsked] = useState(() => takeAsk(props.id))
+  useEffect(() => {
+    forgetAsk()
+    // Whoever looks away before any of this has loaded has not asked for another app to open later.
+    const onHide = () => { if (document.hidden) setAsked(false) }
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
+  }, [])
+  /** Chosen on that screen: this programme plays in Wadi after all. */
+  const [here, setHere] = useState<Showing | null>(null)
+  if (error && !guide) return <div className="grid min-h-dvh content-center gap-4 p-6"><ErrorState error={error} onRetry={() => void refresh()} /><Button variant="secondary" className="justify-self-start" onClick={props.onBack}>Back to the guide</Button></div>
+  if (!preferences) return <Screen><Cover title="Opening the guide…" onBack={props.onBack} /></Screen>
+  if (!here && preferences.stream_action !== 'internal') return <ExternalChannel {...props} asked={asked} preferences={preferences} onPlayHere={setHere} />
+  return <PlayedHere {...props} first={here} />
+}
+
+function PlayedHere({ id, startOver, first, onTuned, onBack }: Props & { first: Showing | null }) {
   usePlayerFullscreen()
   const client = useQueryClient()
-  const { guide, error, refresh } = useGuide()
+  const { guide, refresh } = useGuide()
   const { settings } = usePlaybackDefaults()
   const channels = useMemo(() => (guide?.channels ?? []).filter(channel => channel.items.length), [guide])
-  const [tuned, setTuned] = useState<Tuned | null>(null)
+  const [tuned, setTuned] = useState<Tuned | null>(first && { ...first, attempt: 1 })
   const tune = useCallback((channelId: string, live = true) => {
     const channel = channels.find(entry => entry.id === channelId), item = channel && onNow(channel, unixTime())
     if (item) setTuned(current => ({ channel: channelId, item, live, attempt: (current?.attempt ?? 0) + 1 }))
@@ -47,12 +76,8 @@ export function WatchPage({ id, startOver, onTuned, onBack }: { id: string; star
   useLayoutEffect(() => { showing.current = attempt; return () => { showing.current = undefined } }, [attempt])
   const next = useCallback(async (finished: boolean) => {
     if (!tuned) return
-    let current = channel
-    if (channel?.mode === 'waits') {
-      // It only moves on once the programme is over, so the server has to hear about it first.
-      current = await reportPlaying(tuned.channel, { item: tuned.item.id, position: 0, ended: true }).catch(() => undefined)
-      if (current) updateGuide(client, current)
-    }
+    // It only moves on once the programme is over, so the server has to hear about it first.
+    const current = channel?.mode === 'waits' ? await moveOn(client, channel, tuned.item) : channel
     const items = current ? lineup(current, unixTime()) : []
     if (items.length < 4) refresh()
     // The viewer may have changed channel, or left, while the server was answering.
@@ -64,7 +89,6 @@ export function WatchPage({ id, startOver, onTuned, onBack }: { id: string; star
     else if (finished) onBack()
   }, [channel, client, onBack, refresh, settings, tuned])
 
-  if (error && !guide) return <div className="grid min-h-dvh content-center gap-4 p-6"><ErrorState error={error} onRetry={() => void refresh()} /><Button variant="secondary" className="justify-self-start" onClick={onBack}>Back to the guide</Button></div>
   const shared = { channels, surfing, onBack, onNext: next, onRetry: () => tuned && setTuned({ ...tuned, attempt: tuned.attempt + 1 }), onLive: () => tuned && tune(tuned.channel) }
   if (!tuned || !channel) return <Screen>
     <Cover title={guide ? 'Nothing on this channel yet' : 'Opening the guide…'} onBack={onBack} />
@@ -94,17 +118,14 @@ type Shared = {
 
 function TunedProgramme({ tuned, channel, ...shared }: Shared & { tuned: Tuned; channel: Channel }) {
   const { item } = tuned
-  const target = useMemo<PlaybackTarget>(() => {
-    const [, season, episode] = /^S(\d+) E(\d+)$/.exec(item.label ?? '') ?? []
-    return { mediaType: item.media.type, mediaId: item.media.id, videoId: item.video, channel: true, episodeContext: item.video ? { season: season ? Number(season) : null, episode: episode ? Number(episode) : null, title: item.title ?? '' } : null }
-  }, [item])
+  const target = useMemo(() => toTarget(item), [item])
   const { settings, ready } = usePlaybackDefaults()
   const streams = useStreams(target.mediaType, target.videoId ?? target.mediaId, ready)
   const { pick } = useSourcePick(streams, target)
   const [sourcesOpen, setSourcesOpen] = useState(false)
   // Where to join is decided when a source is ready, not when the search for one began.
   const [playing, setPlaying] = useState<{ stream: PlayableStream; startAt: number } | null>(null)
-  if (!playing && pick) setPlaying({ stream: pick.stream, startAt: !tuned.live ? 0 : channel.mode === 'waits' ? channel.position ?? 0 : Math.max(0, unixTime() - item.start) })
+  if (!playing && pick) setPlaying({ stream: pick.stream, startAt: joinAt(channel, item, tuned.live) })
   const searched = ready && !streams.isFetching && (streams.isSuccess || streams.isError)
 
   const { send, finish, markWatched } = useProgrammeReports(channel, item)
@@ -123,7 +144,7 @@ function TunedProgramme({ tuned, channel, ...shared }: Shared & { tuned: Tuned; 
     <ChannelList {...shared} open={shared.surfing.listOpen} />
   </Screen>
   const playback = {
-    startAt: playing.startAt, onEnded: () => void goOn(),
+    startAt: playing.startAt, line: [`${channel.number} ${channel.name}`, item.video && item.label].filter(Boolean).join(', '), onEnded: () => void goOn(),
     render: (player: ChannelPlayer) => <Overlay player={player} tuned={tuned} channel={channel} startAt={playing.startAt} finishRemaining={settings.finishRemainingSeconds} send={send} onNotice={onNotice} onWatched={markWatched} onOver={goOn} {...shared} />,
   }
   return <ChannelPlaybackContext value={playback}>
@@ -185,17 +206,20 @@ function Overlay({ player, tuned, channel, startAt, finishRemaining, send, onNot
   return <>
     {!begun ? <Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} /> : null}
     <ChannelList {...shared} open={shared.surfing.listOpen} />
-    {ready ? <div data-visible={controlsVisible} className="pointer-events-none absolute inset-x-6 bottom-[var(--player-controls-height)] z-[6] flex items-end justify-between gap-4 opacity-0 transition-opacity duration-200 data-[visible=false]:invisible data-[visible=true]:opacity-100 max-[620px]:inset-x-4">
+    {ready ? <div data-visible={controlsVisible} className="channel-over pointer-events-none absolute inset-x-6 bottom-[calc(var(--player-above-controls)+16px)] z-[6] flex items-end justify-between gap-4 opacity-0 transition-opacity duration-200 data-[visible=false]:invisible data-[visible=true]:opacity-100 max-[620px]:inset-x-4">
       <div className={cn('pointer-events-auto flex flex-wrap items-center gap-2', shared.surfing.listOpen && 'invisible')}>
-        <span className="mr-1 text-sm font-medium text-white/85 tabular-nums">{clockTime(now, { period: true })}</span>
-        <Button className="bg-white/15 text-white hover:bg-white/25" onClick={shared.surfing.openList}><Tv aria-hidden="true" /> Channels</Button>
-        {position > 20 ? <Button className="bg-white/15 text-white hover:bg-white/25" onClick={() => seek(0)}><RotateCcw aria-hidden="true" /> Start over</Button> : null}
-        {behind ? <Button className="bg-white/15 text-white hover:bg-white/25" onClick={() => now < item.end ? seek(Math.min(now - item.start, duration - 1)) : shared.onLive()}><Radio aria-hidden="true" /> Back to live</Button> : null}
+        <span className="channel-clock mr-1 text-sm font-medium text-white/85 tabular-nums max-[620px]:hidden">{clockTime(now, { period: true })}</span>
+        <Button className={overVideo} onClick={shared.surfing.openList}><Tv aria-hidden="true" /> Channels</Button>
+        {position > 20 ? <Button className={overVideo} onClick={() => seek(0)}><RotateCcw aria-hidden="true" /> Start over</Button> : null}
+        {behind ? <Button className={overVideo} onClick={() => now < item.end ? seek(Math.min(now - item.start, duration - 1)) : shared.onLive()}><Radio aria-hidden="true" /> Back to live</Button> : null}
       </div>
-      {next ? <div className="flex min-w-0 items-center gap-4 text-right max-[620px]:hidden"><div className="min-w-0"><p className="text-sm text-white/65">{channel.mode === 'waits' || behind ? 'Next' : `Next at ${clockTime(next.start)}`}</p><p className="truncate font-medium">{next.media.name}</p></div><Artwork src={next.art} fallback={next.media.poster} className="h-[70px] w-[124px] shrink-0 rounded-lg" /></div> : null}
+      {next ? <div className="channel-next flex min-w-0 items-center gap-4 text-right max-[620px]:hidden"><div className="min-w-0"><p className="text-sm text-white/65">{channel.mode === 'waits' || behind ? 'Next' : `Next at ${clockTime(next.start)}`}</p><p className="truncate font-medium">{next.media.name}</p></div><Artwork src={next.art} fallback={next.media.poster} className="h-[70px] w-[124px] shrink-0 rounded-lg" /></div> : null}
     </div> : null}
   </>
 }
+
+/** On a phone these can sit on the video itself, which may be white. */
+const overVideo = 'bg-white/15 text-white hover:bg-white/25 pointer-coarse:h-11 pointer-coarse:bg-[#2a2c30]/85'
 
 const Screen = ({ children }: { children: React.ReactNode }) => <div className="dark relative h-dvh overflow-hidden bg-black text-white">{children}</div>
 

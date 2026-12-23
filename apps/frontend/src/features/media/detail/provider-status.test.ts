@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { placeholderReason, recoveryLine } from './provider-status'
+import { codecProblem, placeholderReason, recoveryLine } from './provider-status'
 it('rejects short provider notices while preserving full videos and unknown short videos', () => {
   expect(placeholderReason({ name: 'Comet [TB⬇️]' }, 8)).toContain('not cached yet')
   expect(placeholderReason({ description: '1 GB' }, 8)).toContain('short provider notice')
@@ -18,4 +18,10 @@ it.each([
 it('does not name the same addon twice or invent a missing name', () => {
   expect(recoveryLine('timed out', 'Comet', 'Comet')).toBe("Comet didn't respond, so we're trying another source")
   expect(recoveryLine('timed out')).toBe("That source didn't respond, so we're trying another source")
+})
+
+it('says which part of a video can’t play here, and leaves other warnings alone', () => {
+  expect(codecProblem('Unsupported audio codec (ac3). ')).toBe('This source has sound this device can’t play.')
+  expect(codecProblem('Unable to decode the video track codec (hevc). ')).toBe('This source has a picture this device can’t play.')
+  expect(codecProblem('Reconnecting')).toBeNull()
 })
