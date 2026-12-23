@@ -81,3 +81,32 @@ it('names the switch in progress without keeping provider links, until a frame a
   hook.rerender({ ...input, source: sources[1], state: { ...input.state, sourceUrl: sources[1].url, hasFrame: true } })
   expect(hook.result.current.switching).toBeNull()
 })
+
+it('removes a provider link that contains spaces', () => {
+  const spaced = { url: 'https://example.test/My Film.mkv?token=secret' }
+  const input = { ...base(), source: spaced }
+  const hook = renderHook(props => useSourceRecovery(props), { initialProps: { ...input, state: { ...input.state, sourceUrl: spaced.url } } })
+  hook.rerender({ ...input, state: { ...input.state, sourceUrl: spaced.url, status: 'error', error: `Error fetching ${spaced.url}: 404 Not Found` } })
+  expect(hook.result.current.failures[0].reason).toBe('Error fetching the video link: 404 Not Found')
+})
+
+it('stops announcing another source when the same one is retried', () => {
+  const input = { ...base(), enabled: false }
+  const hook = renderHook(props => useSourceRecovery(props), { initialProps: input })
+  hook.rerender({ ...input, state: { ...input.state, status: 'error', error: 'HTTP 503' } })
+  expect(hook.result.current.switching).not.toBeNull()
+  hook.rerender({ ...input, state: { ...input.state, status: 'loading' } })
+  expect(hook.result.current.switching).toBeNull()
+})
+
+it('starts clean when a source that recovery once chose is picked by hand', () => {
+  const input = { ...base(), attempts: 1 }
+  const hook = renderHook(props => useSourceRecovery(props), { initialProps: input })
+  const at = (index: number, status: 'loading' | 'error') => hook.rerender({ ...input, source: sources[index], state: { ...input.state, sourceUrl: sources[index].url, status, duration: 0 } })
+  at(0, 'error')
+  expect(input.onSwitch).toHaveBeenLastCalledWith(sources[1], 42, true)
+  for (const index of [1, 2]) { at(index, 'loading'); at(index, 'error') }
+  expect(hook.result.current.exhausted).toBe(true)
+  at(1, 'loading')
+  expect(hook.result.current).toMatchObject({ exhausted: false, notice: null, switching: null })
+})

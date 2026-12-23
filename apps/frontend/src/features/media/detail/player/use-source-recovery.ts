@@ -20,10 +20,12 @@ export function useSourceRecovery({ episodeKey, source, state, candidates, enabl
   const [failures, setFailures] = useState<Array<{ url: string | undefined; source: string; reason: string }>>([])
   // The automatic switch in progress, or the failure waiting for one.
   const [switching, setSwitching] = useState<{ from: PlayableStream; reason: string; to?: PlayableStream } | null>(null)
-  if (switching && state.hasFrame && state.status === 'ready' && state.sourceUrl === source.url) setSwitching(null)
+  const retrying = state.status === 'loading' && !switching?.to
+  if (switching && (retrying || state.hasFrame && state.status === 'ready' && state.sourceUrl === source.url)) setSwitching(null)
   const recordFailure = useCallback((stream: PlayableStream, detail: string) => {
-    // Provider links can carry private tokens.
-    const reason = detail.replace(/https?:\/\/\S+?(?=:?(?:\s|$))/gi, 'the video link')
+    // Provider links can carry private tokens, and some addons leave spaces in them.
+    const text = stream.url ? detail.replaceAll(stream.url, 'https://link') : detail
+    const reason = text.replace(/https?:\/\/\S+?(?=:?(?:\s|$))/gi, 'the video link')
     setSwitching({ from: stream, reason })
     const source = [stream.name, stream.title].filter(Boolean).join(' · ') || 'Source'
     setFailures(previous => previous.some(item => item.url === stream.url && item.reason === reason) ? previous : [...previous, { url: stream.url, source, reason }])
@@ -47,6 +49,7 @@ export function useSourceRecovery({ episodeKey, source, state, candidates, enabl
         setNotice(null)
         setExhausted(false)
       }
+      session.current.next = ''
     }
     if (state.status === 'loading' || state.sourceUrl === source.url) sourcePhase.current.awaitingLoad = false
     if (state.status === 'idle' && session.current.count === 0) session.current.position = savedPosition
