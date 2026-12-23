@@ -86,7 +86,6 @@ export function HomePage({
       {!isLoading && !showSetup ? (
         <BrowseSections
           rows={rows.filter(row => row.kind !== 'continue')}
-          continueItems={continueItems}
           listItemsByListId={listItemsByListId}
           onOpenMedia={onOpenMedia}
         />
