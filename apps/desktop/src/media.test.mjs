@@ -78,7 +78,7 @@ for (const mode of ['audio', 'remux', 'video']) test(`${mode}: retains paused se
     assert.deepEqual(await service.command('status', id), { error: null, encoder: mode === 'video' ? 'libx264' : 'copy' });
     await service.command('stop', id);
     assert.equal((await fetch(session.url)).status, 404);
-    assert.deepEqual(await service.command('status', id), { error: 'Playback session ended' });
+    assert.deepEqual(await service.command('status', id), { error: 'Playback session ended', retry: true });
   } finally {
     await service?.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
     await rm(directory, { recursive: true, force: true });
@@ -128,14 +128,14 @@ test('native conversion emits the chosen English/Japanese/default tone and retai
   }
 });
 
-for (const status of [404, 403, 503]) test('reports provider HTTP '+status+' without exposing signed URLs', async () => {
+for (const status of [404, 403, 410, 429, 503]) test('reports provider HTTP '+status+' without exposing signed URLs', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'wadi-provider-error-'));
   const server = createServer((_req, res) => { res.writeHead(status); res.end('unavailable'); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const service = await createMediaService({ directory: join(directory, 'cache'), binaries });
   try {
     await assert.rejects(service.command('start', { id: randomUUID(), url: 'http://127.0.0.1:'+server.address().port+'/movie?token=secret' }), error => {
-      assert.match(error.message, new RegExp('HTTP '+(status === 503 ? '5XX' : status)));
+      assert.match(error.message, new RegExp('HTTP '+status));
       assert.doesNotMatch(error.message, /secret|127\.0\.0\.1/);
       return true;
     });
@@ -163,5 +163,5 @@ test('reports a session stopped during inspection as cancelled, not as a bad pro
 }));
 
 test('reports an inspection that runs out of time as a slow provider', () => withStalledProvider({ probeTimeout: 1000 }, async ({ service, input }) => {
-  await assert.rejects(service.command('start', input), { message: 'The provider took too long to respond. Choose another source.' });
+  await assert.rejects(service.command('start', input), { message: 'The provider took too long to respond.' });
 }));
