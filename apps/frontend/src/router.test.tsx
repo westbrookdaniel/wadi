@@ -1,12 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DialogManagerProvider } from '@/components/dialogs'
 import { ToastProvider } from '@/components/ui/toast'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { savePlaybackSession } from '@/features/media/detail/playback-session'
 import { useAppStore } from '@/store/app-store'
+import { useDeviceStore } from '@/store/device-store'
+import { bootScript } from './features/app-shell/boot-shell'
 import { router } from './router'
 
 const request = vi.fn()
@@ -49,4 +51,57 @@ it('returns to a filter typed just before a title was opened', async () => {
   expect((router.state.location.search as { from: string }).from).toContain('Ann')
   act(() => router.history.back())
   expect(await screen.findByRole('textbox', { name: 'Director' })).toHaveValue('Ann')
+})
+
+describe('a cold start', () => {
+  const programme = { id: 7, video: null, start: 0, end: 9e9, media: { type: 'movie', id: 'ferry', name: 'Night Ferry' } }
+  const guide = (ids: string[]) => { request.mockImplementation((path: string) => path in answers ? Promise.resolve(answers[path])
+    : path.startsWith('/api/channels') ? Promise.resolve({ now: 0, ready: true, pending: 0, channels: ids.map((id, index) => ({ id, number: index + 1, name: `Channel ${id}`, colour: 'blue', mode: 'going', position: null, items: [programme], pending: null })) })
+    : new Promise(() => {})) }
+  const last = (more = {}) => { const at = Date.now() / 1000 - 600; localStorage.setItem('wadi.last-channel', JSON.stringify({ profile: 'robin', channel: 'c1', item: 7, live: true, at, until: at + 3600, keep: at + 5400, ...more })) }
+  const plays = (stream_action: string) => localStorage.setItem('wadi.device.playback.v1', JSON.stringify({ stream_action, external_player_template: '', external_player_preset: 'vlc' }))
+  /** Opens Wadi at an address, with what an earlier visit left on this device. */
+  const start = async (to: string, prepare = () => last()) => { await act(() => router.navigate({ to })); prepare(); act(() => { new Function(bootScript)() }); show() }
+  const at = () => router.state.location.pathname
+  const settled = (path: string) => waitFor(() => { expect(router.state.status).toBe('idle'); expect(at()).toBe(path) })
+  const watching = async () => { expect(await screen.findByRole('button', { name: 'Open in VLC' })).toBeInTheDocument(); await settled('/channels/watch') }
+  beforeEach(() => { sessionStorage.clear(); vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} })); guide(['c1', 'c2']); plays('external') })
+  afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals() })
+
+  it('goes back to the channel, looks for nothing, and leaves it for good', async () => {
+    await start('/home'); await watching()
+    expect(router.state.location.search).toEqual({ channel: 'c1' }); expect(request.mock.calls.some(([path]) => path.startsWith('/api/streams'))).toBe(false)
+    act(() => router.history.back()); await settled('/home'); expect(localStorage.getItem('wadi.last-channel')).toBeNull()
+    act(() => router.history.forward()); await settled('/channels/watch'); expect(await screen.findByRole('button', { name: 'Play in VLC' })).toBeInTheDocument()
+  })
+  it('has the usual way back to the guide', async () => {
+    await start('/home'); await watching(); fireEvent.click(screen.getByRole('button', { name: 'Back to the guide' }))
+    await settled('/channels'); expect(localStorage.getItem('wadi.last-channel')).toBeNull()
+  })
+  it.each([
+    ['too late', () => last({ keep: Date.now() / 1000 - 1 })],
+    ['for another profile', () => last({ profile: 'ann' })],
+    ['when videos play in Wadi now', () => { last(); plays('internal') }],
+    ['with nothing remembered', () => {}],
+    ['with something unreadable', () => localStorage.setItem('wadi.last-channel', '{')],
+    ['when this tab still knows the channel', () => { last(); sessionStorage.setItem('wadi.channel.robin', JSON.stringify({ channel: 'c1', live: true, at: Date.now() / 1000, until: 9e9, stream: {}, item: programme })) }],
+  ])('opens Home %s', async (_, prepare) => {
+    await start('/home', prepare); await settled('/home'); expect(localStorage.getItem('wadi.last-channel')).toBeNull()
+  })
+  it('stays at any other address, which counts as leaving', async () => {
+    await start('/search'); await settled('/search'); expect(localStorage.getItem('wadi.last-channel')).toBeNull()
+  })
+  it('opens Home when the channel has been deleted', async () => {
+    guide(['c2']); await start('/home'); await settled('/home'); expect(screen.queryByText(/isn’t there any more/)).toBeNull(); expect(localStorage.getItem('wadi.last-channel')).toBeNull()
+  })
+  it.each([['Robin', '/channels/watch'], ['Ann', '/home']])('asks who is watching first where that is on, and %s goes to %s', async (name, path) => {
+    const { items } = answers['/api/profiles'] as { items: object[] }, one = request.getMockImplementation()!
+    request.mockImplementation((to: string) => to === '/api/profiles' ? Promise.resolve({ items: [...items, { ...items[0], id: 'ann', name: 'Ann' }] }) : to.startsWith('/api/channels') && useAppStore.getState().activeProfileId === 'ann' ? Promise.resolve({ now: 0, ready: true, pending: 0, channels: [] }) : one(to))
+    act(() => useDeviceStore.setState({ askForProfile: true })); await start('/home')
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(name) })); await settled(path)
+    act(() => useDeviceStore.setState({ askForProfile: false }))
+  })
+  it('opens sign-in, and later Home, for whoever signed out', async () => {
+    await start('/home'); await watching(); act(() => useAppStore.getState().setToken(null)); await settled('/login'); expect(localStorage.getItem('wadi.last-channel')).toBeNull()
+  })
 })

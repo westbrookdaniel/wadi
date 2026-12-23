@@ -21,15 +21,26 @@ export function BootShell() {
 
 /**
  * Runs before the first paint: applies the saved theme, and shows the frame when a session and
- * profile are saved. It reads only whether they exist. Keep it in step with app-store and device-store.
+ * profile are saved. It reads only whether they exist.
+ * It also goes back to the channel that was playing in another app when the phone closed Wadi, with Home
+ * behind it. That is done here because Next puts back any address changed after it has started. Keep it in
+ * step with app-store, device-store, playback-settings and opened-channel.
  */
 export const bootScript = `(function(){try{
 var root=document.documentElement,store=localStorage,device=(JSON.parse(store.getItem('wadi.device')||'{}').state)||{};
 var dark=device.theme==='dark'||device.theme!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches;
 root.classList.toggle('dark',dark);root.style.colorScheme=dark?'dark':'light';
 var token=store.getItem('wadi.auth.token'),path=location.pathname,playback=/[?&]playback=([^&]+)/.exec(location.search);
-if(!token||!store.getItem('wadi.auth.profile_id'))return;
+var profile=store.getItem('wadi.auth.profile_id'),home=path==='/'||path==='/home';
+if(!token||!profile)return;
+if(home&&returns(profile))return;
 if(device.askForProfile&&sessionStorage.getItem('wadi.profile.selected_token')!==token)return;
-if(playback){if(sessionStorage.getItem('wadi.playback.'+store.getItem('wadi.auth.profile_id')+'.'+playback[1]))root.dataset.boot='player';return}
-if(/^\\/(|home|search|watchlists|discover|movies|series|settings.*|media\\/.*)$/.test(path))root.dataset.boot=path==='/'||path==='/home'?'home':'app';
-}catch(e){}})()`
+if(playback){if(sessionStorage.getItem('wadi.playback.'+profile+'.'+playback[1]))root.dataset.boot='player';return}
+if(/^\\/(|home|search|watchlists|discover|movies|series|settings.*|media\\/.*)$/.test(path))root.dataset.boot=home?'home':'app';
+}catch(e){}
+function returns(profile){try{
+var last=JSON.parse(localStorage.getItem('wadi.last-channel')),now=Date.now()/1000,action=JSON.parse(localStorage.getItem('wadi.device.playback.v1')).stream_action;
+if(last.profile!==profile||!last.channel||last.at>now||!(last.keep>now)||action!=='external'&&action!=='copy'||sessionStorage.getItem('wadi.channel.'+profile))return false;
+history.pushState(null,'','/channels/watch?channel='+encodeURIComponent(last.channel));
+document.documentElement.dataset.boot='channel';return true;
+}catch(e){return false}}})()`

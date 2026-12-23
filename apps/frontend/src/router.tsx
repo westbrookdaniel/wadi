@@ -28,6 +28,7 @@ import { ErrorState } from '@/components/status'
 import { ProtectedRoute } from '@/features/app-shell/protected-route'
 import { AuthPage } from '@/features/auth/auth-pages'
 import { discoverSearchSchema, type DiscoverSearch } from '@/features/catalog/discover'
+import { forgetRemembered } from '@/features/channels/opened-channel'
 import { HomePage } from '@/features/catalog/home-page'
 import { DetailShellSkeleton } from '@/features/media/detail/detail-skeleton'
 import { StreamPlaybackPage } from '@/features/media/detail/stream-playback-page'
@@ -58,7 +59,10 @@ export async function preloadPages() {
   }
 }
 
-const rootRoute = createRootRoute()
+const rootRoute = createRootRoute({
+  // Whoever is on any other page has left the channel they were watching in another app.
+  beforeLoad: ({ location }) => { if (location.pathname !== '/channels/watch') forgetRemembered() },
+})
 
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,

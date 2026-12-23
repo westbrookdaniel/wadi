@@ -218,7 +218,7 @@ describe('editor', () => {
 })
 
 describe('watching', () => {
-  const watch = (id = 'c3', more = {}) => { const on = { onTuned: vi.fn(), onBack: vi.fn() }; mount(<WatchPage id={id} startOver={false} {...on} {...more} />); return on }
+  const watch = (id = 'c3', more = {}) => { const on = { onTuned: vi.fn(), onBack: vi.fn() }; mount(<WatchPage onHome={() => {}} id={id} startOver={false} {...on} {...more} />); return on }
   const player = () => screen.findByTestId('player')
   const key = (name: string) => fireEvent.keyDown(window, { key: name })
   const wait = (ms: number) => act(() => new Promise(resolve => setTimeout(resolve, ms)))
@@ -402,7 +402,7 @@ describe('watching', () => {
 describe('are you still watching', () => {
   const HOUR = 3_600_000
   const at = (ms: number) => vi.useFakeTimers({ toFake: ['Date'], now: now * 1000 + ms })
-  const watch = (id: string) => { const on = { onTuned: vi.fn(), onBack: vi.fn() }; mount(<WatchPage id={id} startOver={false} {...on} />); return on }
+  const watch = (id: string) => { const on = { onTuned: vi.fn(), onBack: vi.fn() }; mount(<WatchPage onHome={() => {}} id={id} startOver={false} {...on} />); return on }
   const question = () => screen.findByRole('alertdialog', { name: 'Are you still watching?' })
   const playing = async (name: RegExp) => { await waitFor(() => expect(screen.getByTestId('player').dataset.video).toMatch(name)); return screen.getByTestId('player') }
   /** Nothing pressed for this long, then the programme on screen ends. */

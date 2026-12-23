@@ -17,7 +17,7 @@ export function ChannelsArea({ path, channel, start, slots, onOpenMedia }: { pat
   const guide = () => void navigate({ to: '/channels' })
   const go = (to: string, search: { channel?: string; start?: true; slots?: true } = {}, replace = false) => void navigate({ to: '/channels/$', params: { _splat: to }, search, replace })
   const [view, id] = path.split('/')
-  if (view === 'watch' && channel) return <WatchPage id={channel} startOver={Boolean(start)} onTuned={next => go('watch', { channel: next }, true)} onBack={guide} />
+  if (view === 'watch' && channel) return <WatchPage id={channel} startOver={Boolean(start)} onTuned={next => go('watch', { channel: next }, true)} onBack={guide} onHome={() => void navigate({ to: '/home', replace: true })} />
   if (view === 'new' || view === 'edit' && id) return <ChannelEditor key={path} id={id} slots={Boolean(slots)} onView={open => go(path, open ? { slots: true } : {})} onDone={guide} />
   return <GuidePage onWatch={(next, startOver) => { askFor(next); go('watch', { channel: next, start: startOver || undefined }) }} onEdit={next => go(next ? `edit/${next}` : 'new')} onOpenMedia={onOpenMedia} />
 }

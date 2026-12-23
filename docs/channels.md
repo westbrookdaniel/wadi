@@ -36,7 +36,9 @@ The first source the automatic picker accepts is used, joined at the time the so
 
 After three hours without input, the end of a programme asks "Are you still watching?" instead of starting the next one (see `playback-experience.md`). The programme is already over for the server by then, so a channel that waits keeps its place at the start of the next one. The player is closed while it asks. **Keep watching** joins whatever is on by then.
 
-Channels always play inside Wadi, whatever the external player setting is.
+When videos play in another app, a channel gets a screen of its own that opens that app on a press and is there on the way back. The link is kept only in the tab's session storage.
+
+A phone may close Wadi while the other app covers it. So on phones and tablets the device also remembers the profile, the channel, the programme and the times, never the link. When Wadi next starts on its start page, it opens that channel with Home behind it. This lapses 30 minutes after the programme could have been finished, or six hours after it was opened. It is forgotten as soon as any other page or channel is opened. Nothing is looked for or played until a press.
 
 Changing source keeps the place in the programme. A channel sent to a TV starts there from the same place. What the TV says is ignored until it has loaded the programme, because until then it is still talking about the one before. It only says how far it has got, so the next programme is sent when the last second and a half is reached.
 
