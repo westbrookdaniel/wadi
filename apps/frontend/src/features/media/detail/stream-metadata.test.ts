@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseStreamMetadata } from './stream-metadata'
+import { describeStream, parseStreamMetadata } from './stream-metadata'
 describe('stream metadata', () => {
   it('reads release filenames and preserves provenance', () => {
     const parsed=parseStreamMetadata({behaviorHints:{filename:'Example.Show.S02E03.2160p.WEB-DL.DV.HDR.DDP.5.1.H.265-GROUP.mkv'},description:'English • 4.5 GiB'})
@@ -38,3 +38,7 @@ it('recognizes joined audio-channel tags and shorthand episode ranges', () => {
   expect(parsed.episode.value).toEqual({ season: 1, episode: 2, lastEpisode: 4 })
   expect(parseStreamMetadata({ filename: 'Show.S01E04-02.mkv' }).episode.value).toEqual({ season: 1, episode: 4 })
 })
+
+it.each([
+  ['Film 2160p DV', '4K Dolby Vision'], ['Film 1080p', '1080p'], ['Film 2160p HDR10', '4K HDR10'], ['Film', null],
+])('describes "%s" briefly', (title, line) => expect(describeStream({ title })).toBe(line))

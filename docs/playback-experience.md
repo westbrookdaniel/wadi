@@ -14,7 +14,15 @@ The built-in player's **Quality & sources** dialog is available on web, desktop 
 
 Automatic recovery is on by default. It responds to decoder errors and initial startup exceeding the configured wait limit (30 seconds by default), trying at most two alternate matching sources by default. Each URL is tried once per episode; retry limits are not reset by source switches. Established desktop seeks/conversion are excluded from the startup timeout. Exhaustion provides manual source selection rather than an endless loop. An explicit quality choice limits automatic recovery to that resolution. Opening the source chooser suspends automatic recovery. Source changes and recovery are disabled while casting; the receiver's playback is left intact.
 
-The loading screen distinguishes loading the resume point from preparing/opening playback and offers source selection. Browser autoplay restrictions may still require pressing Play. An HTTP URL alone is never described as guaranteed browser-playable. The browser-friendly preference gives H.264 an advisory ranking bonus; it is not a codec-support probe. No adaptive HLS ladder, web transcoding service, video proxy or new media infrastructure is added.
+When a source fails, its reason is listed in **Quality & sources** for the rest of the episode, with provider links removed. On desktop and web, a source that returns a clip of 30 seconds or less while advertising a full-size or uncached file is treated as failed. Turn this off with **Detect provider placeholder clips** in device settings.
+
+## Opening and waiting
+
+From choosing a source to its first frame there is one opening screen: artwork, logo or title, the saved position, the source and **Change**. It stays in place while settings, the player, the resume position and the source load, and its progress bar and Back button sit where the player's own will appear. It shows no status text for three seconds, then one short line. Automatic recovery reports in the same place immediately, for example "MediaFusion didn't respond, so we're trying Comet". The error panel appears only when Wadi has stopped trying by itself.
+
+After an episode's first frame, the opening screen does not return. Unbuffered seeks, audio changes and source switches keep the last frame, a small spinner and the controls on screen. The held frame is dropped on a new episode, a failure or leaving the player.
+
+Browser autoplay restrictions may still require pressing Play. An HTTP URL alone is never described as guaranteed browser-playable. The browser-friendly preference gives H.264 an advisory ranking bonus; it is not a codec-support probe. No adaptive HLS ladder, web transcoding service, video proxy or new media infrastructure is added.
 
 ## Next episodes and learning
 

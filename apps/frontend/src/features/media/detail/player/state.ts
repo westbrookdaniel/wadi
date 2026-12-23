@@ -15,6 +15,8 @@ export type PlayerState = {
   playing: boolean
   volume: number
   muted: boolean
+  /** The picture (or sound) for the current position is ready to show. */
+  hasFrame: boolean
   hasVideo: boolean
   hasAudio: boolean
   playbackSpeed: number
@@ -67,6 +69,7 @@ export const initialPlayerState: PlayerState = {
   playing: false,
   volume: 0.7,
   muted: false,
+  hasFrame: false,
   hasVideo: false,
   hasAudio: false,
   playbackSpeed: 1,

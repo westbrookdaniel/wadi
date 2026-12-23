@@ -1,3 +1,5 @@
+import { useDeviceStore } from '@/store/device-store'
+import { placeholderReason } from '../provider-status'
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ALL_FORMATS,
@@ -24,7 +26,13 @@ export function useMediabunnyPlayer({
   onProgressCommit,
   onEnded,
   autoPlay,
+  providerStream,
+  sourceIdentity,
+  onTeardown,
 }: {
+  onTeardown?: () => void
+  sourceIdentity?: string
+  providerStream?: unknown
   autoPlay?: boolean
   canvasRef: RefObject<HTMLCanvasElement | null>
   url?: string
@@ -37,6 +45,8 @@ export function useMediabunnyPlayer({
   onEnded?: () => void
   onProgressCommit: (position: number, duration: number) => void
 }) {
+  const providerStreamRef = useRef(providerStream)
+  useEffect(() => { providerStreamRef.current = providerStream }, [providerStream])
   const [state, setState] = useState<PlayerState>(initialPlayerState)
   const stateRef = useRef(initialPlayerState)
   const inputRef = useRef<Input | null>(null)
@@ -57,6 +67,7 @@ export function useMediabunnyPlayer({
   const hasRestoredRef = useRef(false)
   const asyncIdRef = useRef(0)
   const playbackCommandRef = useRef(0)
+  const seekRef = useRef(0)
   const audioSelectionRef = useRef(0)
   const playbackIntentRef = useRef(false)
   const initialAudioPreference = useRef({ selectedAudioTrackId, preferredAudioLanguage })
@@ -71,6 +82,8 @@ export function useMediabunnyPlayer({
   useEffect(() => { autoPlayRef.current = autoPlay }, [autoPlay])
   const endedCallback = useRef(onEnded)
   useEffect(() => { endedCallback.current = onEnded }, [onEnded])
+  const teardownCallback = useRef(onTeardown)
+  useEffect(() => { teardownCallback.current = onTeardown }, [onTeardown])
   const onProgressCommitRef = useRef(onProgressCommit)
   const playbackRateRef = useRef(Math.max(0.25, Math.min(initialPlaybackSpeed || 1, 3)))
 
@@ -313,7 +326,14 @@ export function useMediabunnyPlayer({
       return
     }
     const command = ++playbackCommandRef.current
-    await startVideoIterator()
+    const request = ++seekRef.current
+    updateState({ hasFrame: false })
+    try {
+      await startVideoIterator()
+    } finally {
+      // Play, pause and audio changes replace the command, but this seek still draws its frame.
+      if (request === seekRef.current) updateState({ hasFrame: true })
+    }
     if (command !== playbackCommandRef.current) return
 
     if (commit) {
@@ -362,6 +382,7 @@ export function useMediabunnyPlayer({
 
     asyncIdRef.current += 1
     playbackCommandRef.current += 1
+    seekRef.current += 1
     playingRef.current = false
     closeIterator(videoFrameIteratorRef.current)
     closeIterator(audioBufferIteratorRef.current)
@@ -407,7 +428,7 @@ export function useMediabunnyPlayer({
 
     const init = async () => {
       dispose(false)
-      stateRef.current = { ...initialPlayerState, status: 'loading', sourceUrl: url }
+      stateRef.current = { ...initialPlayerState, status: 'loading', sourceUrl: sourceIdentity ?? url }
       setState(stateRef.current)
 
       try {
@@ -427,6 +448,8 @@ export function useMediabunnyPlayer({
           input.getAudioTracks(),
         ])
         if (canceled) return
+        const placeholder = useDeviceStore.getState().detectPlaceholderClips ? placeholderReason(providerStreamRef.current, duration) : null
+        if (placeholder) throw new Error(placeholder)
         let videoTrack = videoTrackResult
         const audioTracks = audioTracksResult.filter((track): track is InputAudioTrack => Boolean(track))
         let audioTrack: InputAudioTrack | null =
@@ -502,6 +525,7 @@ export function useMediabunnyPlayer({
         if (canceled) return
         updateState({
           status: 'ready',
+          hasFrame: true,
           warning: warning || null,
           error: null,
           duration,
@@ -533,7 +557,7 @@ export function useMediabunnyPlayer({
         updateState({
           ...initialPlayerState,
           status: 'error',
-          sourceUrl: url,
+          sourceUrl: sourceIdentity ?? url,
           error: error instanceof Error ? error.message : String(error),
         })
       }
@@ -542,10 +566,13 @@ export function useMediabunnyPlayer({
     initializationRef.current = init()
 
     return () => {
+      // The next source resizes the canvas, which blanks it, so copy its picture first.
+      teardownCallback.current?.()
       canceled = true
       dispose(true)
     }
   }, [
+    sourceIdentity,
     authToken,
     canvasRef,
     dispose,

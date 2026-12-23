@@ -2,6 +2,12 @@ import { DetailStreamControls } from '../detail-stream-controls'
 import { useStreams, prefetchStreams } from '../use-streams'
 import { useSubtitleTrack } from './use-subtitle-track'
 import { CopyStreamLink } from './copy-stream-link'
+import { formatTimestamp } from './format-timestamp'
+import { ProgressScrubber } from './progress-scrubber'
+import { useFrozenFrame } from './use-frozen-frame'
+import { streamAddon } from '../addon-name'
+import { recoveryLine } from '../provider-status'
+import type { OpeningState } from '../opening-screen'
 import { useMediabunnyPlayer } from './use-mediabunny-player'
 import { usePlaybackResume } from './use-playback-resume'
 import { captionStyle, captionBackgroundStyle } from './caption-style'
@@ -20,7 +26,7 @@ import { SourceControls } from './source-controls'
 import { useSourceRecovery } from './use-source-recovery'
 import { nextReleasedEpisode, rankStreams } from '../auto-pick'
 import { NextEpisodePrompt } from './next-episode-prompt'
-import { episodesQuery } from '@/api/queries'
+import { addonsQuery, episodesQuery } from '@/api/queries'
 import { useDesktopPlayer } from './use-desktop-player'
 import { desktopBridge } from '@/lib/desktop'
 import { DesktopDownload } from '@/components/desktop-download'
@@ -28,7 +34,6 @@ import { openExternalPlayback } from '../external-players'
 import { playbackPreferencesQuery } from '@/api/queries'
 import { normalizePlaybackPreferences } from '../stream-playback'
 import { useDeviceStore } from '@/store/device-store'
-import { RevealedImage } from '@/components/revealed-image'
 import { Artwork } from '@/components/artwork'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -38,6 +43,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Languages,
+  LoaderCircle,
   Maximize,
   Pause,
   Play,
@@ -48,10 +54,10 @@ import {
   VolumeX,
 } from 'lucide-react'
 import {
-  type PointerEvent as ReactPointerEvent,
   type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -94,7 +100,13 @@ export function MediaPlayerPage({
   target,
   onBack,
   onPlaybackChange,
+  sourcesOpen: sourceSheetOpen,
+  onSourcesOpenChange: setSourceSheetOpen,
+  onOpeningChange,
 }: {
+  sourcesOpen: boolean
+  onSourcesOpenChange: (open: boolean) => void
+  onOpeningChange: (state: OpeningState) => void
   onPlaybackChange?: (stream: PlayableStream, target: PlaybackTarget) => void
   media: MediaPreview
   stream: PlayableStream
@@ -116,7 +128,6 @@ export function MediaPlayerPage({
   const rankingContext = useSourceRanking(activeTarget)
   const recordResult = useSourceHistory(state => state.record)
   const rememberFamily = useSourceHistory(state => state.rememberFamily)
-  const [sourceSheetOpen, setSourceSheetOpen] = useState(false)
   const [quality, setQuality] = useState<number | null>(null)
   const setFamilyChoice = useSourceHistory(state => state.setFamilyChoice)
   const keepFamily = rankingContext.preferBingeGroup ?? autoSettings.preferBingeGroup
@@ -162,6 +173,7 @@ export function MediaPlayerPage({
   const overrideMediaId = activeTarget.overrideMediaId ?? activeTarget.mediaId
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const { canvasRef: frozenRef, capture: freezeFrame, clear: clearFrozenFrame } = useFrozenFrame(desktop ? videoRef : canvasRef)
   const playerRef = useRef<HTMLDivElement | null>(null)
   const lastSavedRef = useRef(0)
   const progressMutateRef = useRef<((payload: { position: number; duration?: number | null; target: PlaybackTarget; submittedAt: number; profileId: string | null }) => void) | null>(null)
@@ -259,6 +271,8 @@ export function MediaPlayerPage({
   const endedRef = useRef<(() => void) | null>(null)
   const onEnded = useCallback(() => endedRef.current?.(), [])
   const webPlayer = useMediabunnyPlayer({
+    sourceIdentity: streamUrl,
+    providerStream: activeStream,
     canvasRef,
     url: resume.ready ? proxiedStreamUrl : undefined,
     authToken: null,
@@ -270,9 +284,10 @@ export function MediaPlayerPage({
     initialPlaybackSpeed: playbackState.playbackSpeed,
     onProgressCommit: saveProgress,
     onEnded,
+    onTeardown: freezeFrame,
   })
 
-  const desktopPlayer = useDesktopPlayer({ videoRef, source: desktop && resume.ready ? streamUrl : undefined, hints: activeStream.behaviorHints, savedPosition: sourceResume && sourceResume.url === streamUrl ? sourceResume.position : resume.savedPosition, watched: sourceResume && sourceResume.url === streamUrl ? false : resume.watched, autoPlay: sourceResume && sourceResume.url === streamUrl ? sourceResume.playing : true, onProgressCommit: saveProgress, onEnded })
+  const desktopPlayer = useDesktopPlayer({ providerStream: activeStream, videoRef, source: desktop && resume.ready ? streamUrl : undefined, hints: activeStream.behaviorHints, savedPosition: sourceResume && sourceResume.url === streamUrl ? sourceResume.position : resume.savedPosition, watched: sourceResume && sourceResume.url === streamUrl ? false : resume.watched, autoPlay: sourceResume && sourceResume.url === streamUrl ? sourceResume.playing : true, onProgressCommit: saveProgress, onEnded, onTeardown: freezeFrame })
   const player = desktop ? desktopPlayer : webPlayer
   const automaticAudioRef = useRef<string | null>(null)
   const manualSubtitleRef = useRef(false)
@@ -294,14 +309,35 @@ export function MediaPlayerPage({
     setSourceSheetOpen(false)
     if (keepFamily) rememberFamily(profileId, activeTarget, next)
     onPlaybackChange?.(next, activeTarget)
-  }, [streamUrl, castConnected, activeTarget, player.state.duration, saveProgress, updatePlaybackState, keepFamily, rememberFamily, profileId, onPlaybackChange])
+  }, [streamUrl, castConnected, activeTarget, player.state.duration, saveProgress, updatePlaybackState, setSourceSheetOpen, keepFamily, rememberFamily, profileId, onPlaybackChange])
+  const episodeKey = `${profileId}:${activeTarget.mediaType}:${activeTarget.mediaId}:${activeTarget.videoId}`
+  const canRecover = defaultsReady && autoSettings.autoRecover && !castConnected && resume.ready
+  const alternativesReady = currentSources.isSuccess && (sourceCandidates.some(candidate => candidate.url && candidate.url !== streamUrl) || !currentSources.isFetching)
   const recovery = useSourceRecovery({
-    episodeKey: `${profileId}:${activeTarget.mediaType}:${activeTarget.mediaId}:${activeTarget.videoId}`,
+    episodeKey,
     source: activeStream, state: player.state, candidates: sourceCandidates,
-    enabled: defaultsReady && autoSettings.autoRecover && currentSources.isSuccess && (sourceCandidates.some(candidate => candidate.url && candidate.url !== streamUrl) || !currentSources.isFetching) && !castConnected && resume.ready && !sourceSheetOpen,
+    enabled: canRecover && alternativesReady && !sourceSheetOpen,
     attempts: autoSettings.recoveryAttempts, timeoutSeconds: autoSettings.startupTimeoutSeconds,
     savedPosition: resume.savedPosition, onSwitch: switchSource, onFailure: onSourceFailure,
   })
+  // Opening ends at the first frame of an episode. Any later wait keeps the video on screen.
+  const [shownEpisode, setShownEpisode] = useState<string | null>(null)
+  if (player.state.hasFrame && player.state.sourceUrl === streamUrl && shownEpisode !== episodeKey) setShownEpisode(episodeKey)
+  const recovering = player.state.status === 'error' && canRecover && !recovery.exhausted && (alternativesReady || currentSources.isFetching)
+  const failed = Boolean(player.state.error) && !recovering
+  const opening = Boolean(streamUrl) && shownEpisode !== episodeKey && !failed && !castConnected
+  const waiting = !opening && !failed && (recovering || !player.state.hasFrame)
+  const addons = useQuery(addonsQuery())
+  const { switching } = recovery
+  const recoveryMessage = switching && !recovery.exhausted
+    ? recoveryLine(switching.reason, streamAddon(addons.data, switching.from).name, streamAddon(addons.data, switching.to).name)
+    : recovery.notice
+  const openingPhase = !resume.ready ? 'position' : player.state.duration > 0 ? 'starting' : 'source'
+  useLayoutEffect(() => {
+    onOpeningChange({ active: opening, phase: openingPhase, message: recoveryMessage, stream: describedStream })
+  }, [onOpeningChange, opening, openingPhase, recoveryMessage, describedStream])
+  // A source replaced while still opening never waits here, so its first frame clears the copy too.
+  useEffect(() => { if (!waiting) clearFrozenFrame() }, [waiting, player.state.hasFrame, episodeKey, clearFrozenFrame])
   const successfulSources = useRef(new Set<string>())
   const sourceProgress = useRef({ url: streamUrl, position: 0, elapsed: 0 })
   useEffect(() => {
@@ -593,7 +629,7 @@ export function MediaPlayerPage({
       onToggleMute,
       onVolumeChange: onVolume,
       onChangeSpeed,
-      onToggleFullscreen: () => toggleFullscreen(playerRef.current),
+      onToggleFullscreen: () => { if (!opening) toggleFullscreen(playerRef.current) },
     },
   )
 
@@ -642,18 +678,20 @@ export function MediaPlayerPage({
             aria-label={`Playing ${media.name}`}
           />}
 
-          {(player.state.status === 'loading' || player.state.status === 'idle') && !player.state.error ? (
-            <div className="player-loading pointer-events-none absolute inset-0 z-[4] grid place-content-center justify-items-center gap-6 bg-black text-center" role="status" aria-label="Loading stream">
-              <p className="text-sm text-white/70">{recovery.notice ?? (!resume.ready ? 'Loading your watch position…' : desktop ? 'Preparing playback…' : 'Opening source…')}</p>
-              <div className="pointer-events-auto flex gap-3"><Button variant="secondary" onClick={() => setSourceSheetOpen(true)}>Choose another source</Button><Button variant="ghost" onClick={onBack}>Back to streams</Button></div>
-              {typeof media.raw.logo === 'string' && media.raw.logo ? <RevealedImage className="player-loading-mark max-h-36 w-[min(55vw,360px)] object-contain" src={media.raw.logo} alt={media.name} /> : <strong className="player-loading-mark max-w-[70vw] text-2xl font-medium tracking-tight">{media.name}</strong>}
+          <canvas ref={frozenRef} hidden data-frozen-frame aria-hidden="true" className="pointer-events-none absolute inset-0 size-full bg-black object-contain" />
 
-            </div>
-          ) : !player.state.hasVideo && !player.state.error ? (
+          {!opening && !failed && !player.state.hasVideo && canControlPlayback(player.state) ? (
             <div className="absolute inset-0 grid place-content-center text-center"><strong>{media.name}</strong><p className="text-white/50">Audio playback</p></div>
           ) : null}
 
-          {player.state.error ? (
+          {waiting ? (
+            <div role="status" aria-label="Loading stream" className="player-waiting pointer-events-none absolute inset-0 z-[4] grid place-content-center justify-items-center gap-4 text-center">
+              <LoaderCircle aria-hidden="true" className="size-9" />
+              {recoveryMessage && !recovery.exhausted ? <p>{recoveryMessage}</p> : null}
+            </div>
+          ) : null}
+
+          {failed ? (
             <div className={cn(stateBlock, 'absolute inset-0 min-h-0 bg-black/92 px-6', tvMode && 'z-10')}>
               <strong>Unable to play this stream</strong>
               <p>{player.state.error}</p>
@@ -672,13 +710,13 @@ export function MediaPlayerPage({
             </div>
           ) : null}
 
-          <PlayerChrome
+          {opening ? null : <PlayerChrome
             streamLink={activeStream.url}
             onOpenSources={!castConnected ? () => setSourceSheetOpen(true) : undefined}
             skipSegment={introDbEnabled && effectiveState.status === 'ready' ? activeSegment(segments.data ?? [], effectiveState.currentTime, effectiveState.duration) : undefined}
             playerRef={playerRef}
             mediaName={media.name}
-            state={effectiveState}
+            state={recovering ? { ...effectiveState, error: null } : effectiveState}
             warning={effectiveState.warning}
             episodeContext={activeTarget.episodeContext ?? null}
             hasEpisodeSwapper={Boolean(activeTarget.seriesEpisodes?.length)}
@@ -749,7 +787,7 @@ export function MediaPlayerPage({
               updatePlaybackState({ selectedAudioTrackId: id, preferredAudioLanguage: id ? effectiveState.audioTracks.find(track => track.id === id)?.language ?? null : null })
               player.setAudioTrack(id)
             }}
-          />
+          />}
 
           {subtitleText ? (
             <div
@@ -774,14 +812,14 @@ export function MediaPlayerPage({
             </div>
           ) : null}
 
-          <SourceControls open={sourceSheetOpen} onOpenChange={setSourceSheetOpen} target={activeTarget}
+          <SourceControls playbackFailures={recovery.failures} open={sourceSheetOpen} onOpenChange={setSourceSheetOpen} target={activeTarget}
             qualityStreams={eligibleSources}
             streams={currentSources.data ?? []} loading={currentSources.isFetching} error={Boolean(currentSources.error)} failures={currentSources.failures} onRetry={() => void currentSources.refetch()}
             activeStream={describedStream} quality={quality} onQuality={chooseQuality}
             onSelect={next => { setQuality(null); switchSource(next, recovery.getPosition(), recovery.getPlaying()) }}
             onSmallerSource={smallerSource ? () => { setQuality(parseStreamMetadata(smallerSource).resolution.value); switchSource(smallerSource, recovery.getPosition(), recovery.getPlaying()) } : undefined}
             onTryAnother={() => { recovery.tryAnother() }} keepFamily={keepFamily} onKeepFamily={keep => { setFamilyChoice(profileId, activeTarget, keep); if (keep) rememberFamily(profileId, activeTarget, activeStream) }} />
-          {recovery.exhausted && !player.state.error ? <div className="absolute inset-x-4 top-24 z-[6] rounded bg-black/80 p-3 text-sm" role="status">{recovery.notice}<Button className="ml-3" onClick={() => setSourceSheetOpen(true)}>Choose source</Button></div> : null}
+          {recovery.exhausted && !failed && !opening ? <div className="absolute inset-x-4 top-24 z-[6] rounded bg-black/80 p-3 text-sm" role="status">{recovery.notice}<Button className="ml-3" onClick={() => setSourceSheetOpen(true)}>Choose source</Button></div> : null}
           {upNext && autoSettings.autoplayNext && (tvMode || externalPreferences.data?.stream_action === 'internal') ? <NextEpisodePrompt key={upNext.id} episode={upNext} seconds={autoSettings.countdownSeconds} paused={autoSettings.nextEpisodeLeadSeconds > 0 && player.state.currentTime < player.state.duration - 2 && (!player.state.playing || player.state.status !== 'ready')} onCancel={() => setUpNext(null)} onContinue={() => { setPendingEpisode(upNext); setUpNext(null); setEpisodeSheetOpen(true) }} /> : null}
           <Dialog open={episodeSheetOpen} onOpenChange={open => { setEpisodeSheetOpen(open); if (!open) setPendingEpisode(null) }}>
             <DialogContent
@@ -807,7 +845,7 @@ export function MediaPlayerPage({
           <span className="absolute size-px overflow-hidden whitespace-nowrap [clip:rect(0,0,0,0)]" aria-live="polite">
 
             {effectiveState.status === 'ready' ? `Playing ${media.name}, ${formatDuration(effectiveState.duration)}` : null}
-            {effectiveState.error ? `Playback error: ${effectiveState.error}` : null}
+            {failed ? `Playback error: ${effectiveState.error}` : null}
           </span>
         </div>
       </div>
@@ -1328,88 +1366,6 @@ function TooltipButton({ label, children }: { label: string; children: React.Rea
   )
 }
 
-function ProgressScrubber({
-  label,
-  value,
-  max,
-  disabled,
-  compact = false,
-  onChange,
-}: {
-  label: string
-  value: number
-  max: number
-  disabled: boolean
-  compact?: boolean
-  onChange: (value: number) => void
-}) {
-  const progress = max > 0 ? Math.max(0, Math.min(value / max, 1)) : 0
-
-  const commitPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (disabled || max <= 0) {
-      return
-    }
-    const rect = event.currentTarget.getBoundingClientRect()
-    const nextProgress = Math.max(0, Math.min((event.clientX - rect.left) / rect.width, 1))
-    onChange(nextProgress * max)
-  }
-
-  return (
-    <div
-      className={cn(
-        'relative h-5 cursor-pointer touch-none content-center rounded-full',
-        compact ? 'w-[120px] max-[620px]:hidden' : 'w-full',
-        disabled && 'cursor-default opacity-50',
-      )}
-      role="slider"
-      tabIndex={disabled ? -1 : 0}
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={Math.round(max)}
-      aria-valuenow={Math.round(value)}
-      aria-disabled={disabled}
-      onPointerDown={(event) => {
-        if (disabled) {
-          return
-        }
-        event.currentTarget.setPointerCapture(event.pointerId)
-        commitPointer(event)
-      }}
-      onPointerMove={(event) => {
-        if (event.buttons !== 1) {
-          return
-        }
-        commitPointer(event)
-      }}
-      onKeyDown={(event) => {
-        if (disabled) {
-          return
-        }
-        const step = compact ? 0.05 : 5
-        if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
-          onChange(Math.max(value - step, 0))
-        } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
-          onChange(Math.min(value + step, max))
-        } else if (event.key === 'Home') {
-          onChange(0)
-        } else if (event.key === 'End') {
-          onChange(max)
-        } else {
-          return
-        }
-        event.preventDefault()
-        event.stopPropagation()
-      }}
-    >
-      <span className="absolute inset-x-0 top-1/2 h-1.5 -translate-y-1/2 rounded-full bg-white/24" />
-      <span
-        className="absolute top-1/2 left-0 h-1.5 -translate-y-1/2 rounded-full bg-white"
-        style={{ width: `${progress * 100}%` }}
-      />
-    </div>
-  )
-}
-
 function LabeledNumberInput({
   label,
   value,
@@ -1591,23 +1547,6 @@ function finiteDuration(duration: number) {
 function formatSpeedLabel(speed: number) {
   const rounded = Number.isInteger(speed) ? String(speed) : speed.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")
   return rounded
-}
-
-function formatTimestamp(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds <= 0) {
-    return '0:00'
-  }
-
-  const rounded = Math.floor(seconds)
-  const hours = Math.floor(rounded / 3600)
-  const minutes = Math.floor((rounded % 3600) / 60)
-  const remainingSeconds = rounded % 60
-
-  if (hours > 0) {
-    return `${hours}:${minutes.toString().padStart(2, '0')}:${remainingSeconds.toString().padStart(2, '0')}`
-  }
-
-  return `${minutes}:${remainingSeconds.toString().padStart(2, '0')}`
 }
 
 function formatDuration(duration: number) {

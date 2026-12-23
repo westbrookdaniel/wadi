@@ -1,4 +1,4 @@
-const messages = ['Playback cancelled', 'Could not inspect this stream. Check the provider or choose another stream.'];
+const message = 'Playback cancelled';
 
 // A cancellation is expected only when the same real start ID was explicitly
 // stopped and the navigation subsequently proved output/resume/clipboard.
@@ -8,7 +8,7 @@ export function classifyNativeErrors(events, windows = []) {
     try { const data = JSON.parse(event.text).qaMedia; return data ? [{ ...event, ...data }] : []; }
     catch { return []; }
   });
-  const cancelled = observed.filter(event => event.action === 'start' && event.outcome === 'rejected' && typeof event.id === 'string' && event.id.length > 0 && messages.includes(event.message)
+  const cancelled = observed.filter(event => event.action === 'start' && event.outcome === 'rejected' && typeof event.id === 'string' && event.id.length > 0 && event.message === message
     && windows.some(window => window.finished && event.at >= window.started && event.at <= window.finished
       && observed.some(stop => stop.action === 'stop' && stop.outcome === 'called' && stop.id === event.id && stop.at >= window.started && stop.at <= event.at
         && observed.some(result => result.action === 'stop' && result.id === event.id && result.outcome === 'resolved' && result.at >= stop.at && result.at <= window.finished)

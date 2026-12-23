@@ -1,3 +1,4 @@
+import { placeholderReason } from '../provider-status'
 import { useDeviceStore } from '@/store/device-store'
 import Hls from 'hls.js'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
@@ -6,10 +7,12 @@ import { desktopBridge } from '@/lib/desktop'
 import { initialPlayerState, type PlayerState } from './state'
 const sessionSchema = z.object({ id:z.string(),url:z.url(),duration:z.number(),offset:z.number(),hasVideo:z.boolean(),hasAudio:z.boolean(),audioTracks:z.array(z.object({id:z.string(),label:z.string(),language:z.string()})),selectedAudioTrackId:z.string().nullable(),mode:z.enum(['direct','remux','audio','video']) })
 const hintsSchema = z.object({ proxyHeaders: z.object({ request:z.record(z.string(),z.string()).optional() }).optional() })
-export function useDesktopPlayer({ videoRef, source, hints, savedPosition, watched, onProgressCommit, onEnded, autoPlay = true }: {
-  autoPlay?:boolean; videoRef:RefObject<HTMLVideoElement | null>; source?:string; hints:unknown; savedPosition:number; watched:boolean; onEnded?:()=>void; onProgressCommit:(position:number,duration:number)=>void
+export function useDesktopPlayer({ videoRef, source, hints, savedPosition, watched, onProgressCommit, onEnded, autoPlay = true, providerStream, onTeardown }: {
+  onTeardown?:()=>void; providerStream?:unknown; autoPlay?:boolean; videoRef:RefObject<HTMLVideoElement | null>; source?:string; hints:unknown; savedPosition:number; watched:boolean; onEnded?:()=>void; onProgressCommit:(position:number,duration:number)=>void
 }) {
   const conversionEnabled = useDeviceStore(state => state.conversionEnabled)
+  const provider=useRef(providerStream)
+  useEffect(()=>{provider.current=providerStream},[providerStream])
   const [state,setState]=useState<PlayerState>(initialPlayerState)
   const stateRef=useRef(state)
   const position=useRef(watched?0:savedPosition)
@@ -27,6 +30,8 @@ export function useDesktopPlayer({ videoRef, source, hints, savedPosition, watch
   const activeSource=useRef<string|null>(null)
   const endedCallback = useRef(onEnded)
   useEffect(() => { endedCallback.current = onEnded }, [onEnded])
+  const teardown=useRef(onTeardown)
+  useEffect(()=>{teardown.current=onTeardown},[onTeardown])
   const commit=useRef(onProgressCommit)
   const [generation,restart]=useState(0)
   const parsed=hintsSchema.safeParse(hints)
@@ -68,7 +73,7 @@ export function useDesktopPlayer({ videoRef, source, hints, savedPosition, watch
         if(result.error)update({status:'error',error:result.error,playing:false})
       }).catch(()=>{if(!cancelled)update({status:'error',error:'Local media service disconnected'})})
     }
-    update({sourceUrl:source,status:'loading',error:null,playing:playing.current,currentTime:position.current,...(sourceChanged?{duration:0,hasVideo:false,hasAudio:false,audioTracks:[],selectedAudioTrackId:null}:{})})
+    update({sourceUrl:source,status:'loading',error:null,hasFrame:false,playing:playing.current,currentTime:position.current,...(sourceChanged?{duration:0,hasVideo:false,hasAudio:false,audioTracks:[],selectedAudioTrackId:null}:{})})
     const sync=()=>{
       if(!playable)return
       position.current=offset+video.currentTime
@@ -76,6 +81,10 @@ export function useDesktopPlayer({ videoRef, source, hints, savedPosition, watch
       if(Date.now()-lastHeartbeat>1000)report()
       if(Date.now()-lastCommit>10000){lastCommit=Date.now();commit.current(position.current,duration)}
     }
+    const seeking=()=>{if(playable)update({hasFrame:false})}
+    const framed=()=>{if(playable && !stateRef.current.hasFrame && !video.seeking && video.readyState>=2)update({hasFrame:true})}
+    video.addEventListener('seeking',seeking)
+    for(const event of ['loadeddata','seeked','playing'])video.addEventListener(event,framed)
     const failed=()=>{if(!cancelled)update({status:'error',error:conversionEnabled ? 'Playback failed. Retry with full conversion or choose another stream.' : 'Playback failed. Enable audio and video conversion in device settings or choose another stream.'})}
     video.addEventListener('error',failed)
     const ended=()=>{position.current=offset+video.currentTime;playing.current=false;update({playing:false,currentTime:position.current});commit.current(position.current,duration);if(duration>0 && position.current>=duration-2)endedCallback.current?.()}
@@ -84,12 +93,14 @@ export function useDesktopPlayer({ videoRef, source, hints, savedPosition, watch
     void desktop.media('start',{id,url:source,headers:JSON.parse(headers),position:position.current,audio:audio.current,speed:speed.current,forceVideo:conversionEnabled && forceVideo.current,conversionEnabled}).then(async value=>{
       const result=sessionSchema.parse(value)
       if(cancelled){await desktop.media('stop',id);return}
+      const placeholder = useDeviceStore.getState().detectPlaceholderClips ? placeholderReason(provider.current, result.duration) : null
+      if (placeholder) { await desktop.media('stop', id); throw new Error(placeholder) }
       job.current=id;offset=result.offset;duration=result.duration
       session.current={offset,direct:result.mode==='direct'}
       const ready=()=>{
         if(cancelled)return
         playable=true;update({status:'ready'});report()
-        if(playing.current)void video.play().catch(()=>{playing.current=false;update({playing:false})})
+        if(playing.current)void video.play().catch(()=>{if(!cancelled){playing.current=false;update({playing:false})}})
       }
       audio.current=result.selectedAudioTrackId
       update({duration,hasVideo:result.hasVideo,hasAudio:result.hasAudio,audioTracks:result.audioTracks,selectedAudioTrackId:result.selectedAudioTrackId,warning:null})
@@ -106,7 +117,9 @@ export function useDesktopPlayer({ videoRef, source, hints, savedPosition, watch
       heartbeat=setInterval(report,5000)
     }).catch(error=>{if(!cancelled)update({status:'error',error:error instanceof Error?error.message:'Could not open stream'})})
     return ()=>{
-      cancelled=true;playable=false;video.removeEventListener('error',failed);clearInterval(heartbeat);hls?.destroy();video.onloadedmetadata=null;video.pause();video.removeAttribute('src');video.load()
+      // Removing the source blanks the video element, so copy its picture first.
+      teardown.current?.()
+      cancelled=true;playable=false;video.removeEventListener('error',failed);video.removeEventListener('seeking',seeking);for(const event of ['loadeddata','seeked','playing'])video.removeEventListener(event,framed);clearInterval(heartbeat);hls?.destroy();video.onloadedmetadata=null;video.pause();video.removeAttribute('src');video.load()
       video.removeEventListener('play',playbackChanged);video.removeEventListener('pause',playbackChanged);video.removeEventListener('timeupdate',sync);video.removeEventListener('volumechange',sync);video.removeEventListener('ended',ended)
       if(id){void desktop.media('stop',id).catch(()=>{});if(job.current===id){job.current=null;session.current=null}}
       if(duration)commit.current(position.current,duration)
@@ -129,7 +142,9 @@ export function useDesktopPlayer({ videoRef, source, hints, savedPosition, watch
     }
     if(stateRef.current.status==='loading')update({playing:true})
     if(job.current && stateRef.current.status==='ready' && videoRef.current){
-      try {await videoRef.current.play()} catch {playing.current=false;update({playing:false})}
+      const id=job.current
+      // A restart also rejects this. It carries the intent on to the new session.
+      try {await videoRef.current.play()} catch {if(job.current===id){playing.current=false;update({playing:false})}}
     } else if(stateRef.current.status!=='loading') restart(n=>n+1)
   },[videoRef,update])
   const seek=useCallback(async(seconds:number,_commit=false)=>{

@@ -21,7 +21,7 @@ test('fails when navigation did not complete or the diagnostic is outside its co
   assert.equal(classifyNativeErrors([...events.slice(0, 3), { ...events[3], at: 1500 }], window).errors.length, 1);
 });
 test('never classifies active inspection/converter/disposed errors as cancellation', () => {
-  const events = [error('Could not inspect this stream. Check the provider or choose another stream.'), error('Conversion stopped'), error('InputDisposedError')];
+  const events = [error('The provider did not return a readable video. Choose another source.'), error('Conversion stopped'), error('InputDisposedError')];
   assert.equal(classifyNativeErrors(events, window).errors.length, 3);
 });
 test('correlates reordered pipes once and keeps any additional same-text error failing', () => {
@@ -37,5 +37,10 @@ test('a failed or incomplete stop never qualifies a cancellation', () => {
 });
 test('a previously resolved stop outside this navigation cannot qualify a new failure', () => {
   const events = [call(-20, 'stop', 'old', 'called'), call(-15, 'stop', 'old', 'resolved'), call(20, 'start', 'old', 'rejected', 'Playback cancelled'), error('Playback cancelled')];
+  assert.equal(classifyNativeErrors(events, window).errors.length, 1);
+});
+test('a provider failure is never excused by a stop of the same session', () => {
+  const message = 'The provider did not return a readable video. Choose another source.';
+  const events = [call(10, 'stop', 'old', 'called'), call(15, 'stop', 'old', 'resolved'), call(20, 'start', 'old', 'rejected', message), error(message)];
   assert.equal(classifyNativeErrors(events, window).errors.length, 1);
 });

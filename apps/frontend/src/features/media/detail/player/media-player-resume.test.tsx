@@ -2,7 +2,7 @@ import { useAppStore } from '@/store/app-store'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { MediaPlayerPage } from './media-player-page'
+import { StreamPlaybackPage } from '../stream-playback-page'
 import { initialLocalPlaybackState, initialPlayerState } from './state'
 import { queryKeys } from '@/api/queries'
 import { readPlaybackPosition, savePlaybackPosition } from '../playback-session'
@@ -46,7 +46,7 @@ it.each(['web', 'desktop', 'web-profile-switch'])('%s waits for the current serv
   })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   client.setQueryData(queryKeys.watchData('movie', 'film'), progress(300, now - 20000))
-  const view = render(<QueryClientProvider client={client}><MediaPlayerPage media={{ id: 'film', type: 'movie', name: 'Film', raw: {} }} stream={{ url: 'https://example.com/film.mp4' }} target={target} onBack={() => {}} /></QueryClientProvider>)
+  const view = render(<QueryClientProvider client={client}><StreamPlaybackPage media={{ id: 'film', type: 'movie', name: 'Film', raw: {} }} stream={{ url: 'https://example.com/film.mp4' }} target={target} onBack={() => {}} /></QueryClientProvider>)
   expect(mocks.url).not.toHaveBeenCalled()
   expect(mocks.desktopPlayer.mock.calls.every(([options]) => !options.source)).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))

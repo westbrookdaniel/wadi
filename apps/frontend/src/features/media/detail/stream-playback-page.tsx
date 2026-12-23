@@ -1,10 +1,11 @@
 import { useDeviceStore } from '@/store/device-store'
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useCallback, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { playbackPreferencesQuery } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
+import { OpeningScreen, type OpeningState } from './opening-screen'
 import { getStreamUrl } from './stream-playback'
 import type { PlaybackTarget, PlayableStream } from './types'
 const MediaPlayerPage = lazy(() => import('./player').then(module => ({ default: module.MediaPlayerPage })))
@@ -31,8 +32,21 @@ function ExternalPlaybackPage({ media, stream, target, onBack }: {
 export function StreamPlaybackPage(props: Parameters<typeof ExternalPlaybackPage>[0]) {
   const tvMode = useDeviceStore(state => state.tvMode)
   const prefs = useQuery(playbackPreferencesQuery)
-  if (prefs.isLoading) return <div className="p-8">Loading playback preferences…</div>
-  if (!tvMode && prefs.data?.stream_action !== 'internal') return <ExternalPlaybackPage {...props} />
-  if (tvMode && (!props.stream.url || !/^https?:\/\//i.test(props.stream.url))) return <div className="p-8"><h1>This stream cannot play inside Wadi</h1><p>Choose a directly playable stream.</p><Button data-tv-default onClick={props.onBack}>Back to streams</Button></div>
-  return props.stream.url && /^https?:\/\//i.test(props.stream.url) ? <Suspense fallback={<div className="fixed inset-0 z-50 grid place-items-center bg-black text-white" role="status">Opening player…</div>}><MediaPlayerPage key={`${props.target.videoId ?? props.target.mediaId}`} {...props} /></Suspense> : <ExternalPlaybackPage {...props} />
+  const playable = Boolean(props.stream.url && /^https?:\/\//i.test(props.stream.url))
+  if (tvMode && !playable) return <div className="p-8"><h1>This stream cannot play inside Wadi</h1><p>Choose a directly playable stream.</p><Button data-tv-default onClick={props.onBack}>Back to streams</Button></div>
+  if (!playable || !tvMode && !prefs.isLoading && prefs.data?.stream_action !== 'internal') return <ExternalPlaybackPage {...props} />
+  return <InternalPlayback key={props.target.videoId ?? props.target.mediaId} {...props} playsHere={tvMode || !prefs.isLoading} />
+}
+
+/** Keeps one opening screen above the player from the first render until the first frame. */
+function InternalPlayback({ playsHere, ...props }: Parameters<typeof ExternalPlaybackPage>[0] & { playsHere: boolean }) {
+  const [opening, setOpening] = useState<OpeningState>({ active: true, phase: 'player', message: null, stream: props.stream })
+  const [sourcesOpen, setSourcesOpen] = useState(false)
+  // While fading out, keep showing what was there instead of the player's next phase.
+  const onOpeningChange = useCallback((next: OpeningState) => setOpening(previous => next.active ? next : { ...previous, active: false }), [])
+  return <div className="dark relative isolate h-dvh overflow-hidden bg-[#0c0e12] text-white">
+    {playsHere ? <Suspense fallback={null}><MediaPlayerPage {...props} sourcesOpen={sourcesOpen} onSourcesOpenChange={setSourcesOpen} onOpeningChange={onOpeningChange} /></Suspense> : null}
+    <OpeningScreen open={opening.active} media={props.media} target={props.target} state={playsHere ? opening : { ...opening, phase: 'settings' }} playsHere={playsHere}
+      onBack={props.onBack} onChangeSource={() => setSourcesOpen(true)} />
+  </div>
 }

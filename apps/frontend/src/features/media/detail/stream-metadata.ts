@@ -69,3 +69,11 @@ export function parseStreamMetadata(input: unknown) {
     raw: { filename, description, title, name },
   }
 }
+
+/** A few words for a small label, such as "4K Dolby Vision". Null when nothing is known. */
+export function describeStream(stream: unknown) {
+  const { resolution, hdr, sourceQuality } = parseStreamMetadata(stream)
+  const size = resolution.value === 2160 ? '4K' : resolution.value ? `${resolution.value}p` : null
+  const range = hdr.value === 'SDR' ? null : hdr.value
+  return [size, range].filter(Boolean).join(' ') || sourceQuality.value
+}
