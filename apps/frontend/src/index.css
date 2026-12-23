@@ -334,10 +334,59 @@ select {
 .player-track-option:hover { background: #ffffff14; }
 .player-track-option[aria-checked="true"] { background: #ffffff20; color: white; }
 .player-menu { background: #14171bf5; border-color: #ffffff18; border-radius: 10px; box-shadow: 0 12px 48px #0008; }
-.player-loading-mark { animation: player-breathe 1.8s ease-in-out infinite; }
-@keyframes player-breathe { 0%, 100% { opacity: .45; transform: scale(.98); } 50% { opacity: 1; transform: scale(1); } }
 @media (max-width: 620px) { .player-viewport { --player-controls-height: 155px; } }
-@media (prefers-reduced-motion: reduce) { .player-loading-mark { animation: none; } .player-captions { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .player-captions { transition: none; } }
+
+/* From choosing a source to its first frame. The bottom rows copy the player's own
+   scrubber and toolbar boxes, so the controls that replace them do not move. */
+.opening-screen { transition: opacity 400ms ease; }
+.opening-screen[data-open="false"] { opacity: 0; pointer-events: none; }
+.opening-screen :is(.player-top-controls, .player-bottom-controls) { background: none; }
+.opening-backdrop { position: absolute; inset: 0; z-index: -1; background: #0c0e12; }
+.opening-backdrop::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, #000000d9 0, #00000059 45%, #00000059); }
+.opening-backdrop img { width: 100%; height: 100%; object-fit: cover; object-position: center 30%; opacity: 0; }
+.opening-backdrop img[data-ready] { opacity: 1; }
+.opening-backdrop img[data-ready="loaded"] { transition: opacity 320ms ease; }
+.opening-title { padding-bottom: clamp(.75rem, 3vh, 1.75rem); text-shadow: 0 1px 24px #0006; }
+.opening-title h1 { font-size: clamp(2rem, min(5.3vw, 12vh), 4.25rem); font-weight: 600; letter-spacing: -.03em; line-height: 1.04; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding-bottom: .08em; }
+.opening-title p { margin-top: .6rem; font-size: clamp(1rem, 1.4vw, 1.125rem); color: #e4e6ea; }
+.opening-logo { height: clamp(4rem, min(14vw, 24vh), 10rem); max-width: min(28rem, 80%); object-fit: contain; object-position: left bottom; }
+.opening-scrubber { height: 1.25rem; }
+.opening-track { position: relative; background: #ffffff3d; }
+.opening-track > span { display: block; height: 100%; border-radius: inherit; background: var(--primary); opacity: .55; }
+.opening-track::after { content: ''; position: absolute; inset: 0; width: 30%; background: linear-gradient(90deg, transparent, #ffffff80, transparent); animation: opening-sheen 1.8s ease-in-out infinite; }
+@keyframes opening-sheen { from { transform: translateX(-100%); } to { transform: translateX(334%); } }
+.opening-toolbar { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.opening-time { display: flex; align-items: center; gap: .5rem; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; color: #ffffffbf; }
+.opening-time svg { width: 36px; height: 36px; padding: 10px; opacity: .5; }
+.opening-status { flex: 1; min-height: 1.2em; padding-inline: .75rem; font-size: 14px; line-height: 1.35; text-align: right; text-wrap: balance; }
+.opening-source { display: flex; align-items: center; gap: .625rem; flex-shrink: 0; max-width: min(22rem, 60vw); height: 44px; padding: 0 .875rem 0 .5rem; border-radius: 12px; background: #000000a6; font-size: 14px; white-space: nowrap; cursor: pointer; }
+.opening-source:hover { background: #ffffff26; }
+.opening-source:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.opening-source strong { margin-left: .25rem; font-weight: 600; color: var(--primary); }
+/* The player's toolbar has a second row here. */
+@media (max-width: 620px) {
+  .opening-toolbar { display: grid; grid-template-columns: auto 1fr; }
+  .opening-status { padding-right: 0; }
+  .opening-source { grid-column: 1 / -1; justify-self: end; max-width: 100%; height: 36px; }
+}
+@media (pointer: coarse) {
+  .opening-scrubber { height: 44px; }
+  .opening-time svg { width: 44px; height: 44px; padding: 14px; }
+  .opening-source { height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .opening-screen, .opening-backdrop img[data-ready="loaded"] { transition: none; }
+  .opening-track::after { animation: none; display: none; }
+}
+
+/* A wait after the video has been shown. Brief ones finish before this appears. */
+.player-waiting { animation: player-waiting 200ms 250ms ease both; }
+.player-waiting svg { animation: player-spin 900ms linear infinite; filter: drop-shadow(0 1px 6px #0009); }
+.player-waiting p { max-width: min(32rem, 85vw); border-radius: 10px; background: #000000a6; padding: .5rem .875rem; font-size: 14px; }
+@keyframes player-waiting { from { opacity: 0; } }
+@keyframes player-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .player-waiting svg { animation-duration: 6s; } }
 
 .player-viewport:has(.player-chrome[data-visible="true"]), .player-viewport:has(:focus-visible) { --player-caption-bottom: var(--player-controls-height); }
 .player-chrome:has(:focus-visible) { opacity: 1; transform: none; }

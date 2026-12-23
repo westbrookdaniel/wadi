@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { MediaPlayerPage } from './media-player-page'
+import { StreamPlaybackPage } from '../stream-playback-page'
 import { useAppStore } from '@/store/app-store'
 import type { DesktopBridge } from '@/lib/desktop'
 
@@ -32,7 +32,8 @@ beforeEach(() => {
   useAppStore.setState({ activeProfileId: 'selector-profile' })
   const paused = new WeakMap<HTMLMediaElement, boolean>()
   vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockImplementation(function(this: HTMLMediaElement) { return paused.get(this) ?? true })
-  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async function(this: HTMLMediaElement) { paused.set(this, false); this.dispatchEvent(new Event('play')) })
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async function(this: HTMLMediaElement) { paused.set(this, false); this.dispatchEvent(new Event('play')); this.dispatchEvent(new Event('playing')) })
+  vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(4)
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(function(this: HTMLMediaElement) { paused.set(this, true); this.dispatchEvent(new Event('pause')) })
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
   mocks.request.mockImplementation(async (url: string) => {
@@ -58,7 +59,7 @@ beforeEach(() => {
 afterEach(() => { delete window.wadiDesktop; vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear(); useAppStore.setState({ activeProfileId: null }) })
 function showPlayer() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
-  const view = render(<QueryClientProvider client={client}><MediaPlayerPage media={{ id: 'selector-film', type: 'movie', name: 'Selector film', raw: {} }} target={{ mediaType: 'movie', mediaId: 'selector-film', videoId: null }} stream={{ url: 'https://example.invalid/film.mkv', subtitles: [{ id: 'en', lang: 'eng', url: 'https://example.invalid/english.srt' }, { id: 'fr', lang: 'fra', url: 'https://example.invalid/french.srt' }, { id: 'en-alt', lang: 'eng', url: 'https://example.invalid/english-alt.srt' }] }} onBack={() => {}} /></QueryClientProvider>)
+  const view = render(<QueryClientProvider client={client}><StreamPlaybackPage media={{ id: 'selector-film', type: 'movie', name: 'Selector film', raw: {} }} target={{ mediaType: 'movie', mediaId: 'selector-film', videoId: null }} stream={{ url: 'https://example.invalid/film.mkv', subtitles: [{ id: 'en', lang: 'eng', url: 'https://example.invalid/english.srt' }, { id: 'fr', lang: 'fra', url: 'https://example.invalid/french.srt' }, { id: 'en-alt', lang: 'eng', url: 'https://example.invalid/english-alt.srt' }] }} onBack={() => {}} /></QueryClientProvider>)
   return { refreshSubtitleOptions() { client.setQueriesData({ queryKey: ['subtitles'] }, [{ id: 'addon-fr', lang: 'fra', url: 'https://example.invalid/french-addon.srt', addon_id: 'synthetic-addon' }]) }, close() { view.unmount(); client.clear() } }
 }
 function pointerClick(element: Element) { fireEvent.pointerDown(element); fireEvent.pointerUp(element); fireEvent.click(element) }
@@ -81,7 +82,7 @@ it('desktop real preferences permit French/English/off/on subtitle UI choices wi
   const view = showPlayer()
   try {
     await waitFor(() => expect(mocks.starts).toHaveLength(1))
-    pointerClick(screen.getByRole('button', { name: 'Subtitles' }))
+    pointerClick(await screen.findByRole('button', { name: 'Subtitles' }))
     for (const [language, index, caption] of [['French', 0, 'FRENCH QA CAPTION'], ['English', 0, 'ENGLISH ALT QA CAPTION'], ['English', 1, 'ENGLISH QA CAPTION'], ['English', 0, 'ENGLISH ALT QA CAPTION'], ['French', 0, 'FRENCH QA CAPTION']] as const) {
       await act(async () => pointerClick(subtitleChoice(language, index)))
       await waitFor(() => expect(screen.getByText(caption)).toBeInTheDocument())

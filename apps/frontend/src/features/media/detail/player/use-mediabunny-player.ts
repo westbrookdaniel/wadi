@@ -28,7 +28,9 @@ export function useMediabunnyPlayer({
   autoPlay,
   providerStream,
   sourceIdentity,
+  onTeardown,
 }: {
+  onTeardown?: () => void
   sourceIdentity?: string
   providerStream?: unknown
   autoPlay?: boolean
@@ -79,6 +81,8 @@ export function useMediabunnyPlayer({
   useEffect(() => { autoPlayRef.current = autoPlay }, [autoPlay])
   const endedCallback = useRef(onEnded)
   useEffect(() => { endedCallback.current = onEnded }, [onEnded])
+  const teardownCallback = useRef(onTeardown)
+  useEffect(() => { teardownCallback.current = onTeardown }, [onTeardown])
   const onProgressCommitRef = useRef(onProgressCommit)
   const playbackRateRef = useRef(Math.max(0.25, Math.min(initialPlaybackSpeed || 1, 3)))
 
@@ -321,7 +325,12 @@ export function useMediabunnyPlayer({
       return
     }
     const command = ++playbackCommandRef.current
-    await startVideoIterator()
+    updateState({ hasFrame: false })
+    try {
+      await startVideoIterator()
+    } finally {
+      if (command === playbackCommandRef.current) updateState({ hasFrame: true })
+    }
     if (command !== playbackCommandRef.current) return
 
     if (commit) {
@@ -512,6 +521,7 @@ export function useMediabunnyPlayer({
         if (canceled) return
         updateState({
           status: 'ready',
+          hasFrame: true,
           warning: warning || null,
           error: null,
           duration,
@@ -552,6 +562,8 @@ export function useMediabunnyPlayer({
     initializationRef.current = init()
 
     return () => {
+      // The next source resizes the canvas, which blanks it, so copy its picture first.
+      teardownCallback.current?.()
       canceled = true
       dispose(true)
     }

@@ -14,11 +14,17 @@ export function useSourceRecovery({ episodeKey, source, state, candidates, enabl
   onSwitch: (stream: PlayableStream, position: number, playing: boolean) => void
   onFailure: (stream: PlayableStream) => void
 }) {
-  const session = useRef({ episodeKey, tried: new Set<string>(), count: 0, failures: new Set<string>(), position: savedPosition, playing: true })
+  const session = useRef({ episodeKey, tried: new Set<string>(), count: 0, failures: new Set<string>(), position: savedPosition, playing: true, next: '' })
   const sourcePhase = useRef({ url: source.url, awaitingLoad: false })
   const [notice, setNotice] = useState<string | null>(null)
   const [failures, setFailures] = useState<Array<{ url: string | undefined; source: string; reason: string }>>([])
-  const recordFailure = useCallback((stream: PlayableStream, reason: string) => {
+  // The automatic switch in progress, or the failure waiting for one.
+  const [switching, setSwitching] = useState<{ from: PlayableStream; reason: string; to?: PlayableStream } | null>(null)
+  if (switching && state.hasFrame && state.status === 'ready' && state.sourceUrl === source.url) setSwitching(null)
+  const recordFailure = useCallback((stream: PlayableStream, detail: string) => {
+    // Provider links can carry private tokens.
+    const reason = detail.replace(/https?:\/\/\S+?(?=:?(?:\s|$))/gi, 'the video link')
+    setSwitching({ from: stream, reason })
     const source = [stream.name, stream.title].filter(Boolean).join(' · ') || 'Source'
     setFailures(previous => previous.some(item => item.url === stream.url && item.reason === reason) ? previous : [...previous, { url: stream.url, source, reason }])
   }, [])
@@ -27,12 +33,21 @@ export function useSourceRecovery({ episodeKey, source, state, candidates, enabl
   useEffect(() => { snapshot.current = { source, state, candidates, enabled, attempts, onSwitch, onFailure, savedPosition } })
   useEffect(() => {
     if (session.current.episodeKey !== episodeKey) {
-      session.current = { episodeKey, tried: new Set(), count: 0, failures: new Set(), position: savedPosition, playing: true }
+      session.current = { episodeKey, tried: new Set(), count: 0, failures: new Set(), position: savedPosition, playing: true, next: '' }
+      setSwitching(null)
       setFailures([])
       setNotice(null)
       setExhausted(false)
     }
-    if (sourcePhase.current.url !== source.url) sourcePhase.current = { url: source.url, awaitingLoad: true }
+    if (sourcePhase.current.url !== source.url) {
+      sourcePhase.current = { url: source.url, awaitingLoad: true }
+      // A source picked by hand starts clean instead of under the last failure.
+      if (session.current.next !== source.url) {
+        setSwitching(null)
+        setNotice(null)
+        setExhausted(false)
+      }
+    }
     if (state.status === 'loading' || state.sourceUrl === source.url) sourcePhase.current.awaitingLoad = false
     if (state.status === 'idle' && session.current.count === 0) session.current.position = savedPosition
     if (!sourcePhase.current.awaitingLoad && (!state.sourceUrl || state.sourceUrl === source.url) && state.status === 'ready' && state.duration > 0) {
@@ -41,7 +56,7 @@ export function useSourceRecovery({ episodeKey, source, state, candidates, enabl
       setNotice(null)
       setExhausted(false)
     }
-  }, [episodeKey, savedPosition, state.status, state.duration, state.currentTime, state.playing, state.sourceUrl, source.url])
+  }, [episodeKey, savedPosition, state.status, state.duration, state.currentTime, state.playing, state.hasFrame, state.sourceUrl, source.url])
 
   const tryAnother = useCallback((automatic = false) => {
     const current = snapshot.current
@@ -60,6 +75,8 @@ export function useSourceRecovery({ episodeKey, source, state, candidates, enabl
       return false
     }
     tracking.tried.add(next.url!)
+    tracking.next = next.url!
+    setSwitching(previous => automatic && previous ? { ...previous, to: next } : null)
     if (automatic) tracking.count += 1
     setExhausted(false)
     setNotice(automatic ? `Trying another source… (${tracking.count}/${current.attempts})` : 'Switching source…')
@@ -67,28 +84,33 @@ export function useSourceRecovery({ episodeKey, source, state, candidates, enabl
     return true
   }, [])
 
-  useEffect(() => {
-    if (state.status === 'error' && (!state.sourceUrl || state.sourceUrl === source.url) && !sourcePhase.current.awaitingLoad) recordFailure(source, state.error ?? 'The provider could not play this source.')
-    if (enabled && state.status === 'error' && (!state.sourceUrl || state.sourceUrl === source.url) && !sourcePhase.current.awaitingLoad) {
-      if (session.current.count >= attempts) {
-        setExhausted(true)
-        setNotice('Automatic retry limit reached. Choose another source to continue.')
-      } else tryAnother(true)
+  const recover = useCallback(() => {
+    const tracking = session.current
+    if (tracking.count >= snapshot.current.attempts) {
+      setExhausted(true)
+      setNotice('Automatic retry limit reached. Choose another source to continue.')
+    } else if (!tryAnother(true)) {
+      // Also covers a source that already failed this episode and was picked again.
+      setExhausted(true)
+      setNotice(current => current ?? 'Choose another source to continue.')
     }
-  }, [enabled, attempts, state.status, state.sourceUrl, source.url, source, state.error, recordFailure, tryAnother])
+  }, [tryAnother])
+
+  useEffect(() => {
+    const failed = state.status === 'error' && (!state.sourceUrl || state.sourceUrl === source.url) && !sourcePhase.current.awaitingLoad
+    if (failed) recordFailure(source, state.error ?? 'The provider could not play this source.')
+    if (failed && enabled) recover()
+  }, [enabled, attempts, state.status, state.sourceUrl, source, state.error, recordFailure, recover])
   useEffect(() => {
     if (!enabled || state.status !== 'loading' || state.duration > 0) return
     const timer = setTimeout(() => {
       recordFailure(snapshot.current.source, 'The provider took too long to respond.')
-      if (session.current.count >= snapshot.current.attempts) {
-        setExhausted(true)
-        setNotice('Automatic retry limit reached. Choose another source to continue.')
-      } else tryAnother(true)
+      recover()
     }, timeoutSeconds * 1000)
     return () => clearTimeout(timer)
-  }, [enabled, state.status, state.duration, source.url, timeoutSeconds, tryAnother, recordFailure])
+  }, [enabled, state.status, state.duration, source.url, timeoutSeconds, recordFailure, recover])
   return {
-    failures, notice, exhausted, tryAnother: () => tryAnother(false),
+    failures, notice, exhausted, switching, tryAnother: () => tryAnother(false),
     getPosition: () => session.current.position,
     getPlaying: () => session.current.playing,
   }

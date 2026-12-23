@@ -70,3 +70,14 @@ it('retains each provider reason during retries and at the retry limit', () => {
   hook.rerender({ ...input, source: sources[1], state: { ...input.state, sourceUrl: sources[1].url, status: 'error', error: 'Not cached yet' } })
   expect(hook.result.current.failures.map(item => item.reason)).toEqual(['HTTP 404: video link not found', 'Not cached yet'])
 })
+
+it('names the switch in progress without keeping provider links, until a frame arrives', () => {
+  const input = base()
+  const hook = renderHook(props => useSourceRecovery(props), { initialProps: input })
+  hook.rerender({ ...input, state: { ...input.state, status: 'error', error: 'Error fetching https://example.test/a?token=secret: 404 Not Found' } })
+  expect(hook.result.current.switching).toMatchObject({ from: sources[0], to: sources[1], reason: 'Error fetching the video link: 404 Not Found' })
+  hook.rerender({ ...input, source: sources[1], state: { ...input.state, sourceUrl: sources[1].url, status: 'loading', duration: 0 } })
+  expect(hook.result.current.switching).not.toBeNull()
+  hook.rerender({ ...input, source: sources[1], state: { ...input.state, sourceUrl: sources[1].url, hasFrame: true } })
+  expect(hook.result.current.switching).toBeNull()
+})

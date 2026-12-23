@@ -199,3 +199,22 @@ it.each([true, false])('desktop placeholder detection enabled=%s', async enabled
   unmount()
   expect(commit).not.toHaveBeenCalled()
 })
+
+it('keeps playing when a restart interrupts a play request that had not settled', async () => {
+  const video = document.createElement('video')
+  let interrupted: ((reason: Error) => void) | undefined
+  vi.spyOn(video, 'play').mockImplementation(() => new Promise<void>((_, reject) => { interrupted = reject }))
+  // Browsers reject a waiting play() when the source under it is removed.
+  vi.spyOn(video, 'pause').mockImplementation(() => interrupted?.(new Error('interrupted')))
+  vi.spyOn(video, 'load').mockImplementation(() => {})
+  window.wadiDesktop = { media: async (action, payload) => action === 'start'
+    ? { id: (payload as { id: string }).id, url: 'http://127.0.0.1/session/index.m3u8', offset: 0, duration: 180, mode: 'audio', hasVideo: true, hasAudio: true, audioTracks: [], selectedAudioTrackId: null }
+    : { error: null } } as DesktopBridge
+  const videoRef = { current: video }
+  const { result, unmount } = renderHook(() => useDesktopPlayer({ videoRef, source: 'https://example.test/movie', hints: {}, savedPosition: 0, watched: false, onProgressCommit: () => {} }))
+  await waitFor(() => expect(video.play).toHaveBeenCalledTimes(1))
+  act(() => result.current.setAudioTrack('2'))
+  await waitFor(() => expect(video.play).toHaveBeenCalledTimes(2))
+  expect(result.current.state.playing).toBe(true)
+  unmount()
+})
