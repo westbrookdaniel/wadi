@@ -63,8 +63,7 @@ it('offers conversion where turning it on would help', () => {
   expect(onEnableConversion).toHaveBeenCalledOnce()
 })
 
-it('says where playback stopped, and leaves other apps out on a TV', () => {
-  show({ stopped: 'Playback stopped at 42:10', external: null })
+it('says where playback stopped', () => {
+  show({ stopped: 'Playback stopped at 42:10' })
   expect(screen.getByRole('heading', { name: 'Playback stopped at 42:10' })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: /Open in/ })).toBeNull()
 })

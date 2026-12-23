@@ -11,7 +11,6 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Ret
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast-context'
 import { useAutosave } from '@/lib/autosave'
-import { useDeviceStore } from '@/store/device-store'
 import { ActionButton, LoadError, PageHeader, Section, Setting, SettingsLoading } from './controls'
 import { OptionsMenu } from './options-menu'
 import { SortableList, SortableRow, moveOptions } from './sortable'
@@ -73,7 +72,7 @@ function AddAddon() {
     {preview ? <div role="group" aria-label="Addon to add" className="mt-4 grid gap-3 rounded-2xl border border-border p-5">
       <div className="flex min-w-0 items-center gap-3.5"><AddonAvatar manifest={preview.manifest} sourceUrl={preview.source_url} fallback={preview.manifest.name ?? preview.source_url} className={avatar} /><div className="min-w-0"><p className="font-medium [overflow-wrap:anywhere]">{preview.manifest.name ?? preview.source_url}</p><p className="text-[13px] text-muted-foreground">{offers(preview.manifest)}</p></div></div>
       <AddonFacts manifest={preview.manifest} source={preview.source_url} />
-      <div className="flex flex-wrap gap-2"><Button type="button" data-tv-default="" className="rounded-[11px]" disabled={install.isPending} onClick={() => install.mutate(preview.source_url)}>{preview.installed_addon_id ? 'Update addon' : 'Add addon'}</Button><ActionButton className="h-10" onClick={() => setPreview(null)}>Cancel</ActionButton></div>
+      <div className="flex flex-wrap gap-2"><Button type="button" className="rounded-[11px]" disabled={install.isPending} onClick={() => install.mutate(preview.source_url)}>{preview.installed_addon_id ? 'Update addon' : 'Add addon'}</Button><ActionButton className="h-10" onClick={() => setPreview(null)}>Cancel</ActionButton></div>
     </div> : null}
   </Setting>
 }
@@ -132,7 +131,7 @@ function InstalledAddons({ addons }: { addons: AddonRecord[] }) {
 }
 
 function AddonRow({ addon, ids, reorder, locked, ask }: { addon: AddonRecord; ids: string[]; reorder: (ids: string[]) => void; locked: boolean; ask: (kind: 'remove' | 'details') => void }) {
-  const { openDialog } = useDialogManager(), refresh = useRefreshAddons(), tvMode = useDeviceStore(state => state.tvMode)
+  const { openDialog } = useDialogManager(), refresh = useRefreshAddons()
   const title = addon.manifest.name ?? addon.source_url
   const configure = useMutation({ mutationFn: (config: Record<string, unknown>) => configureAddon(addon.id, config), onSuccess: async () => { toast({ title: 'Saved' }); await refresh() }, onError: () => toast({ title: 'Couldn’t save the addon’s set-up. Please try again.', tone: 'error' }) })
   const check = useMutation({ mutationFn: () => checkAddon(addon.id), onSuccess: async result => {
@@ -144,7 +143,7 @@ function AddonRow({ addon, ids, reorder, locked, ask }: { addon: AddonRecord; id
     catch { toast({ title: 'Couldn’t copy the link. Check your clipboard permissions.', tone: 'error' }) }
   }
   const setUp = async () => { const result = await openDialog('addonConfigure', { addon }); if (result.action === 'save') configure.mutate(result.config) }
-  return <SortableRow id={addon.id} title={title} ids={ids} onReorder={reorder} disabled={locked} className="min-h-[76px] py-3">
+  return <SortableRow id={addon.id} title={title} disabled={locked} className="min-h-[76px] py-3">
     <AddonAvatar manifest={addon.manifest} sourceUrl={addon.source_url} fallback={title} className={avatar} />
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
       {/* On a narrow phone the button goes under the name instead of squeezing it. */}
@@ -156,7 +155,7 @@ function AddonRow({ addon, ids, reorder, locked, ask }: { addon: AddonRecord; id
       ...(addon.manifest.config?.length ? [{ label: 'Set up', icon: Settings2, onSelect: () => void setUp() }] : []),
       { label: 'Copy link', icon: Copy, onSelect: () => void copy() },
       { label: 'Details', icon: Info, onSelect: () => ask('details') },
-      ...(locked || tvMode ? [] : moveOptions(addon.id, ids, reorder)),
+      ...(locked ? [] : moveOptions(addon.id, ids, reorder)),
       { label: 'Remove', icon: X, danger: true, onSelect: () => ask('remove') },
     ]} /></span>
   </SortableRow>

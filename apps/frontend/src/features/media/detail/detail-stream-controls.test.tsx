@@ -1,12 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useAutoPlayback } from '@/store/auto-playback'
 import { DetailStreamControls } from './detail-stream-controls'
 import { MediaDetailPage } from './index'
-import { TvNavigation } from '@/components/tv-navigation'
-import { useDeviceStore } from '@/store/device-store'
 import type { MediaPreview } from '@/api/types'
 
 const request = vi.fn()
@@ -16,7 +14,7 @@ const movie: MediaPreview = { type: 'movie', id: 'film-a', name: 'Synthetic film
 const series: MediaPreview = { type: 'series', id: 'show-a', name: 'Synthetic show', raw: { videos: [{ id: 'episode-a', title: 'Pilot', season: 1, episode: 1 }, { id: 'episode-b', title: 'Second', season: 1, episode: 2 }] } }
 function client() { return new QueryClient({ defaultOptions: { queries: { retry: false } } }) }
 const response = (data = streams) => ({ responses: [{ addon_id: 'synthetic', response: { streams: data } }], items: [{ id: 'synthetic', manifest: { name: 'Synthetic', resources: ['stream'], types: ['movie', 'series'] } }] })
-afterEach(() => { cleanup(); request.mockReset(); useAutoPlayback.getState().reset(); useDeviceStore.getState().setTvMode(false); localStorage.clear(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); request.mockReset(); useAutoPlayback.getState().reset(); localStorage.clear(); vi.restoreAllMocks() })
 
 it.each([[false, false], [true, false], [true, true]])('keeps movie details with auto-select=%s and legacy skip=%s until a stream is clicked', async (enabled, skipSelection) => {
   request.mockResolvedValue(response()); useAutoPlayback.getState().update({ enabled, skipSelection })
@@ -78,17 +76,6 @@ it('binds streams to episodes and discards late responses', async () => {
   await user.click(await screen.findByRole('button', { name: /Synthetic B/ }))
   expect(screen.queryByRole('button', { name: /Synthetic A/ })).not.toBeInTheDocument()
   expect(play.mock.calls[0][1]).toMatchObject({ videoId: 'episode-b', mediaId: 'show-a', episodeContext: { episode: 2 } })
-})
-
-it('TV Back returns from visible movie streams to browsing', async () => {
-  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(() => ({ length: 1 } as DOMRectList))
-  request.mockResolvedValue(response()); useDeviceStore.getState().setTvMode(true)
-  const back = vi.fn()
-  render(<QueryClientProvider client={client()}><TvNavigation /><MediaDetailPage media={movie} onBack={back} onPlay={vi.fn()} /></QueryClientProvider>)
-  const stream = await screen.findByRole('button', { name: /Synthetic A/ })
-  stream.focus()
-  fireEvent.keyDown(document.activeElement!, { key: 'BrowserBack' })
-  expect(back).toHaveBeenCalledOnce()
 })
 
 it('keeps cached streams usable through a refetch and error, replacing only on success', async () => {

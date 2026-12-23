@@ -118,14 +118,12 @@ export function StreamList({
       </p>
       {/* The inset leaves room for a focus ring, which the scrolling edge would cut off. */}
       <div className={cn("-mt-1 -ml-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pt-1 pr-1 pl-1 [scrollbar-width:thin]", bottomPagePadding)}>
-          {filteredRows.map(({ stream, index, key, sourceLabel }, i) => (
+          {filteredRows.map(({ stream, index, key, sourceLabel }) => (
             <button
               className="grid min-w-0 h-fit cursor-pointer content-between gap-1 rounded-lg border border-border bg-card/80 p-2.5 text-xs leading-relaxed text-left text-card-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none [&_small]:text-[0.76rem] [&_small]:text-primary [&_span]:text-muted-foreground"
               type="button"
               disabled={!getStreamUrl(stream)}
               key={key}
-              data-tv-default={stream === recommendation?.stream || !recommendation && i === 0 ? '' : undefined}
-              data-tv-focus-key={`stream:${stream.addon_id}:${stream.title ?? stream.name ?? index}`}
               onClick={() => onPlay(stream)}
             >
               {!getStreamUrl(stream) ? <strong>Unavailable</strong> : null}

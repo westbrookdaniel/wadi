@@ -21,16 +21,14 @@ export function DeviceSettings() {
     <Section id="appearance">
       <Choices label="Appearance" value={device.theme} onChange={theme => set(device.theme, theme, device.setTheme)} className="grid grid-cols-3 gap-3" itemClassName="settings-card font-medium"
         options={([['system', 'Match system'], ['light', 'Light'], ['dark', 'Dark']] as const).map(([value, label]) => ({ value, label, content: <><span className="h-[92px] grid-cols-2">{[value === 'dark', value !== 'light'].map((dark, index) => <span key={index} className={`grid content-start gap-2 p-3 ${dark ? 'bg-[#0c0e12]' : 'bg-white'}`}><span className={`h-6 rounded-md ${dark ? 'bg-[#292e38]' : 'bg-[#e4e0dd]'}`} /><span className={`h-1.5 w-2/3 rounded-full ${dark ? 'bg-[#292e38]' : 'bg-[#e4e0dd]'}`} /></span>)}</span><span>{label}</span></> }))} />
-      {device.tvMode ? <p className="pt-2 text-[13px] text-muted-foreground">TV mode is always dark.</p> : null}
     </Section>
     <Section>
-      {device.tvMode ? <p data-setting="play-videos-in" className="settings-row min-h-[66px] py-3 text-muted-foreground">TV mode plays videos inside Wadi. Use your TV or computer to adjust the volume.</p> : <PlayVideosIn />}
+      <PlayVideosIn />
       <SettingRow id="ask-profile" help="Every time Wadi opens"><Switch checked={device.askForProfile} onChange={value => set(device.askForProfile, value, device.setAskForProfile)} /></SettingRow>
-      {desktop && !device.tvMode ? <StartFullscreen desktop={desktop} /> : null}
+      {desktop ? <StartFullscreen desktop={desktop} /> : null}
       {desktop ? <SettingRow id="conversion" help={`Plays more formats, but works ${onMac() ? 'your Mac' : 'your computer'} harder. Without it, some videos may not play.`}><Switch checked={device.conversionEnabled} onChange={value => set(device.conversionEnabled, value, device.setConversionEnabled)} /></SettingRow> : null}
       <SettingRow id="placeholder-clips" help="Counts a source as failed when it plays a very short notice instead of the video. Turn this off if a real short video won’t play."><Switch checked={device.detectPlaceholderClips} onChange={value => set(device.detectPlaceholderClips, value, device.setDetectPlaceholderClips)} /></SettingRow>
-      <SettingRow id="tv-mode" help="Bigger layout for a remote or controller. Arrows move, Enter or A chooses, Escape or B goes back. Experimental."><Switch checked={device.tvMode} onChange={value => set(device.tvMode, value, device.setTvMode)} /></SettingRow>
-      {desktop && !device.tvMode ? <Updates desktop={desktop} /> : null}
+      {desktop ? <Updates desktop={desktop} /> : null}
     </Section>
   </>
 }

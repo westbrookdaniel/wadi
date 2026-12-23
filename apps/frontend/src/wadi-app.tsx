@@ -1,6 +1,5 @@
 import { AppKeyboardShortcuts } from '@/components/app-keyboard-shortcuts'
 import '@fontsource-variable/geist/index.css'
-import { TvNavigation } from '@/components/tv-navigation'
 import { useAppStore } from '@/store/app-store'
 import { StrictMode, useEffect, useMemo } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -33,7 +32,7 @@ export default function WadiApp() {
       <TooltipProvider>
         <ToastProvider>
           <DialogManagerProvider>
-            <AppKeyboardShortcuts /><TvNavigation /><RouterProvider router={router} />
+            <AppKeyboardShortcuts /><RouterProvider router={router} />
           </DialogManagerProvider>
         </ToastProvider>
       </TooltipProvider>

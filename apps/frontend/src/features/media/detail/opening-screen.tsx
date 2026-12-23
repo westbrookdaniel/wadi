@@ -67,11 +67,11 @@ function OpeningContent({ open, media, target, state, playsHere, onBack, onChang
   const status = state.message ?? (quiet ? '' : phaseLine(state.phase, addonName))
 
   return (
-    <div className="opening-screen absolute inset-0 z-30 flex flex-col justify-between" data-open={open} data-tv-focus-scope="opening" inert={!open}>
+    <div className="opening-screen absolute inset-0 z-30 flex flex-col justify-between" data-open={open} inert={!open}>
       <Backdrop sources={[media.raw.background, media.poster]} />
       {/* The player's Back is centred against its two-line episode title. */}
       <div className="player-top-controls p-4 sm:p-6">
-        <div className={cn('flex w-fit items-center', target.episodeContext && 'min-h-[54px]')}><Button variant="ghost" size="icon-lg" type="button" data-tv-back onClick={onBack} aria-label="Back"
+        <div className={cn('flex w-fit items-center', target.episodeContext && 'min-h-[54px]')}><Button variant="ghost" size="icon-lg" type="button" onClick={onBack} aria-label="Back"
           className="size-11 rounded-full border-0 bg-black/55 text-white hover:bg-white/15 hover:text-white dark:hover:bg-white/15 focus-visible:bg-white/15 focus-visible:text-white focus-visible:ring-white/30 [&_svg]:size-[22px]">
           <ArrowLeft aria-hidden="true" />
         </Button></div>
@@ -94,7 +94,7 @@ function OpeningContent({ open, media, target, state, playsHere, onBack, onChang
             </span>
             <p role="status" aria-label="Loading stream" className="opening-status">{status}</p>
             {playsHere ? (
-              <button type="button" className="opening-source" data-tv-default onClick={onChangeSource}
+              <button type="button" className="opening-source" onClick={onChangeSource}
                 aria-label={`${description}${addonName && addonName !== description ? ` from ${addonName}` : ''}, Change source`}>
                 <AddonAvatar manifest={addon?.manifest} sourceUrl={addon?.source_url} fallback={addonName ?? 'S'} />
                 <span className="truncate">{description}</span>

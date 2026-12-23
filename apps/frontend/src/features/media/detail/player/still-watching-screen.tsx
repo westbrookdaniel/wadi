@@ -12,7 +12,7 @@ export function StillWatching({ next, back, onKeep, onBack }: { next: string; ba
     <h1 id={`${id}title`} className="text-2xl font-semibold tracking-tight">Are you still watching?</h1>
     <p id={`${id}next`} className="max-w-md text-sm leading-6 text-white/65">{next}</p>
     <div className="mt-3 flex flex-wrap justify-center gap-2.5">
-      <Button autoFocus data-tv-default className={ring} onClick={onKeep}>Keep watching</Button>
+      <Button autoFocus className={ring} onClick={onKeep}>Keep watching</Button>
       <Button variant="secondary" className={ring} onClick={onBack}>{back}</Button>
     </div>
   </div>

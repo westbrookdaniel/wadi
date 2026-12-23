@@ -433,9 +433,7 @@ select {
 
 /* Hide the pointer with the controls; pointer activity restores both. */
 .player-viewport:has(.player-chrome[data-visible="false"]):not(:has(.player-chrome :focus-visible)),
-.player-viewport:has(.player-chrome[data-visible="false"]):not(:has(.player-chrome :focus-visible)) *,
-.tv-player:not(:has(.tv-player-controls)),
-.tv-player:not(:has(.tv-player-controls)) * { cursor: none !important; }
+.player-viewport:has(.player-chrome[data-visible="false"]):not(:has(.player-chrome :focus-visible)) * { cursor: none !important; }
 
 /* Shared browsing geometry and quiet motion. */
 .app-page { --page-gutter: clamp(18px, 4vw, 56px); }
@@ -456,7 +454,6 @@ select {
 .artwork { background-image: radial-gradient(ellipse at 50% 35%, rgb(255 255 255 / 5%), transparent 75%); }
 @media (prefers-reduced-motion: reduce) { .image-reveal { transition: none; filter: none; } }
 
-/* TV focus applies to portal menus as well as page content. */
 /* Shared golden accent in either appearance. */
 :root { --artwork-edge: rgb(0 0 0 / 10%); --primary-text: #7d5c06; }
 .dark { --artwork-edge: rgb(255 255 255 / 10%); --primary-text: #eabf48; }

@@ -28,7 +28,7 @@ var root=document.documentElement,store=localStorage,device=(JSON.parse(store.ge
 var dark=device.theme==='dark'||device.theme!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches;
 root.classList.toggle('dark',dark);root.style.colorScheme=dark?'dark':'light';
 var token=store.getItem('wadi.auth.token'),path=location.pathname,playback=/[?&]playback=([^&]+)/.exec(location.search);
-if(!token||!store.getItem('wadi.auth.profile_id')||device.tvMode&&!playback)return;
+if(!token||!store.getItem('wadi.auth.profile_id'))return;
 if(device.askForProfile&&sessionStorage.getItem('wadi.profile.selected_token')!==token)return;
 if(playback){if(sessionStorage.getItem('wadi.playback.'+store.getItem('wadi.auth.profile_id')+'.'+playback[1]))root.dataset.boot='player';return}
 if(/^\\/(|home|search|watchlists|discover|movies|series|settings.*|media\\/.*)$/.test(path))root.dataset.boot=path==='/'||path==='/home'?'home':'app';

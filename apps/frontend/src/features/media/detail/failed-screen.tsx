@@ -22,8 +22,7 @@ type Props = {
   loadingSources: boolean
   /** Set when the video was already playing, such as "Playback stopped at 42:10". */
   stopped: string | null
-  /** Null where another app cannot take the link, such as on a TV. */
-  external: { stream: PlayableStream; preferences: PlaybackPreferences } | null
+  external: { stream: PlayableStream; preferences: PlaybackPreferences }
   /** Turns conversion on for this computer. Only given while it is off. */
   onEnableConversion?: () => void
   onRetry: () => void
@@ -38,7 +37,7 @@ export function FailedScreen({ media, tried, untried, loadingSources, stopped, e
   const [externalError, setExternalError] = useState('')
   const local = localFailure(tried.at(-1)?.reason ?? '')
   const title = local?.title ?? (stopped ?? (tried.length > 1 ? 'None of these would start' : "This source wouldn't start"))
-  const player = externalPlayers.find(item => item.id === external?.preferences.external_player_preset)
+  const player = externalPlayers.find(item => item.id === external.preferences.external_player_preset)
   const playerName = player && !['choose', 'custom', 'm3u'].includes(player.id) ? player.label : 'another player'
   const conversion = onEnableConversion && tried.some(item => needsConversion(item.reason))
   const avatar = (stream: PlayableStream) => {
@@ -52,9 +51,9 @@ export function FailedScreen({ media, tried, untried, loadingSources, stopped, e
   }
 
   return (
-    <section className="failed-screen absolute inset-0 z-10" aria-labelledby="failed-title" data-tv-focus-scope="failed">
+    <section className="failed-screen absolute inset-0 z-10" aria-labelledby="failed-title">
       <Backdrop sources={[media.raw.background, media.poster]} />
-      <div className="player-top-controls p-4 sm:p-6"><Button variant="ghost" size="icon-lg" type="button" data-tv-back onClick={onBack} aria-label="Back"
+      <div className="player-top-controls p-4 sm:p-6"><Button variant="ghost" size="icon-lg" type="button" onClick={onBack} aria-label="Back"
         className="size-11 rounded-full border-0 bg-black/55 text-white hover:bg-white/15 hover:text-white dark:hover:bg-white/15 focus-visible:bg-white/15 focus-visible:text-white focus-visible:ring-white/30 [&_svg]:size-[22px]">
         <ArrowLeft aria-hidden="true" />
       </Button></div>
@@ -71,15 +70,15 @@ export function FailedScreen({ media, tried, untried, loadingSources, stopped, e
         </div>
         <div className="failed-actions">
           {conversion ? <Button size="lg" onClick={onEnableConversion}><SlidersHorizontal aria-hidden="true" />Turn on conversion</Button> : null}
-          <Button size="lg" variant="ghost" className="failed-action" data-tv-default onClick={onRetry}><RotateCw aria-hidden="true" />{tried.length > 1 && !local ? 'Try these again' : 'Try again'}</Button>
-          {external?.stream.url ? (
+          <Button size="lg" variant="ghost" className="failed-action" onClick={onRetry}><RotateCw aria-hidden="true" />{tried.length > 1 && !local ? 'Try these again' : 'Try again'}</Button>
+          {external.stream.url ? (
             <Button size="lg" variant="ghost" className="failed-action" onClick={() => {
               setExternalError('')
               void openExternalPlayback(external.stream.url!, external.preferences)
                 .catch(error => setExternalError(error instanceof Error ? error.message : 'Could not open that player.'))
             }}><ExternalLink aria-hidden="true" />{player?.id === 'm3u' ? 'Download playlist' : `Open in ${playerName}`}</Button>
           ) : null}
-          {external?.stream.externalUrl ? <Button size="lg" variant="ghost" className="failed-action" asChild><a href={external.stream.externalUrl} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" />Open external stream</a></Button> : null}
+          {external.stream.externalUrl ? <Button size="lg" variant="ghost" className="failed-action" asChild><a href={external.stream.externalUrl} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" />Open external stream</a></Button> : null}
           <DesktopDownload />
           {externalError ? <p role="alert">{externalError}</p> : null}
         </div>

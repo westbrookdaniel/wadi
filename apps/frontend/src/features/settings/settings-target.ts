@@ -12,7 +12,7 @@ export function useReveal(ref: RefObject<HTMLElement | null>, id: SettingId) {
   const mine = target && (target.id === id || parents.get(target.id) === id) ? target : null
   useEffect(() => {
     if (!mine || reached === mine.visit) return
-    // After dialogs and TV navigation have placed their own first focus.
+    // After dialogs have placed their own first focus.
     const timer = window.setTimeout(() => {
       const exact = document.querySelector<HTMLElement>(`[data-setting="${mine.id}"]`)
       const element = exact ?? ref.current

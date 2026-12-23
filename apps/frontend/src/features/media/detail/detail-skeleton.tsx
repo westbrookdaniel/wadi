@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 export function DetailShellSkeleton({ onBack }: { onBack: () => void }) {
   return (
-    <div className="grid gap-7" data-tv-loading aria-label="Loading media details" role="status">
+    <div className="grid gap-7" aria-label="Loading media details" role="status">
       <div className="grid grid-cols-[minmax(0,1fr)_clamp(320px,30vw,460px)] items-stretch gap-0 max-[800px]:grid-cols-1">
         <div className={cn("relative isolate flex min-h-svh min-w-0 flex-col gap-8 overflow-hidden max-[800px]:min-h-[65svh]", pagePadding)}>
           <div>
@@ -57,7 +57,7 @@ export function StreamListSkeleton({ count = 5 }: { count?: number }) {
     <div
       className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden"
       role="status"
-      data-tv-loading aria-label="Loading streams"
+      aria-label="Loading streams"
     >
       <Skeleton className="h-10 w-full shrink-0 rounded-lg" />
       <Skeleton className="h-4 w-40 shrink-0 rounded-full" />

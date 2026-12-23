@@ -1,7 +1,7 @@
 /** Every setting, where it lives, and the other names people may look for. The rows take their labels from here. */
 
 export type SettingsPageId = 'home' | 'playback' | 'playback/fine-tuning' | 'subtitles' | 'subtitles/exact' | 'addons' | 'account' | 'device'
-type Entry = { page: SettingsPageId; label: string; words: string; /** Shown inside this other setting. */ within?: string; desktop?: true; notOnTv?: true }
+type Entry = { page: SettingsPageId; label: string; words: string; /** Shown inside this other setting. */ within?: string; desktop?: true }
 
 export const pageTitles: Record<SettingsPageId, string> = {
   home: 'Home', playback: 'Playback', 'playback/fine-tuning': 'Fine tuning', subtitles: 'Subtitles', 'subtitles/exact': 'Exact values',
@@ -91,13 +91,12 @@ export const settings = {
 
   appearance: { page: 'device', label: 'Appearance', words: 'theme dark light system mode match' },
   'play-videos-in': { page: 'device', label: 'Play videos in', words: 'external player default stream action open copy stream link vlc mpv iina mx player infuse outplayer m3u playlist' },
-  'custom-player': { page: 'device', label: 'Custom player link', words: 'custom player url template external', within: 'play-videos-in', notOnTv: true },
+  'custom-player': { page: 'device', label: 'Custom player link', words: 'custom player url template external', within: 'play-videos-in' },
   'ask-profile': { page: 'device', label: 'Ask who’s watching', words: 'profile when wadi opens start launch' },
   'placeholder-clips': { page: 'device', label: 'Skip provider notices', words: 'detect provider placeholder clips short video error message' },
-  'start-fullscreen': { page: 'device', label: 'Start in full screen', words: 'always fullscreen launch', desktop: true, notOnTv: true },
+  'start-fullscreen': { page: 'device', label: 'Start in full screen', words: 'always fullscreen launch', desktop: true },
   conversion: { page: 'device', label: 'Convert unsupported video', words: 'audio and video conversion transcode ffmpeg', desktop: true },
-  'tv-mode': { page: 'device', label: 'TV mode', words: 'experimental television remote controller gamepad big' },
-  updates: { page: 'device', label: 'Wadi version', words: 'check for updates app update', desktop: true, notOnTv: true },
+  updates: { page: 'device', label: 'Wadi version', words: 'check for updates app update', desktop: true },
 } as const satisfies Record<string, Entry>
 
 export type SettingId = keyof typeof settings
@@ -107,7 +106,7 @@ export const settingEntries = Object.entries(settings).map(([id, entry]) => ({ i
 export const oldLinks: Record<string, { page: SettingsPageId; id?: SettingId }> = {
   profiles: { page: 'account', id: 'profiles' }, home: { page: 'home' }, playback: { page: 'device' },
   'skip-segments': { page: 'playback', id: 'skip-segments' }, 'auto-pick': { page: 'playback' }, plugins: { page: 'addons' },
-  account: { page: 'account' }, experimental: { page: 'device', id: 'tv-mode' }, 'api-keys': { page: 'account', id: 'connected-apps' },
+  account: { page: 'account' }, experimental: { page: 'device' }, 'api-keys': { page: 'account', id: 'connected-apps' },
 }
 
 /** Where a link to the old settings page, or to one setting, leads now. */
@@ -116,11 +115,11 @@ export function fromHash(hash: string) {
   return Object.hasOwn(settings, hash) ? { page: settings[hash as SettingId].page, id: hash as SettingId } : null
 }
 
-export function searchSettings(query: string, { desktop = false, tvMode = false } = {}) {
+export function searchSettings(query: string, { desktop = false } = {}) {
   const plain = (text: string) => text.toLowerCase().replaceAll('’', '\'')
   const words = plain(query).split(/\s+/).filter(Boolean)
   if (!words.length) return []
-  return settingEntries.filter(entry => (desktop || !entry.desktop) && !(tvMode && entry.notOnTv)).flatMap(entry => {
+  return settingEntries.filter(entry => desktop || !entry.desktop).flatMap(entry => {
     const label = plain(entry.label), page = plain(pageTitles[entry.page]), all = `${label} ${page} ${entry.words}`
     if (!words.every(word => all.includes(word))) return []
     const phrase = words.join(' ')

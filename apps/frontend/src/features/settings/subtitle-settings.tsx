@@ -5,7 +5,6 @@ import type { SubtitleStyle } from '@/api/types'
 import { captionBackgroundStyle, captionStyle } from '@/features/media/detail/player/caption-style'
 import { TYPING_DELAY, useAutosave } from '@/lib/autosave'
 import { useAppStore } from '@/store/app-store'
-import { useDeviceStore } from '@/store/device-store'
 import { Choices, LinkRow, LoadError, PageHeader, Section, Segmented, SettingRow, SettingsLoading, Slider, TextControl, ValueSelect } from './controls'
 import type { SettingId } from './settings-index'
 import { appearance, currentLook, isColour, looks, sizeLabel, subtitleColours, subtitleLooks, subtitleSizes } from './subtitle-styles'
@@ -82,10 +81,9 @@ export function SubtitleExactValues() {
 }
 
 function ColourControl({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const tvMode = useDeviceStore(state => state.tvMode)
   const full = /^#[\da-f]{3}$/i.test(value) ? `#${[...value.slice(1)].map(digit => digit + digit).join('')}` : value
   return <>
-    {tvMode ? <span className="size-7 rounded-full border border-border" style={{ background: value }} /> : <input type="color" aria-label="Pick a colour" value={isColour(full) ? full.toLowerCase() : '#000000'} onChange={event => onChange(event.target.value)} className="settings-colour" />}
+    <input type="color" aria-label="Pick a colour" value={isColour(full) ? full.toLowerCase() : '#000000'} onChange={event => onChange(event.target.value)} className="settings-colour" />
     <TextControl className="w-28 text-right font-mono" value={value} onChange={onChange} maxLength={7} problem={text => isColour(text) ? null : 'Use a colour like #ffcc00.'} />
   </>
 }

@@ -3,15 +3,14 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { Search } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { desktopBridge } from '@/lib/desktop'
-import { useDeviceStore } from '@/store/device-store'
 import { pageTitles, searchSettings, type SettingId, type SettingsPageId } from './settings-index'
 
 /** `settingVisit` makes choosing the same result twice count as a new visit. */
 const linkTo = (page: SettingsPageId, id: SettingId) => ({ to: `/settings/${page}` as const, hash: id, state: { settingVisit: Date.now() } })
 
 export function SettingsSearch({ query, onQuery }: { query: string; onQuery: (query: string) => void }) {
-  const navigate = useNavigate(), tvMode = useDeviceStore(state => state.tvMode), listId = useId()
-  const results = searchSettings(query, { desktop: Boolean(desktopBridge()), tvMode })
+  const navigate = useNavigate(), listId = useId()
+  const results = searchSettings(query, { desktop: Boolean(desktopBridge()) })
   const searching = Boolean(query.trim())
   return <div role="search">
     <form className="relative" onSubmit={event => { event.preventDefault(); const first = results[0]; if (first) { onQuery(''); void navigate(linkTo(first.page, first.id)) } }}>
