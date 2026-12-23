@@ -11,7 +11,7 @@ Keys and connected apps belong to your account, but each is pinned to **one expl
 - No access to account management, addon configuration/secrets, playback URLs or other profiles.
 - No access to invites or anything else for admins, even when the account is an admin.
 - Keys are shown once, stored only as SHA-256 hashes, and expire after 30/90/365 days in the UI (API accepts 1–365).
-- Account settings shows permissions, profile, expiry and last use (updated at most every five minutes). Revocation takes effect on subsequent requests. Deleting the selected profile revokes its connections, without moving them to a replacement profile. Changing your account password revokes all keys and OAuth connections.
+- Account settings shows permissions, profile, expiry and last use (updated at most every five minutes). Revocation takes effect on subsequent requests. Deleting the selected profile revokes its connections, without moving them to a replacement profile. Changing or resetting your account password revokes all keys and OAuth connections.
 - Maximum 50 active keys/connections per account. Each credential is limited to 120 requests per minute; handle HTTP 429 with backoff.
 
 ## REST API

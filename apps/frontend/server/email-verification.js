@@ -1,21 +1,11 @@
-import { randomBytes, randomInt, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-const digest = value => createHash('sha256').update(value).digest('hex');
-const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
-export async function sendVerificationEmail({ email, code }) {
-  if (!process.env.RESEND_API_KEY) fail(503, 'Email verification is temporarily unavailable.');
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST', signal: AbortSignal.timeout(10000),
-    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: process.env.EMAIL_FROM || 'Wadi <noreply@watchwadi.com>', to: [email], subject: 'Verify your Wadi email', text: `Your Wadi verification code is ${code}.\n\nEnter it in Wadi to finish signing in. This code expires in 15 minutes.\n\nIf you did not request this, ignore this email. Do not share the code with anyone.` }),
-  });
-  if (!response.ok) { console.warn('Verification email delivery failed', { status: response.status }); fail(503, 'Could not send the verification email. Please try again later.'); }
-}
+import { challengeInput, checkCode, codeExpiry, codeInput, digest, fail, newChallenge, newCode, refuseCode, sendMail } from './email-codes.js';
+export const sendVerificationEmail = ({ email, code }) => sendMail({ to: email, subject: 'Verify your Wadi email', text: `Your Wadi verification code is ${code}.\n\nEnter it in Wadi to finish signing in. This code expires in 15 minutes.\n\nIf you did not request this, ignore this email. Do not share the code with anyone.` });
 export function emailVerification({ app, db, session, invites, sendEmail = sendVerificationEmail }) {
-  const refuse = () => fail(400, 'That code is invalid or expired. Request a new code if needed.');
   async function begin(req, { email, passwordHash, userId = null, inviteId = null }) {
-    const id = randomBytes(32).toString('base64url'), code = String(randomInt(0, 100000000)).padStart(8, '0');
-    const now = new Date().toISOString(), expires = new Date(Date.now() + 15 * 60000).toISOString();
+    const id = newChallenge(), code = newCode();
+    const now = new Date().toISOString(), expires = codeExpiry();
     const ip = process.env.VERCEL ? req.headers['x-vercel-forwarded-for'] || req.socket.remoteAddress : req.socket.remoteAddress;
     const limitKey = digest(String(ip));
     await db.transaction(async tx => {
@@ -33,13 +23,10 @@ export function emailVerification({ app, db, session, invites, sendEmail = sendV
     return { verification_required: true, challenge: id, email };
   }
   app.post('/api/auth/verify-email', async (req, res) => {
-    const input = z.object({ challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/), code: z.string().regex(/^\d{8}$/) }).parse(req.body);
+    const input = z.object({ challenge: challengeInput, code: codeInput }).parse(req.body);
     const user = await db.transaction(async tx => {
       const pending = await tx.get('SELECT * FROM email_verifications WHERE id=? FOR UPDATE', digest(input.challenge));
-      if (!pending || Date.parse(pending.expires_at) <= Date.now() || pending.attempts >= 5) return null;
-      if (!timingSafeEqual(Buffer.from(pending.code_hash,'hex'), Buffer.from(digest(input.challenge+input.code),'hex'))) {
-        await tx.run('UPDATE email_verifications SET attempts=attempts+1 WHERE id=?', pending.id); return null;
-      }
+      if (!await checkCode(tx, 'email_verifications', pending, digest(input.challenge+input.code))) return null;
       await tx.run('DELETE FROM email_verifications WHERE id=?', pending.id);
       const now = new Date().toISOString();
       if (pending.user_id) {
@@ -48,10 +35,10 @@ export function emailVerification({ app, db, session, invites, sendEmail = sendV
       const role = await invites.admit(tx, pending.invite_id, pending.email);
       const created = await tx.get('INSERT INTO users(id,email,password_hash,email_verified_at,role) VALUES(?,?,?,?,?) ON CONFLICT(email) DO NOTHING RETURNING *', randomUUID(), pending.email, pending.password_hash, now, role);
       // Undoes the transaction, so the invite keeps its place.
-      if (!created) refuse();
+      if (!created) refuseCode();
       return created;
     });
-    if (!user) refuse();
+    if (!user) refuseCode();
     await session(user, res);
   });
   return { begin };

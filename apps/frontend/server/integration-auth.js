@@ -258,6 +258,11 @@ export function integrationAuth(app, { db, publicOrigin }) {
               "invalid_request",
               "Code, callback and PKCE verifier are required.",
             );
+          // The connection before its code, the order a password change ends them in. Otherwise each could wait for the other.
+          await tx.get(
+            "SELECT id FROM integration_grants WHERE id=(SELECT grant_id FROM integration_codes WHERE code_hash=?) FOR KEY SHARE",
+            digest(input.code),
+          );
           const code = await tx.get(
             "DELETE FROM integration_codes WHERE code_hash=? AND challenge=? AND redirect_uri=? AND resource=? AND expires_at>? AND grant_id IN (SELECT id FROM integration_grants WHERE client_id=?) RETURNING grant_id",
             digest(input.code),
@@ -377,6 +382,12 @@ export function integrationAuth(app, { db, publicOrigin }) {
     next();
   };
   const management = () => {
+    // Counts grants one at a time, and refuses a session that a password change has just ended.
+    const holdAccount = async (tx, req) => {
+      await tx.get("SELECT id FROM users WHERE id=? FOR UPDATE", req.user.id);
+      if (!(await tx.get("SELECT id FROM sessions WHERE token_hash=?", req.tokenHash)))
+        fail(401, "Session expired");
+    };
     app.get("/api/account/integrations", async (req, res) => {
       const items = await db.all(
         "SELECT g.id,g.kind,g.name,g.scopes,g.profile_id,p.name AS profile_name,g.created_at,g.expires_at,g.last_used_at FROM integration_grants g JOIN profiles p ON p.id=g.profile_id WHERE g.user_id=? ORDER BY g.created_at DESC",
@@ -399,7 +410,7 @@ export function integrationAuth(app, { db, publicOrigin }) {
         id = randomUUID(),
         expires = after(input.expires_in_days * 86400);
       await db.transaction(async (tx) => {
-        await tx.get("SELECT id FROM users WHERE id=? FOR UPDATE", req.user.id);
+        await holdAccount(tx, req);
         if (
           !(await tx.get(
             "SELECT id FROM profiles WHERE id=? AND user_id=?",
@@ -466,7 +477,7 @@ export function integrationAuth(app, { db, publicOrigin }) {
       const code = secret(""),
         id = randomUUID();
       await db.transaction(async (tx) => {
-        await tx.get("SELECT id FROM users WHERE id=? FOR UPDATE", req.user.id);
+        await holdAccount(tx, req);
         if (
           !(await tx.get(
             "SELECT id FROM profiles WHERE id=? AND user_id=?",
