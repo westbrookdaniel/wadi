@@ -48,6 +48,12 @@ export function failureDetail(reason: string) {
   return "Couldn't play this video"
 }
 
+/** What a player says about a track it can't play, in plain words. Null when it isn't about that. */
+export function codecProblem(warning: string) {
+  const track = /(video|audio) (track )?codec/i.exec(warning)?.[1]
+  return track ? `This source has ${track.toLowerCase() === 'audio' ? 'sound' : 'a picture'} ${/iPhone|Android.*Mobile/i.test(navigator.userAgent) ? 'your phone' : 'this device'} can’t play.` : null
+}
+
 export const needsConversion = (reason: string) => /enable conversion|needs audio or video conversion/i.test(reason)
 
 /** Problems on this computer, which another source would not fix. */

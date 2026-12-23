@@ -152,3 +152,26 @@ it('tells the page how tall the controls are as they change', () => {
     expect(room()).toBe(`${height}px`)
   }
 })
+
+it('says in plain words what a phone can’t play, with one way out', () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)')
+  const onClick = vi.fn()
+  const { container } = render(<TooltipProvider><PlayerChrome {...props()} warning="Unsupported audio codec (ac3). " wayOut={{ label: 'Open in VLC', onClick }} /></TooltipProvider>)
+  expect(screen.getByText('This source has sound your phone can’t play.')).toBeInTheDocument(); expect(container.textContent).not.toContain('ac3')
+  fireEvent.click(screen.getByRole('button', { name: 'Open in VLC' })); expect(onClick).toHaveBeenCalledOnce()
+  vi.restoreAllMocks()
+})
+
+it('passes on other warnings as they are, without a way out', () => {
+  render(<TooltipProvider><PlayerChrome {...props()} warning="Playback was interrupted." wayOut={{ label: 'Open in VLC', onClick: vi.fn() }} /></TooltipProvider>)
+  expect(screen.getByText('Playback was interrupted.')).toBeInTheDocument(); expect(screen.queryByRole('button', { name: 'Open in VLC' })).toBeNull()
+})
+
+it('puts the channel under the title on a phone, and keeps the episode there on a wide screen', () => {
+  const input = { ...props(), channelLine: '3 Harbour nights, S2 E4', episodeContext: { season: 2, episode: 4, title: 'Low tide' } }
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
+  const view = render(<TooltipProvider><PlayerChrome {...input} /></TooltipProvider>)
+  expect(screen.getByText('3 Harbour nights, S2 E4')).toBeInTheDocument(); expect(screen.queryByText(/Low tide/)).toBeNull(); view.unmount()
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+  render(<TooltipProvider><PlayerChrome {...input} /></TooltipProvider>); expect(screen.getByText(/Low tide/)).toBeInTheDocument()
+})

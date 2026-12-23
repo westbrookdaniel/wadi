@@ -4,12 +4,13 @@ import type { PlayableStream, PlaybackTarget } from './types'
 
 const optionalText = z.string().optional()
 const episode = z.object({ id: z.string(), title: z.string(), season: z.number().nullable(), episode: z.number().nullable(), released: optionalText, overview: optionalText, thumbnail: optionalText })
+export const streamSchema = z.object({ title: optionalText, name: optionalText, url: optionalText, externalUrl: optionalText, infoHash: optionalText, fileIdx: z.number().optional(), addon_id: optionalText,
+  subtitles: z.array(z.object({ id: optionalText, lang: optionalText, url: optionalText }).passthrough()).optional(),
+  behaviorHints: z.object({ videoHash: optionalText, videoSize: z.number().optional(), filename: optionalText }).passthrough().optional(),
+}).passthrough()
 const sessionSchema = z.object({
   savedAt: z.number().finite().nonnegative().optional(),
-  stream: z.object({ title: optionalText, name: optionalText, url: optionalText, externalUrl: optionalText, infoHash: optionalText, fileIdx: z.number().optional(), addon_id: optionalText,
-    subtitles: z.array(z.object({ id: optionalText, lang: optionalText, url: optionalText }).passthrough()).optional(),
-    behaviorHints: z.object({ videoHash: optionalText, videoSize: z.number().optional(), filename: optionalText }).passthrough().optional(),
-  }).passthrough(),
+  stream: streamSchema,
   target: z.object({ mediaType: z.string(), mediaId: z.string(), videoId: z.string().nullable(), overrideMediaId: optionalText, seriesEpisodes: z.array(episode).optional(), episodeContext: episode.omit({ id: true, released: true, overview: true, thumbnail: true }).nullable().optional() }),
 })
 function storageKey(key: string) {
@@ -17,7 +18,8 @@ function storageKey(key: string) {
 }
 const sessionFallback = new Map<string, string>()
 const sessionLimit = 20
-const sessionLifetime = 24 * 60 * 60 * 1000
+/** After this a stream's link may no longer work. */
+export const sessionLifetime = 24 * 60 * 60 * 1000
 const isSessionKey = (key: string) => /^wadi\.playback\..+\.[0-9a-f-]{36}$/i.test(key)
 function sessionTimestamp(value: string) {
   try { return sessionSchema.safeParse(JSON.parse(value)).data?.savedAt ?? 0 } catch { return 0 }
