@@ -27,6 +27,8 @@ import { SourceControls } from './source-controls'
 import { useSourceRecovery } from './use-source-recovery'
 import { nextReleasedEpisode, rankStreams } from '../auto-pick'
 import { NextEpisodePrompt } from './next-episode-prompt'
+import { noteInput, shouldAsk } from './still-watching'
+import { StillWatching } from './still-watching-screen'
 import { addonsQuery, episodesQuery } from '@/api/queries'
 import { useDesktopPlayer } from './use-desktop-player'
 import { ChannelPlaybackContext } from './channel-playback'
@@ -119,6 +121,9 @@ export function MediaPlayerPage({
   const releaseCatalog = useQuery({ ...episodesQuery(target.mediaId, profileId), enabled: !target.channel && target.mediaType === "series" && Boolean(profileId) })
   const channel = useContext(ChannelPlaybackContext)
   const [upNext, setUpNext] = useState<Episode | null>(null)
+  const [askFirst, setAskFirst] = useState(false)
+  /** Nothing plays, and nothing asks a provider for a stream, until this is answered. */
+  const asking = Boolean(upNext) && askFirst && autoSettings.autoplayNext
   const tvMode = useDeviceStore(state => state.tvMode)
   const queryClient = useQueryClient()
   const [activeStream, setActiveStream] = useState(stream)
@@ -136,7 +141,7 @@ export function MediaPlayerPage({
   const [sourceResume, setSourceResume] = useState<{ url: string; position: number; playing: boolean } | null>(null)
   const streamUrl = activeStream.url
   const [needsSources, setNeedsSources] = useState(false)
-  const currentSources = useStreams(activeTarget.mediaType, activeTarget.videoId ?? activeTarget.mediaId, defaultsReady && (autoSettings.autoRecover || sourceSheetOpen || needsSources))
+  const currentSources = useStreams(activeTarget.mediaType, activeTarget.videoId ?? activeTarget.mediaId, defaultsReady && !asking && (autoSettings.autoRecover || sourceSheetOpen || needsSources))
   const eligibleSources = useMemo(() => rankStreams(currentSources.data ?? [], autoSettings, rankingContext)
     .filter(row => row.eligible).map(row => row.stream), [currentSources.data, autoSettings, rankingContext])
   const sourceCandidates = useMemo(() => eligibleSources.filter(candidate => quality === null || parseStreamMetadata(candidate).resolution.value === quality), [eligibleSources, quality])
@@ -280,7 +285,9 @@ export function MediaPlayerPage({
   }, [activeTarget, profileId])
 
   const nextEpisode = nextReleasedEpisode(releaseCatalog.data?.items ?? activeTarget.seriesEpisodes ?? [], activeTarget.videoId)
-  const promptNextEpisode = useCallback(() => { if (nextEpisode) setUpNext(nextEpisode) }, [nextEpisode])
+  // The countdown is part of the wait, since the next episode starts when it ends.
+  const willAsk = useCallback(() => shouldAsk(autoSettings, autoSettings.countdownSeconds), [autoSettings])
+  const promptNextEpisode = useCallback(() => { if (nextEpisode) { setAskFirst(willAsk()); setUpNext(nextEpisode) } }, [nextEpisode, willAsk])
   const endedRef = useRef<(() => void) | null>(null)
   const onEnded = useCallback(() => endedRef.current?.(), [])
   const webPlayer = useMediabunnyPlayer({
@@ -325,7 +332,7 @@ export function MediaPlayerPage({
     onPlaybackChange?.(next, activeTarget)
   }, [streamUrl, castConnected, activeTarget, player.state.duration, saveProgress, updatePlaybackState, setSourceSheetOpen, keepFamily, rememberFamily, profileId, onPlaybackChange])
   const episodeKey = `${profileId}:${activeTarget.mediaType}:${activeTarget.mediaId}:${activeTarget.videoId}`
-  const canRecover = defaultsReady && autoSettings.autoRecover && !castConnected && resume.ready
+  const canRecover = defaultsReady && !asking && autoSettings.autoRecover && !castConnected && resume.ready
   const alternativesReady = currentSources.isSuccess && (sourceCandidates.some(candidate => candidate.url && candidate.url !== streamUrl) || !currentSources.isFetching)
   const recovery = useSourceRecovery({
     episodeKey,
@@ -378,11 +385,12 @@ export function MediaPlayerPage({
   useEffect(() => {
     if (!defaultsReady || !autoSettings.prefetchNext || !autoSettings.autoplayNext || !nextEpisode || castConnected || (!tvMode && externalPreferences.data?.stream_action !== 'internal')) return
     if (player.state.duration <= 0 || player.state.currentTime < Math.max(player.state.duration / 2, player.state.duration - Math.max(120, autoSettings.nextEpisodeLeadSeconds + autoSettings.countdownSeconds))) return
+    if (shouldAsk(autoSettings, (player.state.duration - player.state.currentTime) / playbackState.playbackSpeed + autoSettings.countdownSeconds)) return
     const key = `${profileId}:${activeTarget.mediaType}:${nextEpisode.id}`
     if (prefetchedNext.current === key) return
     prefetchedNext.current = key
     void prefetchStreams(queryClient, activeTarget.mediaType, nextEpisode.id).catch(() => { /* The episode picker exposes discovery errors and retry. */ })
-  }, [defaultsReady, autoSettings.prefetchNext, autoSettings.autoplayNext, autoSettings.nextEpisodeLeadSeconds, autoSettings.countdownSeconds, nextEpisode, castConnected, tvMode, externalPreferences.data, player.state.duration, player.state.currentTime, queryClient, activeTarget.mediaType, profileId])
+  }, [defaultsReady, autoSettings, nextEpisode, castConnected, tvMode, externalPreferences.data, player.state.duration, player.state.currentTime, playbackState.playbackSpeed, queryClient, activeTarget.mediaType, profileId])
   const chooseQuality = (resolution: number | null) => {
     const next = eligibleSources.find(candidate => resolution === null || parseStreamMetadata(candidate).resolution.value === resolution)
     if (!next) return
@@ -396,6 +404,7 @@ export function MediaPlayerPage({
     currentTime: player.state.currentTime,
     duration: player.state.duration,
     leadSeconds: autoSettings.nextEpisodeLeadSeconds,
+    waitForEnd: willAsk,
     onPrompt: promptNextEpisode,
   })
   useEffect(() => { endedRef.current = channel?.onEnded ?? triggerNextEpisode }, [channel, triggerNextEpisode])
@@ -428,6 +437,7 @@ export function MediaPlayerPage({
 
   const { setPlaybackSpeed, setAudioTrack, pause: pauseLocal, setVolume } = player
   useEffect(() => { if (tvMode) setVolume(1) }, [tvMode, setVolume])
+  useEffect(() => { if (asking && player.state.playing) pauseLocal() }, [asking, player.state.playing, pauseLocal])
   useEffect(() => {
     setPlaybackSpeed(playbackState.playbackSpeed)
   }, [setPlaybackSpeed, playbackState.playbackSpeed])
@@ -664,6 +674,18 @@ export function MediaPlayerPage({
     },
   )
 
+  // A media key or the TV's own remote only shows up as a pause. So does the end, so the last stretch says nothing.
+  const pausedElsewhere = (castConnected ? castUrl === streamUrl && castState.paused === true : Boolean(desktop) && player.state.status === 'ready' && !player.state.playing)
+    && effectiveState.currentTime > 0 && effectiveState.currentTime < effectiveState.duration - Math.max(30, effectiveState.duration * .02)
+  useEffect(() => {
+    if (!pausedElsewhere) return
+    noteInput()
+    return noteInput
+  }, [pausedElsewhere])
+
+  const leave = () => { saveProgress(effectiveState.currentTime, effectiveState.duration); onBack() }
+  const startNext = () => { setPendingEpisode(upNext); setUpNext(null); setEpisodeSheetOpen(true) }
+
   const retryFailed = () => {
     if (streamUrl) setSourceResume({ url: streamUrl, position: recovery.getPosition(), playing: true })
     if (!recovery.startOver()) player.retry()
@@ -727,7 +749,7 @@ export function MediaPlayerPage({
             </div>
           ) : null}
 
-          {failed && !channel ? (
+          {failed && !channel && !asking ? (
             <FailedScreen
               media={media}
               tried={recovery.failures.length && !local ? recovery.failures : [{ stream: describedStream, reason: player.state.error ?? '' }]}
@@ -739,11 +761,11 @@ export function MediaPlayerPage({
               onRetry={retryFailed}
               onSelect={next => { setQuality(null); switchSource(next, recovery.getPosition(), true) }}
               onAllSources={() => setSourceSheetOpen(true)}
-              onBack={() => { saveProgress(effectiveState.currentTime, effectiveState.duration); onBack() }}
+              onBack={leave}
             />
           ) : null}
 
-          {opening || failed ? null : <PlayerChrome
+          {opening || failed || asking ? null : <PlayerChrome
             streamLink={activeStream.url}
             onOpenSources={!castConnected ? () => setSourceSheetOpen(true) : undefined}
             skipSegment={introDbEnabled && effectiveState.status === 'ready' ? activeSegment(segments.data ?? [], effectiveState.currentTime, effectiveState.duration) : undefined}
@@ -808,10 +830,7 @@ export function MediaPlayerPage({
                 void castTransport.requestSession().catch((error: unknown) => setCastUnavailableReason(error instanceof Error ? error.message : "Unable to connect to the TV"))
               }
             }}
-            onBack={() => {
-              saveProgress(effectiveState.currentTime, effectiveState.duration)
-              onBack()
-            }}
+            onBack={leave}
             onTogglePlay={onTogglePlay}
             onSeek={onSeek}
             onVolumeChange={onVolume}
@@ -854,7 +873,7 @@ export function MediaPlayerPage({
             onSmallerSource={smallerSource ? () => { setQuality(parseStreamMetadata(smallerSource).resolution.value); switchSource(smallerSource, recovery.getPosition(), recovery.getPlaying()) } : undefined}
             onTryAnother={() => { recovery.tryAnother() }} keepFamily={keepFamily} onKeepFamily={keep => { setFamilyChoice(profileId, activeTarget, keep); if (keep) rememberFamily(profileId, activeTarget, activeStream) }} />
           {recovery.exhausted && !failed && !opening ? <div className="absolute inset-x-4 top-24 z-[6] rounded bg-black/80 p-3 text-sm" role="status">{recovery.notice}<Button className="ml-3" onClick={() => setSourceSheetOpen(true)}>Choose source</Button></div> : null}
-          {upNext && autoSettings.autoplayNext && (tvMode || externalPreferences.data?.stream_action === 'internal') ? <NextEpisodePrompt key={upNext.id} episode={upNext} seconds={autoSettings.countdownSeconds} paused={autoSettings.nextEpisodeLeadSeconds > 0 && player.state.currentTime < player.state.duration - 2 && (!player.state.playing || player.state.status !== 'ready')} onCancel={() => setUpNext(null)} onContinue={() => { setPendingEpisode(upNext); setUpNext(null); setEpisodeSheetOpen(true) }} /> : null}
+          {upNext && autoSettings.autoplayNext && (tvMode || externalPreferences.data?.stream_action === 'internal') ? asking ? <StillWatching next={`Next: S${upNext.season} E${upNext.episode}, ${upNext.title}`} back="Back to the show" onKeep={startNext} onBack={leave} /> : <NextEpisodePrompt key={upNext.id} episode={upNext} seconds={autoSettings.countdownSeconds} paused={autoSettings.nextEpisodeLeadSeconds > 0 && player.state.currentTime < player.state.duration - 2 && (!player.state.playing || player.state.status !== 'ready')} onCancel={() => setUpNext(null)} onContinue={() => { if (shouldAsk(autoSettings)) setAskFirst(true); else startNext() }} /> : null}
           {channel?.render({ state: castConnected && castUrl !== activeStream.url ? { ...player.state, duration: 0 } : effectiveState, seek: onSeek, controlsVisible: controlsVisible || !player.state.playing, failed: failed || recovery.exhausted, casting: castConnected })}
           <Dialog open={episodeSheetOpen} onOpenChange={open => { setEpisodeSheetOpen(open); if (!open) setPendingEpisode(null) }}>
             <DialogContent

@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StreamPlaybackPage } from '../stream-playback-page'
 import { initialLocalPlaybackState, initialPlayerState } from './state'
 import { useAutoPlayback } from '@/store/auto-playback'
 import { useAppStore } from '@/store/app-store'
+import { noteInput } from './still-watching'
 import { useSourceHistory } from '@/store/source-history'
 
 const mocks = vi.hoisted(() => ({ request: vi.fn(), options: vi.fn(), update: vi.fn(), time: 42, playing: false, failed: false }))
@@ -12,7 +13,7 @@ const sources = [{ url: 'https://example.test/1080', title: '1080p H.264', behav
 vi.mock('@/api/client', () => ({ apiRequest: mocks.request, ApiError: Error }))
 vi.mock('@/lib/desktop', () => ({ desktopBridge: () => undefined }))
 vi.mock('./use-player-preferences', () => ({ usePlayerPreferences: () => ({ playbackState: initialLocalPlaybackState, updatePlaybackState: mocks.update, resetToDefaults: mocks.update }) }))
-vi.mock('./use-mediabunny-player', () => ({ useMediabunnyPlayer: (options: { url?: string; savedPosition: number }) => {
+vi.mock('./use-mediabunny-player', () => ({ useMediabunnyPlayer: (options: { url?: string; savedPosition: number; onEnded?: () => void }) => {
   mocks.options(options)
   return { state: { ...initialPlayerState, status: options.url ? mocks.failed && options.url === sources[0].url ? 'error' : 'ready' : 'idle', sourceUrl: options.url, duration: options.url ? 1000 : 0, currentTime: options.url === sources[1].url ? options.savedPosition : mocks.time, playing: mocks.playing, hasVideo: true, hasFrame: Boolean(options.url) }, play: mocks.update, pause: mocks.update, seek: mocks.update, setVolume: mocks.update, setAudioTrack: mocks.update, setPlaybackSpeed: mocks.update, toggleMute: mocks.update, toggle: mocks.update }
 } }))
@@ -34,12 +35,16 @@ beforeEach(() => {
   })
 })
 afterEach(() => { vi.clearAllMocks(); useAutoPlayback.getState().reset(); useAppStore.setState({ activeProfileId: null }); useSourceHistory.setState({ reliability: {}, families: {}, familyChoices: {} }); localStorage.clear() })
+/** As if nothing had been pressed for this long. */
+function idle(hours: number) { vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - hours * 3_600_000 }); noteInput(); vi.useRealTimers() }
+const requested = (part: string) => mocks.request.mock.calls.filter(([path]) => path.includes(part)).length
+const end = () => act(() => mocks.options.mock.lastCall![0].onEnded())
 function show(series = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const change = vi.fn()
+  const change = vi.fn(), back = vi.fn()
   const target = series ? { mediaType: 'series', mediaId: 'show', videoId: 'one', seriesEpisodes: [{ id: 'one', season: 1, episode: 1, title: 'One' }, { id: 'two', season: 1, episode: 2, title: 'Two', released: '2020-01-01' }], episodeContext: { season: 1, episode: 1, title: 'One' } } : { mediaType: 'movie', mediaId: 'film', videoId: null }
-  const view = render(<QueryClientProvider client={client}><StreamPlaybackPage media={{ id: target.mediaId, type: target.mediaType, name: 'Film', raw: {} }} stream={sources[0]} target={target} onBack={() => {}} onPlaybackChange={change} /></QueryClientProvider>)
-  return { ...view, change, client }
+  const view = render(<QueryClientProvider client={client}><StreamPlaybackPage media={{ id: target.mediaId, type: target.mediaType, name: 'Film', raw: {} }} stream={sources[0]} target={target} onBack={back} onPlaybackChange={change} /></QueryClientProvider>)
+  return { ...view, change, client, back }
 }
 
 it('switches to the requested resolution at the paused position and retains the playback session', async () => {
@@ -82,4 +87,59 @@ it('recovers when a late addon supplies the first alternative after a fast empty
   await act(async () => slow.resolve({ responses: [{ addon_id: 'slow', response: { streams: [sources[1]] } }] }))
   await waitFor(() => expect(view.change).toHaveBeenCalledWith(expect.objectContaining({ url: sources[1].url }), expect.objectContaining({ mediaId: 'film' })))
   view.unmount(); view.client.clear()
+})
+
+describe('are you still watching', () => {
+  const question = () => screen.queryByRole('alertdialog', { name: 'Are you still watching?' })
+  it('takes the place of the countdown, and asks nobody for a stream until it is answered', async () => {
+    useAutoPlayback.getState().update({ autoplayNext: true })
+    mocks.time = 990; mocks.playing = true; idle(4)
+    const view = show(true)
+    await waitFor(() => expect(requested('/streams/series/one')).toBe(1))
+    expect(question()).toBeNull()
+    mocks.time = 1000; mocks.playing = false; end()
+    expect(question()).toHaveAccessibleDescription('Next: S1 E2, Two')
+    expect(screen.queryByRole('region', { name: 'Up next' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Play' })).toBeNull()
+    // Coming back to the window refetches what is stale. Not this.
+    await act(() => view.client.invalidateQueries({ refetchType: 'none' }))
+    act(() => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')) })
+    await act(() => new Promise(resolve => setTimeout(resolve, 50)))
+    expect(requested('/streams/')).toBe(1); expect(view.change).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep watching' }))
+    await waitFor(() => expect(view.change).toHaveBeenCalledWith(expect.objectContaining({ url: sources[0].url }), expect.objectContaining({ videoId: 'two' })))
+    expect(requested('/streams/series/two')).toBe(1)
+    view.unmount(); view.client.clear()
+  })
+  it('goes back to the show', async () => {
+    useAutoPlayback.getState().update({ autoplayNext: true }); idle(4)
+    const view = show(true); await waitFor(() => expect(requested('/streams/series/one')).toBe(1)); end()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the show' }))
+    expect(view.back).toHaveBeenCalledOnce(); expect(requested('/streams/series/two')).toBe(0)
+    view.unmount(); view.client.clear()
+  })
+  it('does not cover the credits when the countdown would have started before the end', async () => {
+    useAutoPlayback.getState().update({ autoplayNext: true, nextEpisodeLeadSeconds: 120 })
+    mocks.time = 950; mocks.playing = true; idle(4)
+    const view = show(true); await waitFor(() => expect(requested('/streams/series/one')).toBe(1))
+    expect(question()).toBeNull(); expect(screen.queryByRole('region', { name: 'Up next' })).toBeNull()
+    end(); expect(question()).not.toBeNull()
+    view.unmount(); view.client.clear()
+  })
+  it.each([['the setting is off', { askStillWatching: false }, 9], ['someone was just there', {}, 0]])('leaves the countdown and early search alone when %s', async (_, setting, hours) => {
+    useAutoPlayback.getState().update({ autoplayNext: true, ...setting })
+    mocks.time = 990; mocks.playing = true; idle(hours)
+    const view = show(true); await waitFor(() => expect(requested('/streams/series/two')).toBe(1)); end()
+    expect(question()).toBeNull(); expect(screen.getByRole('region', { name: 'Up next' })).toHaveTextContent('Playing in 10 seconds')
+    view.unmount(); view.client.clear()
+  })
+  it('asks after a countdown that the computer slept through', async () => {
+    useAutoPlayback.getState().update({ autoplayNext: true, countdownSeconds: 3 })
+    const view = show(true); await waitFor(() => expect(requested('/streams/series/one')).toBe(1)); end()
+    expect(screen.getByRole('region', { name: 'Up next' })).toBeInTheDocument()
+    idle(8)
+    await waitFor(() => expect(question()).not.toBeNull(), { timeout: 5000 })
+    expect(requested('/streams/series/two')).toBe(0)
+    view.unmount(); view.client.clear()
+  })
 })

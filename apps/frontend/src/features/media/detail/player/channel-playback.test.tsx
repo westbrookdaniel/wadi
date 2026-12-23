@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MediaPlayerPage } from './media-player-page'
 import { ChannelPlaybackContext, type ChannelPlayer } from './channel-playback'
 import { initialLocalPlaybackState, initialPlayerState } from './state'
+import { defaultAutoPlayback } from '@/store/auto-playback'
+import { noteInput, shouldAsk } from './still-watching'
 import { readPlaybackPosition, savePlaybackPosition } from '../playback-session'
 
 const mocks = vi.hoisted(() => ({ request: vi.fn(), desktop: vi.fn(), desktopPlayer: vi.fn(), canvases: vi.fn(), url: vi.fn(), update: vi.fn(), reset: vi.fn() }))
@@ -114,4 +116,18 @@ it('hears nothing from the TV about a programme until the TV has loaded it', asy
   await says(1010, 3)
   expect(view.draw.mock.lastCall![0].state).toMatchObject({ currentTime: 3, duration: 1010 })
   view.unmount(); view.client.clear(); tv.state = 'NOT_CONNECTED'; tv.sent.mockReset()
+})
+
+it('counts a pause on the TV as someone watching, but not the end of the programme', async () => {
+  vi.stubGlobal('cast', { framework: { CastState: { CONNECTED: 'CONNECTED' } } })
+  tv.state = 'CONNECTED'
+  const says = (state: Record<string, unknown>) => act(async () => { for (const args of Object.entries(state)) tv.listeners.get('message')?.({ event: 'propChanged', args }) })
+  const idle = () => { vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - 4 * 3_600_000 }); noteInput(); vi.useRealTimers() }
+  const view = play()
+  await waitFor(() => expect(tv.sent).toHaveBeenCalledWith(expect.objectContaining({ commandName: 'load' })))
+  idle(); await says({ paused: false, duration: 1000, currentTime: 400 }); expect(shouldAsk(defaultAutoPlayback)).toBe(true)
+  await says({ paused: true }); expect(shouldAsk(defaultAutoPlayback)).toBe(false)
+  idle(); await says({ paused: false }); expect(shouldAsk(defaultAutoPlayback)).toBe(false)
+  idle(); await says({ currentTime: 999 }); await says({ paused: true }); expect(shouldAsk(defaultAutoPlayback)).toBe(true)
+  view.unmount(); view.client.clear(); tv.state = 'NOT_CONNECTED'
 })
