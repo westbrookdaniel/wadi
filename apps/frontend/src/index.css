@@ -384,6 +384,40 @@ select {
   .opening-track::after { animation: none; display: none; }
 }
 
+/* The end of automatic recovery. Wide windows put the untried sources beside what was tried. */
+.failed-screen { display: flex; flex-direction: column; overflow-y: auto; isolation: isolate; scrollbar-width: thin; }
+.failed-screen .opening-backdrop { position: fixed; }
+.failed-screen .opening-backdrop::after { background: linear-gradient(0deg, #000000eb, #000000a6); }
+.failed-screen .player-top-controls { background: none; }
+.failed-body { padding: 0 clamp(1rem, 3vw, 2.5rem) clamp(1.5rem, 9vh, 4.5rem); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 28.75rem); grid-template-rows: 1fr auto; gap: 1.75rem 3.5rem; align-items: end; margin-top: auto; }
+.failed-body h1 { font-size: clamp(1.75rem, 3.6vw, 2.875rem); font-weight: 600; letter-spacing: -.03em; line-height: 1.05; text-wrap: balance; }
+.failed-note { margin-top: 1rem; max-width: 34rem; font-size: 15px; color: #c9cdd5; }
+.failed-tried { display: grid; gap: .75rem; margin-top: 1.5rem; font-size: 15px; }
+.failed-tried li { display: grid; grid-template-columns: 1.75rem minmax(0, 8.75rem) minmax(0, 1fr); gap: .75rem; align-items: center; }
+.failed-tried strong { font-weight: 500; overflow-wrap: anywhere; }
+.failed-tried span:last-child { color: #c9cdd5; }
+.failed-actions { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; }
+.failed-action { background: #ffffff1f; color: #fff; }
+.failed-action:hover { background: #ffffff33; }
+.failed-actions > p { flex-basis: 100%; font-size: 14px; color: #f0a08d; }
+.failed-sources { grid-column: 2; grid-row: 1 / 3; display: grid; padding: .5rem; border-radius: 16px; background: #12151bf2; }
+.failed-body .failed-sources h2 { padding: .75rem .75rem .5rem; font-size: 13px; font-weight: 600; }
+.failed-sources button { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto; gap: .75rem; align-items: center; min-height: 56px; padding: .5rem .75rem; border-radius: 10px; font-size: 14px; text-align: left; cursor: pointer; }
+.failed-sources button:hover { background: #1c2028; }
+.failed-sources button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.failed-sources strong { display: block; font-weight: 500; }
+.failed-sources em { font-style: normal; font-weight: 400; color: #a3a9b4; }
+.failed-sources small { display: flex; flex-wrap: wrap; gap: 0 .75rem; font-size: 13px; color: #a3a9b4; }
+.failed-sources small span { display: flex; align-items: center; gap: .3rem; }
+.failed-sources small svg { width: 13px; height: 13px; flex: none; }
+.failed-sources button > span:last-child { font-size: 13px; color: #c9cdd5; }
+.failed-sources .failed-all { grid-template-columns: 1fr auto; min-height: 44px; font-size: 13px; color: #a3a9b4; }
+.failed-all svg { width: 16px; height: 16px; }
+@media (max-width: 900px) {
+  .failed-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 1.5rem; }
+  .failed-sources { grid-column: 1; grid-row: auto; }
+}
+
 /* A wait after the video has been shown. Brief ones finish before this appears. */
 .player-waiting { animation: player-waiting 200ms 250ms ease both; }
 .player-waiting svg { animation: player-spin 900ms linear infinite; filter: drop-shadow(0 1px 6px #0009); }

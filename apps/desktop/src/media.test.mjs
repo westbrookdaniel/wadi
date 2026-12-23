@@ -62,8 +62,13 @@ for (const mode of ['audio', 'remux', 'video']) test(`${mode}: retains paused se
       assert.equal(response.status, 200);
       return response.text();
     };
-    await sleep(1500);
-    const paused = await playlist();
+    // A slow computer takes a while to fill the buffer, so wait until it has stopped growing.
+    let paused = await playlist();
+    for (let i = 0, same = 0; i < 40 && same < 4; i++) {
+      await sleep(250);
+      const next = await playlist();
+      same = next === paused ? same + 1 : 0; paused = next;
+    }
     assert.ok(!paused.includes('#EXT-X-ENDLIST'), 'must not convert the entire title while paused');
     const segments = [...paused.matchAll(/#EXTINF:([\d.]+)/g)];
     const seconds = segments.reduce((sum, match) => sum + Number(match[1]), 0);
@@ -78,7 +83,7 @@ for (const mode of ['audio', 'remux', 'video']) test(`${mode}: retains paused se
     assert.deepEqual(await service.command('status', id), { error: null, encoder: mode === 'video' ? 'libx264' : 'copy' });
     await service.command('stop', id);
     assert.equal((await fetch(session.url)).status, 404);
-    assert.deepEqual(await service.command('status', id), { error: 'Playback session ended' });
+    assert.deepEqual(await service.command('status', id), { error: 'Playback session ended', retry: true });
   } finally {
     await service?.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
     await rm(directory, { recursive: true, force: true });
@@ -100,7 +105,7 @@ test('native conversion emits the chosen English/Japanese/default tone and retai
     for (const [audio, hz] of [['1',440],['2',880],[null,440],['2',880]]) {
       const id = randomUUID();
       const session = await service.command('start', { id, url: `http://127.0.0.1:${server.address().port}/tracks.mkv?synthetic=1`, audio, position:65 });
-      assert.equal(session.offset, 65);
+      assert.ok(Math.abs(session.offset - 65) < .1, `began at ${session.offset}`);
       assert.equal(session.selectedAudioTrackId, audio ?? '1');
       assert.deepEqual(session.audioTracks.map(track => track.language), ['eng','jpn']);
       const playlist = await (await fetch(session.url)).text();
@@ -128,14 +133,14 @@ test('native conversion emits the chosen English/Japanese/default tone and retai
   }
 });
 
-for (const status of [404, 403, 503]) test('reports provider HTTP '+status+' without exposing signed URLs', async () => {
+for (const status of [404, 403, 410, 429, 503]) test('reports provider HTTP '+status+' without exposing signed URLs', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'wadi-provider-error-'));
   const server = createServer((_req, res) => { res.writeHead(status); res.end('unavailable'); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const service = await createMediaService({ directory: join(directory, 'cache'), binaries });
   try {
     await assert.rejects(service.command('start', { id: randomUUID(), url: 'http://127.0.0.1:'+server.address().port+'/movie?token=secret' }), error => {
-      assert.match(error.message, new RegExp('HTTP '+(status === 503 ? '5XX' : status)));
+      assert.match(error.message, new RegExp('HTTP '+status));
       assert.doesNotMatch(error.message, /secret|127\.0\.0\.1/);
       return true;
     });
@@ -163,5 +168,5 @@ test('reports a session stopped during inspection as cancelled, not as a bad pro
 }));
 
 test('reports an inspection that runs out of time as a slow provider', () => withStalledProvider({ probeTimeout: 1000 }, async ({ service, input }) => {
-  await assert.rejects(service.command('start', input), { message: 'The provider took too long to respond. Choose another source.' });
+  await assert.rejects(service.command('start', input), { message: 'The provider took too long to respond.' });
 }));

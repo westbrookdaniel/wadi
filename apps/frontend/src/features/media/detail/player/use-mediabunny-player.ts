@@ -49,6 +49,7 @@ export function useMediabunnyPlayer({
   useEffect(() => { providerStreamRef.current = providerStream }, [providerStream])
   const [state, setState] = useState<PlayerState>(initialPlayerState)
   const stateRef = useRef(initialPlayerState)
+  const [attempt, setAttempt] = useState(0)
   const inputRef = useRef<Input | null>(null)
   const videoSinkRef = useRef<CanvasSink | null>(null)
   const audioSinkRef = useRef<AudioBufferSink | null>(null)
@@ -581,6 +582,7 @@ export function useMediabunnyPlayer({
     startVideoIterator,
     updateState,
     url,
+    attempt,
   ])
 
   useEffect(() => {
@@ -655,8 +657,11 @@ export function useMediabunnyPlayer({
     }
   }, [pause, play])
 
+  const retry = useCallback(() => setAttempt(count => count + 1), [])
+
   return useMemo(() => ({
     state,
+    retry,
     play,
     pause,
     seek,
@@ -665,7 +670,7 @@ export function useMediabunnyPlayer({
     setPlaybackSpeed,
     toggleMute,
     toggle,
-  }), [pause, play, seek, setAudioTrack, setPlaybackSpeed, setVolume, state, toggle, toggleMute])
+  }), [pause, play, retry, seek, setAudioTrack, setPlaybackSpeed, setVolume, state, toggle, toggleMute])
 }
 
 function setGain(gainNode: GainNode | null, volume: number, muted: boolean) {

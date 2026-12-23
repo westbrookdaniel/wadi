@@ -9,6 +9,8 @@ export type NormalizedSubtitleTrack = {
   language: string
   url: string
   source: string
+  /** Still being read out of the video while it plays, so it gains lines over time. */
+  growing?: boolean
 }
 
 export type SubtitleCue = {

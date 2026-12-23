@@ -13,7 +13,7 @@ export function classifyNativeErrors(events, windows = []) {
       && observed.some(stop => stop.action === 'stop' && stop.outcome === 'called' && stop.id === event.id && stop.at >= window.started && stop.at <= event.at
         && observed.some(result => result.action === 'stop' && result.id === event.id && result.outcome === 'resolved' && result.at >= stop.at && result.at <= window.finished)
         && !observed.some(result => result.action === 'stop' && result.id === event.id && result.outcome === 'rejected' && result.at >= stop.at && result.at <= window.finished))));
-  const errors = events.filter(event => /Error occurred in handler|InputDisposedError|UnhandledPromiseRejection|Conversion stopped|Could not start the bundled media converter/.test(event.text));
+  const errors = events.filter(event => /Error occurred in handler|InputDisposedError|UnhandledPromiseRejection|Conversion stopped|could not be read or converted|Could not start the bundled media converter/.test(event.text));
   const remaining = new Set(cancelled);
   const diagnostics = errors.filter(event => {
     // stdout/stderr are separate pipes and can arrive in either order. Match

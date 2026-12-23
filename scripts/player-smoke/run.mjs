@@ -143,7 +143,8 @@ try {
   const source=id=>`${origin}/multitrack.webm?token=synthetic-only&source=${id}`;
   await phase('production player starts synthetic resume with decoded English',async()=>{
     if(engine==='web')await page.goto(origin+'/qa/bootstrap?tracks=1');
-    await expect(seek).toHaveAttribute('aria-disabled','false');await startPlaying();
+    // The first launch of a freshly built app is a cold start: the system checks it and its media tools.
+    await expect(seek).toHaveAttribute('aria-disabled','false',{timeout:engine==='native'?20000:5000});await startPlaying();
     if(engine==='native')await attachNative();
     await frequency(440);expect(await position()).toBeGreaterThanOrEqual(59);expect(await position()).toBeLessThan(75);
   });
@@ -154,6 +155,8 @@ try {
   });
   await phase('pause seek switch retains position volume mute speed and resumes chosen output',async()=>{
     await reveal();await button('Pause').click();
+    // The change of audio below can cancel the seek while it is still opening. The same proof is asked of it as of a navigation.
+    const seekWindow={started:Date.now()};(evidence.navigationWindows??=[]).push(seekWindow);
     const box=await seek.boundingBox();await seek.click({position:{x:box.width*65/120,y:box.height/2}});
     await expect.poll(position).toBe(65);
     const volume=page.getByRole('slider',{name:'Volume',exact:true});
@@ -168,7 +171,7 @@ try {
     // Preservation is proved above. Restore normal volume and speed through
     // the UI before measuring decoded output at the fixed amplitude floor.
     await volume.focus();await page.keyboard.press('End');
-    await button('Playback speed').click();await button('1x').click();await frequency(880);
+    await button('Playback speed').click();await button('1x').click();await frequency(880);seekWindow.finished=Date.now();
   });
   await phase('real captions repeated language alternative off on and keyboard close',async()=>{
     await subtitle(/^French/,'FRENCH QA CAPTION');await subtitle(/^English.*Stream · 2|^English.*Stream 2/,'ENGLISH QA CAPTION');
