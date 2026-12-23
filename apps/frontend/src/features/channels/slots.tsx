@@ -45,7 +45,7 @@ export function SlotsView({ draft, preview, onChange, onBack }: { draft: Channel
   const minutesLong = (slot: Slot) => { const [first] = times(slot); return first ? (first.end - first.start) / 60 : slot.count * 45 }
   const full = draft.slots.length >= MAX_SLOTS
   return <div className={cn('grid h-svh max-[800px]:h-[calc(100svh-72px)]', open && 'grid-cols-[minmax(0,1fr)_450px] max-[1100px]:grid-cols-1')}>
-    <div className="grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] px-9 pt-8 max-[800px]:px-4 max-[800px]:pt-5">
+    <div className="grid min-h-0 min-w-0 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] px-9 pt-8 max-[800px]:px-4 max-[800px]:pt-5">
       <header className="mb-6 flex items-center gap-5">
         <Button type="button" variant="secondary" size="icon-lg" className="size-[52px] rounded-full max-[800px]:size-11" aria-label="Back to the channel" onClick={onBack}><ArrowLeft aria-hidden="true" /></Button>
         <h1 className="flex min-w-0 flex-1 gap-3 text-[32px] font-semibold tracking-tight max-[800px]:text-2xl"><span className={cn('tabular-nums', numberColour[draft.colour])}>{draft.number || ''}</span><span className="truncate">{draft.name || 'New channel'}</span></h1>
@@ -70,7 +70,7 @@ export function SlotsView({ draft, preview, onChange, onBack }: { draft: Channel
       </div>
       {!slots.length ? <p className="pointer-events-none sticky bottom-0 -mt-16 py-5 text-center text-sm text-muted-foreground">Choose a time in the week to put something on then. The rest plays the usual mix.</p> : null}
     </div>
-    {open ? <SlotPanel key={open.id} slot={open} timeZone={draft.timeZone} times={times(open)} onChange={change} onPick={() => setAdding(true)} onClose={close} onRemove={() => { if (fresh?.id !== open.id) onChange(draft.slots.filter(slot => slot.id !== open.id)); close() }} /> : null}
+    {open ? <SlotPanel key={open.id} slot={open} timeZone={draft.timeZone} times={times(open)} settled={preview?.pending === 0 && preview.slots.some(item => item.id === open.id)} onChange={change} onPick={() => setAdding(true)} onClose={close} onRemove={() => { if (fresh?.id !== open.id) onChange(draft.slots.filter(slot => slot.id !== open.id)); close() }} /> : null}
     {open ? <AddTitles open={adding} onOpenChange={setAdding} chosen={open.sources} limit={10} onToggle={source => {
       const has = open.sources.some(item => sourceKey(item) === sourceKey(source))
       change({ ...open, sources: has ? open.sources.filter(item => sourceKey(item) !== sourceKey(source)) : [...open.sources, source] })
@@ -80,7 +80,7 @@ export function SlotsView({ draft, preview, onChange, onBack }: { draft: Channel
 
 const playsText = (slot: Slot) => slot.sources.length && slot.sources.every(source => !('list' in source) && source.type === 'movie') ? `${slot.count} film${slot.count === 1 ? '' : 's'}` : `${slot.count} episode${slot.count === 1 ? '' : 's'}`
 
-function SlotPanel({ slot, timeZone, times, onChange, onPick, onClose, onRemove }: { slot: Slot; timeZone: string; times: Preview['slots'][number]['times']; onChange: (slot: Slot) => void; onPick: () => void; onClose: () => void; onRemove: () => void }) {
+function SlotPanel({ slot, timeZone, times, settled, onChange, onPick, onClose, onRemove }: { slot: Slot; timeZone: string; times: Preview['slots'][number]['times']; settled: boolean; onChange: (slot: Slot) => void; onPick: () => void; onClose: () => void; onRemove: () => void }) {
   const [next] = times
   const unit = playsText(slot).split(' ')[1].replace(/s$/, '')
   return <aside aria-label="Time slot" className="flex min-h-0 flex-col gap-8 overflow-y-auto border-l border-border bg-card px-[30px] py-[38px] max-[1100px]:fixed max-[1100px]:inset-x-0 max-[1100px]:bottom-0 max-[1100px]:z-30 max-[1100px]:max-h-[85svh] max-[1100px]:rounded-t-2xl max-[1100px]:border-t max-[1100px]:border-l-0 max-[1100px]:py-6 max-[1100px]:shadow-2xl">
@@ -95,7 +95,7 @@ function SlotPanel({ slot, timeZone, times, onChange, onPick, onClose, onRemove 
       <label className="grid gap-3 text-[17px] font-medium">Plays<SettingsSelect aria-label="Plays" value={String(slot.count)} onValueChange={value => onChange({ ...slot, count: Number(value) })} className="font-normal [&_select]:h-11">{Array.from({ length: 12 }, (_, index) => <option key={index} value={index + 1}>{index + 1} {unit}{index ? 's' : ''}</option>)}</SettingsSelect></label>
     </div>
     <fieldset><legend className="mb-2 text-[17px] font-medium">Episode order</legend><div className="grid gap-1">{orders.map(({ value, label, icon: Icon }) => <label key={value} className={cn('flex h-[56px] cursor-pointer items-center gap-4 rounded-lg px-4 text-[15px] has-focus-visible:outline-2 has-focus-visible:outline-ring', slot.order === value ? 'bg-foreground/10 font-medium' : 'hover:bg-foreground/5')}><input type="radio" name="slot-order" className="sr-only" checked={slot.order === value} onChange={() => onChange({ ...slot, order: value })} /><Icon className="size-[18px] text-muted-foreground" aria-hidden="true" /><span className="flex-1">{label}</span>{slot.order === value ? <Check className="size-[18px] text-amber-600 dark:text-primary" aria-hidden="true" /> : null}</label>)}</div></fieldset>
-    {slot.sources.length ? <p role="status" className="rounded-lg bg-foreground/5 px-[18px] py-4 text-[15px] leading-6 text-foreground/80">{next ? summary(next, timeZone) : 'Working out what plays…'}</p> : <p className="text-sm text-muted-foreground">Choose what plays to add this slot.</p>}
+    {slot.sources.length ? <p role="status" className="rounded-lg bg-foreground/5 px-[18px] py-4 text-[15px] leading-6 text-foreground/80">{next ? summary(next, timeZone) : settled ? 'Nothing here to play yet. Change or add shows.' : 'Working out what plays…'}</p> : <p className="text-sm text-muted-foreground">Choose what plays to add this slot.</p>}
     {timeZone !== localTimeZone() ? <p className="-mt-4 text-xs text-muted-foreground">Times are for {timeZone.replaceAll('_', ' ')}.</p> : null}
     <Button type="button" variant="ghost" className="mt-auto -ml-4 self-start text-destructive hover:text-destructive" onClick={onRemove}>Remove slot</Button>
   </aside>

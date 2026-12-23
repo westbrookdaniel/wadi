@@ -159,6 +159,14 @@ describe('editor', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Save/ }))
     await waitFor(() => expect(sent('PUT /api/channels/c3')[0]?.[1].body).toMatchObject({ name: 'Slow Sundays', number: 3, order: 'inOrder', mode: 'waits', sources: [{ id: 'orchard' }] }))
   })
+  it('says when a time slot has nothing to play', async () => {
+    const slot = { id: 's1', days: [0], start: '20:30', count: 2, order: 'inOrder', sources: [{ list: 'l1', name: 'Empty list' }] }
+    api.mockImplementation((base => async (path: string, options?: { method?: string }) => path === '/api/channels/c3' && !options?.method ? { ...channels[2], sources: [{ type: 'series', id: 'orchard', name: 'Orchard' }], timeZone: 'UTC', slots: [slot] }
+      : path === '/api/channels/preview' ? { now, pending: 0, slots: [{ id: 's1', times: [] }], titles: [], items: [show('Orchard', 0, 45)] } : base(path, options))(api.getMockImplementation()!))
+    mount(<ChannelEditor id="c3" slots onView={() => {}} onDone={() => {}} />)
+    await userEvent.click(await screen.findByRole('button', { name: /^Empty list, Monday/ }))
+    expect(await screen.findByText('Nothing here to play yet. Change or add shows.')).toBeInTheDocument()
+  })
   it('starts a new channel on a free number after the ready-made ones', async () => {
     mount(<ChannelEditor slots={false} onView={() => {}} onDone={() => {}} />)
     expect(await screen.findByRole('textbox', { name: 'Channel number' })).toHaveValue('5')

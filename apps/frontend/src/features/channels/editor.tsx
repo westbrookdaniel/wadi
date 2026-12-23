@@ -107,7 +107,7 @@ function EditorForm({ id, initial, slots, onView, onDone }: Props & { id?: strin
         <Button type="button" variant="secondary" disabled={!shown?.items.length || draft.order !== 'shuffle' && !draft.slots.some(slot => slot.order === 'shuffle')} onClick={() => { setSeed(crypto.randomUUID()); setReshuffled(true) }}><Shuffle aria-hidden="true" /> Reshuffle</Button></div>
       <div className="mt-6 min-h-0 flex-1 overflow-y-auto">
         {preview.error && draft.sources.length ? <ErrorState error={preview.error} onRetry={() => void preview.refetch()} /> : null}
-        {shown?.items.length ? <ol className={cn('grid gap-4 transition-opacity', preview.isPlaceholderData && 'opacity-60')}>{shown.items.slice(0, 9).map((item, index) => <li key={item.id} className="flex items-center gap-5">
+        {shown?.items.length ? <ol className={cn('grid grid-cols-1 gap-4 transition-opacity', preview.isPlaceholderData && 'opacity-60')}>{shown.items.slice(0, 9).map((item, index) => <li key={item.id} className="flex items-center gap-5">
           <span className={cn('w-[52px] shrink-0 text-right text-[15px] tabular-nums', index ? 'text-muted-foreground' : 'font-medium text-amber-600 dark:text-primary')}>{draft.mode === 'waits' ? index + 1 : clockTime(item.start)}</span>
           <Artwork src={item.art ?? item.media.poster} className="h-16 w-[114px] shrink-0 rounded-lg max-[800px]:h-12 max-[800px]:w-[84px]" />
           <span className="min-w-0"><span className="block truncate text-[15px] font-medium">{item.media.name}</span><span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{programmeLine(item)}</span></span>

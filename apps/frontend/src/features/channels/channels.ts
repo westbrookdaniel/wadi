@@ -94,7 +94,6 @@ export function lineup(channel: Channel, now: number): Programme[] {
   return channel.items.map(item => ({ ...item, start: item.start + shift, end: item.end + shift }))
 }
 export const onNow = (channel: Channel, now: number) => lineup(channel, now).find(item => item.start <= now && item.end > now)
-export const nextOn = (channel: Channel, item: Programme | undefined) => item && channel.items[channel.items.findIndex(entry => entry.id === item.id) + 1]
 
 export const localTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 export function clockTime(at: number, { period = false, timeZone }: { period?: boolean; timeZone?: string } = {}) {

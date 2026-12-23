@@ -17,26 +17,26 @@ The page is `apps/frontend/src/features/channels`, in its own file and loaded on
 
 ## The timetable
 
-- A week is written ahead and topped up when less than six days are left. A day of the past is kept, up to 1,000 programmes. Programmes run back to back and nothing is cut off.
+- A week is written ahead and topped up when less than six days are left. A channel that waits only needs two days. A day of the past is kept, up to 1,000 programmes. Programmes run back to back and nothing is cut off.
 - **Shuffle** goes through everything once before repeating. **In order** starts each show at the first episode. **Where I'm up to** starts at the first unwatched one.
-- Lengths come from the episode, then the title, then an estimate (110 minutes for a film, 45 for an episode, 25 in genres with short ones). Once something has played, its real length is saved and used from then on.
-- A **time slot** plays its own shows on chosen days at a time in the channel's own time zone. If the programme before it runs over, the slot starts late. Clock changes and midnight are handled.
+- Lengths come from the episode, then the title, then an estimate (110 minutes for a film, 45 for an episode, 25 in genres with short ones). Once something has played, its real length is saved and used from then on. A clip under five minutes in place of something at least four times as long is a provider's notice, not a length.
+- A **time slot** plays its own shows on chosen days at a time in the channel's own time zone. If the programme before it runs over, the slot starts late, and so do any slots that fell due behind it. Clock changes and midnight are handled.
 - Editing or reshuffling rewrites what is ahead, never what is on now.
 - A channel that **waits for you** has its own clock, stopped where the viewer left it. It has no time slots.
 
 ## Made for you
 
-**For You** starts with the next episode of a show in progress, then the day's picks (see `for-you.md`), and waits for the viewer. A show removed from Continue Watching stays off it until another episode is seen. Up to three more come from the genres and lengths watched most. A new profile gets general ones. **Keep this channel** makes a normal, editable copy and leaves the name behind.
+**For You** starts with the next episode of a show in progress, then the day's picks (see `for-you.md`), and waits for the viewer. A show removed from Continue Watching stays off it until another episode is seen. Up to three more come from the genres and lengths watched most. A new profile gets general ones. One that can no longer be filled goes. While ready-made channels are off, a new channel can take the number of a hidden one. **Keep this channel** makes a normal, editable copy and leaves the name behind.
 
 ## Tuning in
 
 Up, Down, Page Up, Page Down and number keys move through the channel list while the current channel keeps playing. A source is only looked for after one second on a channel, because asking can start a download on the viewer's provider account. Channels passed on the way are never asked about.
 
-The first source the automatic picker accepts is used, joined at the time the source was found. When the player knows the real length the timetable is corrected, and if the programme had in fact ended the next one starts. At the end the next programme plays from its beginning. If nothing works, the page says so and offers the next programme, another channel, or another try.
+The first source the automatic picker accepts is used, joined at the time the source was found. When the player knows the real length the timetable is corrected, and if the programme had in fact ended the next one starts. At the end the next programme plays from its beginning. If nothing works, the page says so and offers the next programme, another channel, or another try. The same happens at the end of a provider's notice (see above): going on by itself would run through the whole channel, asking for a stream for every programme. Nothing is saved from a notice.
 
 Channels always play inside Wadi, whatever the external player setting is.
 
-Changing source keeps the place in the programme. A channel sent to a TV starts there from the same place. The TV only says how far it has got, so the next programme is sent when the last second and a half is reached.
+Changing source keeps the place in the programme. A channel sent to a TV starts there from the same place. What the TV says is ignored until it has loaded the programme, because until then it is still talking about the one before. It only says how far it has got, so the next programme is sent when the last second and a half is reached.
 
 ## History
 
@@ -46,4 +46,4 @@ Playing on a channel never writes a saved position or adds to Continue Watching.
 
 ## Limits
 
-30 channels for each profile, 50 titles in a channel, 20 slots, 10 titles in a slot. Everything belongs to one profile and goes with it when the profile or account is deleted. Channels are in the account export. Channels are not in TV mode yet.
+30 channels for each profile, 50 titles in a channel (from a long watchlist, the ones added last), 20 slots, 10 titles in a slot. Everything belongs to one profile and goes with it when the profile or account is deleted. Channels are in the account export. Channels are not in TV mode yet.

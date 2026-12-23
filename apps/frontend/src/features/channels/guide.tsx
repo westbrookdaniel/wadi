@@ -76,7 +76,7 @@ function Timetable({ channels, ready, note, onWatch, onEdit, onOpenMedia }: Hand
   }
 
   return <div className="relative grid min-h-svh grid-rows-[auto_1fr]">
-    <section aria-label="Selected programme" className="relative isolate min-h-[400px] overflow-hidden px-[50px] pt-14 pb-10">
+    <section aria-label="Selected programme" className="relative isolate min-h-[min(400px,62svh)] overflow-hidden px-[50px] pt-[min(56px,8svh)] pb-[min(40px,6svh)]">
       <div key={`${channel.id}:${item?.id}`} className="absolute inset-y-0 right-0 -z-10 w-[72%] animate-in fade-in-0 duration-300 motion-reduce:animate-none">
         {item ? <Artwork eager src={item.art ?? item.media.background ?? item.media.poster} className="size-full [&_img]:object-[center_30%]" /> : null}
         <div className="absolute inset-0 bg-[linear-gradient(90deg,var(--background)_0%,color-mix(in_srgb,var(--background)_55%,transparent)_38%,transparent_75%),linear-gradient(0deg,var(--background)_2%,transparent_55%)]" />
