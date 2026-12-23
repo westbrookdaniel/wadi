@@ -142,7 +142,9 @@ export function useDesktopPlayer({ videoRef, source, hints, savedPosition, watch
     }
     if(stateRef.current.status==='loading')update({playing:true})
     if(job.current && stateRef.current.status==='ready' && videoRef.current){
-      try {await videoRef.current.play()} catch {playing.current=false;update({playing:false})}
+      const id=job.current
+      // A restart also rejects this. It carries the intent on to the new session.
+      try {await videoRef.current.play()} catch {if(job.current===id){playing.current=false;update({playing:false})}}
     } else if(stateRef.current.status!=='loading') restart(n=>n+1)
   },[videoRef,update])
   const seek=useCallback(async(seconds:number,_commit=false)=>{

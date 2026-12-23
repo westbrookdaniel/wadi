@@ -216,5 +216,12 @@ it('keeps playing when a restart interrupts a play request that had not settled'
   act(() => result.current.setAudioTrack('2'))
   await waitFor(() => expect(video.play).toHaveBeenCalledTimes(2))
   expect(result.current.state.playing).toBe(true)
+  // The same holds for a play the viewer asked for.
+  await act(async () => result.current.pause())
+  act(() => { void result.current.play() })
+  expect(video.play).toHaveBeenCalledTimes(3)
+  act(() => result.current.setAudioTrack('3'))
+  await waitFor(() => expect(video.play).toHaveBeenCalledTimes(4))
+  expect(result.current.state.playing).toBe(true)
   unmount()
 })
