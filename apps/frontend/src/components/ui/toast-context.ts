@@ -17,7 +17,8 @@ export function dismissSettingActions() {
 export function toast(input: ToastInput) {
   if (input.kind && input.action) dismissSettingActions()
   const id = nextId++
-  useToastStore.setState(state => ({ items: [...state.items, { ...input, id }] }))
+  // More than a few would cover the page on a phone. The newest matter most.
+  useToastStore.setState(state => ({ items: [...state.items, { ...input, id }].slice(-3) }))
   return id
 }
 /** For settings that are stored immediately on this device. */
