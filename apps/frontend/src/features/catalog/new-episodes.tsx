@@ -27,7 +27,7 @@ export function NewEpisodesSection({ onOpenMedia }: { onOpenMedia: OpenMedia }) 
     </div>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-busy={waiting}>
       {visible.slice(0, expanded ? visible.length : 6).map(({ show, episode }, index) => <button type="button" key={index} className="flex min-w-0 items-center gap-3 rounded-lg border border-border bg-card/60 p-2.5 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring" onClick={() => onOpenMedia({ id: show.media_id, type: 'series', name: show.title, poster: show.poster ?? undefined, raw: { id: show.media_id, type: 'series' } }, episode.releaseState === 'upcoming' ? null : episode.id)}>
-        <Artwork src={episode.thumbnail ?? show.poster ?? undefined} className="aspect-video w-28 shrink-0 rounded-md" />
+        <Artwork src={episode.thumbnail} fallback={show.poster ?? undefined} className="aspect-video w-28 shrink-0 rounded-md" />
         <div className="min-w-0 flex-1"><p className="text-xs font-medium text-primary-text">{[episode.releaseState === 'upcoming' ? 'Upcoming' : '', releaseDate(episode), episode.releaseState === 'upcoming' && episode.releasePrecision === 'date' ? 'Time unconfirmed' : ''].filter(Boolean).join(' · ')}</p><h3 className="mt-0.5 truncate text-sm font-medium">{show.title}</h3><p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">S{episode.season ?? '?'} · E{episode.episode ?? '?'} — {episode.title}</p></div>
       </button>)}
       {/* Slots keep their place while shows are still answering, so nothing on the page moves for each one. */}

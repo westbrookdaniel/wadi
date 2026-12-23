@@ -8,7 +8,7 @@ import { createSource } from './source.mjs';
 const film = Buffer.from(Array.from({ length: 300000 }, (_, i) => i % 251));
 const from = req => Number(/^bytes=(\d+)-/.exec(req.headers.range ?? '')?.[1] ?? 0);
 /** Reads a link the way FFmpeg does and returns what arrived, however it ended. */
-async function read(answer, { headers = {}, options, range = 'bytes=0-' } = {}) {
+async function read(answer, { headers = {}, options, range = 'bytes=0-', wait = 0 } = {}) {
   const requests = [];
   const host = createServer((req, res) => { requests.push(req); answer(req, res, requests.length); });
   const proxy = createServer((req, res) => source.serve(req, res));
@@ -19,6 +19,7 @@ async function read(answer, { headers = {}, options, range = 'bytes=0-' } = {}) 
   try {
     const response = await fetch(`http://127.0.0.1:${proxy.address().port}`, { headers: { Range: range }, signal: AbortSignal.timeout(8000) });
     status = response.status;
+    await new Promise(resolve => setTimeout(resolve, wait));
     for await (const chunk of response.body) chunks.push(chunk);
   } catch { complete = false; }
   for (const server of [host, proxy]) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
@@ -42,6 +43,17 @@ test('a transfer cut short politely is picked up again', { timeout: 15000 }, asy
   const { body, requests } = await read((req, res, count) => { const rest = part(req, res, film.length, {}); res.end(count === 1 ? rest.subarray(0, 100000) : rest); });
   assert.ok(body.equals(film));
   assert.equal(requests[1].headers.range, 'bytes=100000-');
+});
+
+test('a connection cut with bytes still on their way neither loses nor repeats any', { timeout: 15000 }, async () => {
+  const long = Buffer.concat(Array(40).fill(film));
+  const { body, requests } = await read((req, res, count) => {
+    const at = from(req);
+    res.writeHead(206, { 'Content-Range': `bytes ${at}-${long.length - 1}/${long.length}`, 'Content-Length': long.length - at });
+    if (count > 1) res.end(long.subarray(at)); else { res.write(long.subarray(0, -1000)); setTimeout(() => res.destroy(), 100); }
+  }, { wait: 200 });
+  assert.ok(requests.length > 1);
+  assert.ok(body.equals(long));
 });
 
 test('a host that promises more than it has ends the video instead of failing it', { timeout: 15000 }, async () => {

@@ -75,7 +75,12 @@ for (const name of ['drops', 'stalls'])
     const { length, error } = await watch(service, await start());
     assert.equal(error, undefined);
     assert.ok(length > 59, `got ${length}s`);
-    assert.ok(host.requests.some(request => request.range === 'bytes=8000000-'), 'resumed at the byte it lost');
+    // Bytes still on their way when a connection drops are lost, so it may pick up a little before that.
+    const starts = host.requests.map(request => Number(/^bytes=(\d+)-/.exec(request.range)?.[1]));
+    const resumed = starts.filter(start => start > 0);
+    assert.ok(resumed.length && resumed.every(start => start <= 8e6), `resumed where it left off, not at ${starts}`);
+    // Once to look at the film and once to play it. FFmpeg hides a third by finding its own place again.
+    assert.equal(starts.length - resumed.length, 2, `never started over: ${starts}`);
   }));
 
 test('a connection that never comes back is reported, not treated as the end of the film', { timeout: 40000 }, () => session({ dropAt: 8e6, dropTimes: 1e9 }, {}, async ({ service, start }) => {

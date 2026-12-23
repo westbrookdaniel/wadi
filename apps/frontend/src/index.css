@@ -331,7 +331,7 @@ select {
   .player-bottom-controls { gap: 0; padding-bottom: max(.5rem, env(safe-area-inset-bottom)); }
 }
 
-.player-viewport { --player-controls-height: 112px; }
+.player-viewport { --player-controls-height: 112px; --player-above-controls: calc(var(--player-controls-room, 124px) - 28px); }
 .player-top-controls { background: linear-gradient(#0009, transparent); padding-bottom: 2rem; }
 .player-bottom-controls { background: linear-gradient(transparent, #000c); padding-top: 2rem; }
 .player-captions { line-height: 1.35; font-weight: 500; transition: bottom 180ms ease; padding-inline: 4vw; }
@@ -593,6 +593,9 @@ section:not(:has(.source-fold)) + section > .source-fold { margin-top: 1.25rem; 
 /* Skip buttons, the next episode and notices move beside it as well. */
 .player-viewport[data-sources-open] > :not(video, canvas, .player-chrome, .player-captions, .player-waiting, .failed-screen) { max-width: calc(100vw - var(--player-side)); margin-right: var(--player-side); }
 .player-viewport[data-sources-open] > [aria-label="Up next"] { max-width: calc(100vw - var(--player-side) - 3rem); }
+/* On a small screen they leave no room beside the controls, so it goes over the end of the list. */
+[data-over-sources] { right: max(.5rem, env(safe-area-inset-right)); bottom: max(.5rem, env(safe-area-inset-bottom)); width: calc(min(420px, 60vw) - 1rem); }
+:root:has([data-over-sources]) .source-drawer { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
 /* The controls take two rows in what is left of a small screen. */
 @media (max-width: 1040px) { .player-viewport[data-sources-open] { --player-controls-height: 155px; } }
 @media (max-width: 800px) and (orientation: portrait) {
@@ -609,6 +612,6 @@ section:not(:has(.source-fold)) + section > .source-fold { margin-top: 1.25rem; 
   .player-viewport[data-sources-open] > :is(.player-chrome, .player-waiting) { bottom: var(--source-sheet); }
   .player-viewport[data-sources-open] > .player-captions { bottom: calc(var(--source-sheet) + 12px) !important; }
   .player-viewport[data-sources-open] > :not(video, canvas, .player-chrome, .player-captions, .player-waiting, .failed-screen) { margin-bottom: var(--source-sheet); }
-  .player-viewport[data-sources-open] > [aria-label="Up next"] { bottom: .5rem; }
+  [data-over-sources] { width: calc(100vw - 1rem); }
 }
 @media (prefers-reduced-motion: reduce) { .source-drawer { animation: none; } .source-play { transition: none; } }

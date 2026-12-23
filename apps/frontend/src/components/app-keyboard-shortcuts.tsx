@@ -6,6 +6,20 @@ import { isShortcutBlocked, toggleAppFullscreen } from '@/lib/keyboard'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { useToast } from '@/components/ui/toast-context'
 
+/**
+ * Right after a cold start the page's own file is still on its way, so this waits for the box as long as
+ * Search is open and nothing else has been given focus since the key was pressed.
+ */
+function focusSearch(before: Element | null) {
+  requestAnimationFrame(() => {
+    const focused = document.activeElement
+    if (router.state.location.pathname !== '/search' || focused !== before && focused !== document.body) return
+    const box = document.getElementById('catalog-search')
+    if (box) box.focus()
+    else focusSearch(before)
+  })
+}
+
 export function AppKeyboardShortcuts() {
   const [open, setOpen] = useState(false)
   const token = useAppStore(state => state.token)
@@ -25,9 +39,8 @@ export function AppKeyboardShortcuts() {
         event.preventDefault(); setOpen(true)
       } else if (token && (key === '/' && !modifier || key === 'k' && modifier)) {
         event.preventDefault()
-        void router.navigate({ to: '/search' }).then(() => {
-          requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[type="search"]')?.focus())
-        })
+        const before = document.activeElement
+        void router.navigate({ to: '/search' }).then(() => focusSearch(before))
       } else if (token && key === ',' && modifier) {
         event.preventDefault(); void router.navigate({ to: '/settings' })
       } else if (token && key === 'h' && !modifier) {

@@ -44,7 +44,7 @@ export function FeaturedTitles({ items, picks = false, loading = false, failed =
   return (
     <section className="featured-film" aria-label="Suggestions" onMouseEnter={() => setInteracting(true)} onMouseLeave={() => setInteracting(false)} onFocus={() => setInteracting(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setInteracting(false) }}>
       {film ? <div key={`${film.type}:${film.id}`} className="featured-film-slide">
-        <Artwork className="featured-film-art" src={film.background ?? film.poster} eager />
+        <Artwork className="featured-film-art" src={film.background} fallback={film.poster} eager />
         <div className="featured-film-shade" />
         <div className="featured-film-copy">
           {reason ? <p className="mb-2.5 text-[13px] font-medium text-primary">{reason}</p> : null}

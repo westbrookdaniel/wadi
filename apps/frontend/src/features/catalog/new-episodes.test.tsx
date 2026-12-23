@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import { NewEpisodesSection } from './new-episodes'
 import { defaultReleasePreferences, ReleaseContext } from './release-feed'
@@ -24,4 +24,13 @@ it('follows the Settings choice for upcoming episodes, with no toggle on Home', 
   show({ releases, preferences: { ...defaultReleasePreferences, showCalendar: false } })
   expect(screen.getAllByRole('button')).toHaveLength(1)
   expect(screen.queryByText(/Upcoming/)).not.toBeInTheDocument()
+})
+it("shows the show's poster when an episode has no picture, or one that does not load", () => {
+  const missing = release('Missing', 'released'), broken = release('Broken', 'released')
+  missing.show.poster = '/missing-poster.jpg'; broken.show.poster = '/broken-poster.jpg'; broken.episode.thumbnail = '/broken-still.jpg'
+  show({ releases: [missing, broken] })
+  const pictures = () => [...document.querySelectorAll('img')].map(image => image.getAttribute('src'))
+  expect(pictures()).toEqual(['/broken-still.jpg', '/missing-poster.jpg'])
+  fireEvent.error(document.querySelector('img')!)
+  expect(pictures()).toEqual(['/broken-poster.jpg', '/missing-poster.jpg'])
 })

@@ -81,7 +81,7 @@ function EditorForm({ id, initial, slots, onView, onDone }: Props & { id?: strin
       <h2 className="mt-11 mb-3 text-[17px] font-medium">What plays</h2>
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-4 max-[800px]:grid-cols-2">
         {draft.sources.map(source => <li key={sourceKey(source)} className="min-w-0"><button type="button" onClick={() => setOpen(sourceKey(source))} className="group w-full rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
-          {'list' in source ? <span className="grid aspect-[7/4] place-items-center rounded-lg bg-foreground/5 text-muted-foreground group-hover:bg-foreground/10"><List className="size-7" aria-hidden="true" /></span> : <Artwork src={source.background ?? source.poster} className="aspect-[7/4] rounded-lg" />}
+          {'list' in source ? <span className="grid aspect-[7/4] place-items-center rounded-lg bg-foreground/5 text-muted-foreground group-hover:bg-foreground/10"><List className="size-7" aria-hidden="true" /></span> : <Artwork src={source.background} fallback={source.poster} className="aspect-[7/4] rounded-lg" />}
           <span className="mt-2.5 block truncate text-[15px] font-medium">{source.name}</span><span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{sourceNote(source, shown)}</span>
         </button></li>)}
         {draft.sources.length < MAX_TITLES ? <li><button type="button" onClick={() => setAdding(true)} className="flex aspect-[7/4] w-full items-center justify-center gap-2 rounded-lg bg-foreground/5 text-[15px] font-medium hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"><Plus className="size-4" aria-hidden="true" /> Add</button></li> : null}
@@ -109,7 +109,7 @@ function EditorForm({ id, initial, slots, onView, onDone }: Props & { id?: strin
         {preview.error && draft.sources.length ? <ErrorState error={preview.error} onRetry={() => void preview.refetch()} /> : null}
         {shown?.items.length ? <ol className={cn('grid grid-cols-1 gap-4 transition-opacity', preview.isPlaceholderData && 'opacity-60')}>{shown.items.slice(0, 9).map((item, index) => <li key={item.id} className="flex items-center gap-5">
           <span className={cn('w-[52px] shrink-0 text-right text-[15px] tabular-nums', index ? 'text-muted-foreground' : 'font-medium text-amber-600 dark:text-primary')}>{draft.mode === 'waits' ? index + 1 : clockTime(item.start)}</span>
-          <Artwork src={item.art ?? item.media.poster} className="h-16 w-[114px] shrink-0 rounded-lg max-[800px]:h-12 max-[800px]:w-[84px]" />
+          <Artwork src={item.art} fallback={item.media.poster} className="h-16 w-[114px] shrink-0 rounded-lg max-[800px]:h-12 max-[800px]:w-[84px]" />
           <span className="min-w-0"><span className="block truncate text-[15px] font-medium">{item.media.name}</span><span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{programmeLine(item)}</span></span>
         </li>)}</ol>
           : !draft.sources.length ? <p className="text-sm leading-6 text-muted-foreground">Add a show or film to see what would be on.</p>

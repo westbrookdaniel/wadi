@@ -192,7 +192,7 @@ function Overlay({ player, tuned, channel, startAt, finishRemaining, send, onNot
         {position > 20 ? <Button className="bg-white/15 text-white hover:bg-white/25" onClick={() => seek(0)}><RotateCcw aria-hidden="true" /> Start over</Button> : null}
         {behind ? <Button className="bg-white/15 text-white hover:bg-white/25" onClick={() => now < item.end ? seek(Math.min(now - item.start, duration - 1)) : shared.onLive()}><Radio aria-hidden="true" /> Back to live</Button> : null}
       </div>
-      {next ? <div className="flex min-w-0 items-center gap-4 text-right max-[620px]:hidden"><div className="min-w-0"><p className="text-sm text-white/65">{channel.mode === 'waits' || behind ? 'Next' : `Next at ${clockTime(next.start)}`}</p><p className="truncate font-medium">{next.media.name}</p></div><Artwork src={next.art ?? next.media.poster} className="h-[70px] w-[124px] shrink-0 rounded-lg" /></div> : null}
+      {next ? <div className="flex min-w-0 items-center gap-4 text-right max-[620px]:hidden"><div className="min-w-0"><p className="text-sm text-white/65">{channel.mode === 'waits' || behind ? 'Next' : `Next at ${clockTime(next.start)}`}</p><p className="truncate font-medium">{next.media.name}</p></div><Artwork src={next.art} fallback={next.media.poster} className="h-[70px] w-[124px] shrink-0 rounded-lg" /></div> : null}
     </div> : null}
   </>
 }

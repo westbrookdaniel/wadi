@@ -1,13 +1,16 @@
 import { ArrowLeft, Check, List, Plus, X } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 
 import { Artwork } from '@/components/artwork'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogDescription, DialogTitle, ReturnFocusDialogContent } from '@/components/ui/dialog'
 import { SettingsSelect } from '@/components/ui/settings-select'
+import { useMediaQuery } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
 
 import { AddTitles } from './add-titles'
-import { clockTime, localTimeZone, numberColour, sourceKey, type ChannelInput, type Preview, type Slot } from './channels'
+import { clockTime, localTimeZone, numberColour, sourceKey, type ChannelInput, type ChannelTitle, type Preview, type Slot } from './channels'
 import { orders } from './order-options'
 
 const HOUR_HEIGHT = 110, MAX_SLOTS = 20
@@ -19,7 +22,7 @@ const hourName = (hour: number) => new Intl.DateTimeFormat(undefined, { hour: 'n
 const days = [0, 1, 2, 3, 4, 5, 6]
 const todayIn = (timeZone: string) => (new Date(new Date().toLocaleString('en-US', { timeZone })).getDay() + 6) % 7
 const titleOf = (slot: Slot) => slot.sources.length ? slot.sources.length === 1 ? slot.sources[0].name : `${slot.sources[0].name} and ${slot.sources.length - 1} more` : 'Choose shows'
-const artOf = (slot: Slot) => slot.sources.map(source => 'list' in source ? undefined : source.background ?? source.poster).find(Boolean)
+const artOf = (slot: Slot) => slot.sources.find((source): source is ChannelTitle => !('list' in source) && Boolean(source.background || source.poster))
 
 /** The week, with the slots that interrupt the usual mix. Nothing is saved until the channel is. */
 export function SlotsView({ draft, preview, onChange, onBack }: { draft: ChannelInput; preview?: Preview; onChange: (slots: Slot[]) => void; onBack: () => void }) {
@@ -27,10 +30,18 @@ export function SlotsView({ draft, preview, onChange, onBack }: { draft: Channel
   const [adding, setAdding] = useState(false)
   // A slot joins the channel once it has something to play.
   const [fresh, setFresh] = useState<Slot | null>(null)
+  // The panel keeps its place until the shows on top of it are put away, or turning the screen would open it over them.
+  const narrow = useMediaQuery('(max-width: 1100px)')
+  const [sheet, setSheet] = useState(narrow)
+  if (!adding && sheet !== narrow) setSheet(narrow)
   const scroller = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = Math.max(0, Math.min(18, ...draft.slots.map(slot => minutesOf(slot.start) / 60)) * HOUR_HEIGHT - 12) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const slots = fresh ? [...draft.slots, fresh] : draft.slots
   const open = slots.find(slot => slot.id === openId)
+  // What the panel shows while it slides away.
+  const [last, setLast] = useState(open)
+  if (open && open !== last) setLast(open)
+  const shown = open ?? last
   const today = todayIn(draft.timeZone)
   const change = (slot: Slot) => {
     if (fresh?.id === slot.id) { if (slot.sources.length) { onChange([...draft.slots, slot]); setFresh(null) } else setFresh(slot) }
@@ -38,7 +49,9 @@ export function SlotsView({ draft, preview, onChange, onBack }: { draft: Channel
   }
   const add = (day: number, start: string) => {
     const slot: Slot = { id: crypto.randomUUID(), sources: [], days: [day], start, count: 2, order: 'upTo' }
-    setFresh(slot); setOpenId(slot.id); setAdding(true)
+    // Two dialogs that open at once hide each other from a screen reader, so the slot's sheet goes first.
+    flushSync(() => { setFresh(slot); setOpenId(slot.id) })
+    setAdding(true)
   }
   const close = () => { setOpenId(null); setFresh(null) }
   const times = (slot: Slot) => preview?.slots.find(item => item.id === slot.id)?.times ?? []
@@ -61,7 +74,7 @@ export function SlotsView({ draft, preview, onChange, onBack }: { draft: Channel
               {slots.filter(slot => slot.days.includes(day)).map(slot => <button key={slot.id} type="button" onClick={() => { setFresh(current => current?.id === slot.id ? current : null); setOpenId(slot.id) }} aria-current={slot.id === openId ? 'true' : undefined}
                 aria-label={`${titleOf(slot)}, ${dayName(day, 'long')} at ${slot.start}`} className={cn('absolute inset-x-0 flex flex-col overflow-hidden rounded-xl bg-secondary text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring', slot.id === openId && 'after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:ring-2 after:ring-primary after:ring-inset')}
                 style={{ top: minutesOf(slot.start) / 60 * HOUR_HEIGHT, height: Math.max(48, minutesLong(slot) / 60 * HOUR_HEIGHT) }}>
-                {minutesLong(slot) >= 45 && artOf(slot) ? <Artwork src={artOf(slot)} className="h-[min(38%,64px)] w-full shrink-0" /> : null}
+                {minutesLong(slot) >= 45 && artOf(slot) ? <Artwork src={artOf(slot)?.background} fallback={artOf(slot)?.poster} className="h-[min(38%,64px)] w-full shrink-0" /> : null}
                 <span className="block px-3 pt-2 text-sm font-medium"><span className="line-clamp-2">{titleOf(slot)}</span><span className="mt-0.5 block truncate text-[13px] font-normal text-muted-foreground">{slot.sources.some(source => 'list' in source) ? 'From a list' : playsText(slot)}</span></span>
               </button>)}
             </div>)}
@@ -70,7 +83,7 @@ export function SlotsView({ draft, preview, onChange, onBack }: { draft: Channel
       </div>
       {!slots.length ? <p className="pointer-events-none sticky bottom-0 -mt-16 py-5 text-center text-sm text-muted-foreground">Choose a time in the week to put something on then. The rest plays the usual mix.</p> : null}
     </div>
-    {open ? <SlotPanel key={open.id} slot={open} timeZone={draft.timeZone} times={times(open)} settled={preview?.pending === 0 && preview.slots.some(item => item.id === open.id)} onChange={change} onPick={() => setAdding(true)} onClose={close} onRemove={() => { if (fresh?.id !== open.id) onChange(draft.slots.filter(slot => slot.id !== open.id)); close() }} /> : null}
+    {shown ? <SlotPanel key={shown.id} sheet={sheet} open={Boolean(open)} slot={shown} timeZone={draft.timeZone} times={times(shown)} settled={preview?.pending === 0 && preview.slots.some(item => item.id === shown.id)} onChange={change} onPick={() => setAdding(true)} onClose={close} onHide={() => setOpenId(null)} onRemove={() => { if (fresh?.id !== shown.id) onChange(draft.slots.filter(slot => slot.id !== shown.id)); close() }} /> : null}
     {open ? <AddTitles open={adding} onOpenChange={setAdding} chosen={open.sources} limit={10} onToggle={source => {
       const has = open.sources.some(item => sourceKey(item) === sourceKey(source))
       change({ ...open, sources: has ? open.sources.filter(item => sourceKey(item) !== sourceKey(source)) : [...open.sources, source] })
@@ -80,13 +93,15 @@ export function SlotsView({ draft, preview, onChange, onBack }: { draft: Channel
 
 const playsText = (slot: Slot) => slot.sources.length && slot.sources.every(source => !('list' in source) && source.type === 'movie') ? `${slot.count} film${slot.count === 1 ? '' : 's'}` : `${slot.count} episode${slot.count === 1 ? '' : 's'}`
 
-function SlotPanel({ slot, timeZone, times, settled, onChange, onPick, onClose, onRemove }: { slot: Slot; timeZone: string; times: Preview['slots'][number]['times']; settled: boolean; onChange: (slot: Slot) => void; onPick: () => void; onClose: () => void; onRemove: () => void }) {
+function SlotPanel({ sheet, open, slot, timeZone, times, settled, onChange, onPick, onClose, onHide, onRemove }: { sheet: boolean; open: boolean; slot: Slot; timeZone: string; times: Preview['slots'][number]['times']; settled: boolean; onChange: (slot: Slot) => void; onPick: () => void; onClose: () => void;
+  /** Put away with a swipe or a press outside, which keeps a slot that has no shows yet. */
+  onHide: () => void; onRemove: () => void }) {
   const [next] = times
   const unit = playsText(slot).split(' ')[1].replace(/s$/, '')
-  return <aside aria-label="Time slot" className="flex min-h-0 flex-col gap-8 overflow-y-auto border-l border-border bg-card px-[30px] py-[38px] max-[1100px]:fixed max-[1100px]:inset-x-0 max-[1100px]:bottom-0 max-[1100px]:z-30 max-[1100px]:max-h-[85svh] max-[1100px]:rounded-t-2xl max-[1100px]:border-t max-[1100px]:border-l-0 max-[1100px]:py-6 max-[1100px]:shadow-2xl max-[1100px]:motion-safe:animate-in max-[1100px]:duration-300 max-[1100px]:ease-[cubic-bezier(0.32,0.72,0,1)] max-[1100px]:slide-in-from-bottom">
-    <header className="flex items-center justify-between"><h2 className="text-xl font-medium">Time slot</h2><Button type="button" variant="ghost" size="icon-lg" aria-label="Close" onClick={onClose}><X aria-hidden="true" /></Button></header>
+  const contents = <>
+    <header className="flex items-center justify-between">{sheet ? <DialogTitle className="text-xl">Time slot</DialogTitle> : <h2 className="text-xl font-medium">Time slot</h2>}<Button type="button" variant="ghost" size="icon-lg" aria-label={slot.sources.length ? 'Close' : 'Close without adding'} onClick={onClose}><X aria-hidden="true" /></Button></header>
     <div className="flex items-center gap-[18px]">
-      {artOf(slot) || !slot.sources.some(source => 'list' in source) ? <Artwork src={artOf(slot)} className="h-[74px] w-[130px] shrink-0 rounded-lg" /> : <span className="grid h-[74px] w-[130px] shrink-0 place-items-center rounded-lg bg-foreground/5 text-muted-foreground"><List className="size-6" aria-hidden="true" /></span>}
+      {artOf(slot) || !slot.sources.some(source => 'list' in source) ? <Artwork src={artOf(slot)?.background} fallback={artOf(slot)?.poster} className="h-[74px] w-[130px] shrink-0 rounded-lg" /> : <span className="grid h-[74px] w-[130px] shrink-0 place-items-center rounded-lg bg-foreground/5 text-muted-foreground"><List className="size-6" aria-hidden="true" /></span>}
       <div className="min-w-0"><p className="line-clamp-2 text-lg font-medium">{titleOf(slot)}</p><button type="button" onClick={onPick} className="mt-1 rounded text-[15px] text-amber-700 hover:underline focus-visible:outline-2 focus-visible:outline-ring dark:text-primary">Change or add shows</button></div>
     </div>
     <fieldset><legend className="mb-3 text-[17px] font-medium">Days</legend><div className="grid grid-cols-7 gap-1.5">{days.map(day => { const on = slot.days.includes(day); return <button key={day} type="button" aria-label={dayName(day, 'long')} aria-pressed={on} disabled={on && slot.days.length === 1} onClick={() => onChange({ ...slot, days: on ? slot.days.filter(item => item !== day) : [...slot.days, day].sort((a, b) => a - b) })} className={cn('h-[50px] rounded-lg text-[15px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', on ? 'bg-foreground text-background' : 'bg-foreground/5 text-muted-foreground hover:bg-foreground/10')}>{dayName(day, 'narrow')}</button> })}</div></fieldset>
@@ -97,8 +112,10 @@ function SlotPanel({ slot, timeZone, times, settled, onChange, onPick, onClose, 
     <fieldset><legend className="mb-2 text-[17px] font-medium">Episode order</legend><div className="grid gap-1">{orders.map(({ value, label, icon: Icon }) => <label key={value} className={cn('flex h-[56px] cursor-pointer items-center gap-4 rounded-lg px-4 text-[15px] has-focus-visible:outline-2 has-focus-visible:outline-ring', slot.order === value ? 'bg-foreground/10 font-medium' : 'hover:bg-foreground/5')}><input type="radio" name="slot-order" className="sr-only" checked={slot.order === value} onChange={() => onChange({ ...slot, order: value })} /><Icon className="size-[18px] text-muted-foreground" aria-hidden="true" /><span className="flex-1">{label}</span>{slot.order === value ? <Check className="size-[18px] text-amber-600 dark:text-primary" aria-hidden="true" /> : null}</label>)}</div></fieldset>
     {slot.sources.length ? <p role="status" className="rounded-lg bg-foreground/5 px-[18px] py-4 text-[15px] leading-6 text-foreground/80">{next ? summary(next, timeZone) : settled ? 'Nothing here to play yet. Change or add shows.' : 'Working out what plays…'}</p> : <p className="text-sm text-muted-foreground">Choose what plays to add this slot.</p>}
     {timeZone !== localTimeZone() ? <p className="-mt-4 text-xs text-muted-foreground">Times are for {timeZone.replaceAll('_', ' ')}.</p> : null}
-    <Button type="button" variant="ghost" className="mt-auto -ml-4 self-start text-destructive hover:text-destructive" onClick={onRemove}>Remove slot</Button>
-  </aside>
+    <Button type="button" variant="ghost" className="mt-auto -ml-4 justify-self-start self-start text-destructive hover:text-destructive" onClick={onRemove}>Remove slot</Button>
+  </>
+  if (sheet) return <Dialog open={open} onOpenChange={onHide}><ReturnFocusDialogContent sheet className="max-h-[85svh] grid-cols-1 gap-8"><DialogDescription className="sr-only">When this slot is on, and what it plays.</DialogDescription>{contents}</ReturnFocusDialogContent></Dialog>
+  return open ? <aside aria-label="Time slot" className="flex min-h-0 flex-col gap-8 overflow-y-auto border-l border-border bg-card px-[30px] py-[38px]">{contents}</aside> : null
 }
 
 function summary({ at, start, end, labels }: Preview['slots'][number]['times'][number], timeZone: string) {

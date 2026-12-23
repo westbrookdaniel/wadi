@@ -30,7 +30,7 @@ export function DetailShell({
       <div className="grid grid-cols-[minmax(0,1fr)_clamp(320px,30vw,460px)] items-stretch gap-0 max-[800px]:grid-cols-1">
         <div className={cn("relative isolate flex min-h-svh min-w-0 flex-col gap-8 overflow-hidden max-[800px]:min-h-[65svh]", pagePadding)}>
           <div className="absolute inset-0 -z-10" aria-hidden="true">
-            <Artwork eager src={typeof media.raw.background === 'string' ? media.raw.background : media.poster} className="h-full w-full opacity-65" />
+            <Artwork eager src={typeof media.raw.background === 'string' ? media.raw.background : undefined} fallback={media.poster} className="h-full w-full opacity-65" />
             <div className="absolute inset-0 bg-gradient-to-t from-background via-background/55 to-background/10" />
           </div>
           <div>

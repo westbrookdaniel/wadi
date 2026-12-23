@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogDescription, DialogTitle, ReturnFocusDialogContent } from '@/components/ui/dialog'
 import { SettingsSelect } from '@/components/ui/settings-select'
-import { useMediaQuery } from '@/hooks/use-media-query'
+import { useSourcesBelow } from '@/hooks/use-media-query'
 import type { RankedSource } from '../auto-pick'
 import { failureDetail } from '../provider-status'
 import { SourceList } from '../source-list'
@@ -34,8 +34,7 @@ type Props = {
 
 /** Every source for the video that is playing, beside it. */
 export function SourceDrawer(props: Props) {
-  // Matches where index.css puts it on the bottom of the screen.
-  const sheet = useMediaQuery('(max-width: 800px) and (orientation: portrait)')
+  const sheet = useSourcesBelow()
   return <Dialog modal={false} open={props.open} onOpenChange={props.onOpenChange}>
     {/* The video beside it stays in use, so pressing that doesn't close this. */}
     <ReturnFocusDialogContent data-beside="" className="dark player-sheet source-drawer" sheet={sheet} showCloseButton={false} onInteractOutside={event => event.preventDefault()}>
