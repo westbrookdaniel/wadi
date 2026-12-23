@@ -7,7 +7,7 @@ import { AddonAvatar } from '@/components/addon-avatar'
 import { DesktopDownload } from '@/components/desktop-download'
 import { Button } from '@/components/ui/button'
 import { streamAddon } from './addon-name'
-import { externalPlayers, openExternalPlayback } from './external-players'
+import { externalPlayerName, openExternalPlayback } from './external-players'
 import { Backdrop } from './opening-screen'
 import { failureDetail, localFailure, needsConversion } from './provider-status'
 import { sourceFacts, tellApart } from './source-facts'
@@ -37,8 +37,6 @@ export function FailedScreen({ media, tried, untried, loadingSources, stopped, e
   const [externalError, setExternalError] = useState('')
   const local = localFailure(tried.at(-1)?.reason ?? '')
   const title = local?.title ?? (stopped ?? (tried.length > 1 ? 'None of these would start' : "This source wouldn't start"))
-  const player = externalPlayers.find(item => item.id === external.preferences.external_player_preset)
-  const playerName = player && !['choose', 'custom', 'm3u'].includes(player.id) ? player.label : 'another player'
   const conversion = onEnableConversion && tried.some(item => needsConversion(item.reason))
   const hints = tellApart(untried)
   const avatar = (stream: PlayableStream) => {
@@ -72,7 +70,7 @@ export function FailedScreen({ media, tried, untried, loadingSources, stopped, e
               setExternalError('')
               void openExternalPlayback(external.stream.url!, external.preferences)
                 .catch(error => setExternalError(error instanceof Error ? error.message : 'Could not open that player.'))
-            }}><ExternalLink aria-hidden="true" />{player?.id === 'm3u' ? 'Download playlist' : `Open in ${playerName}`}</Button>
+            }}><ExternalLink aria-hidden="true" />{external.preferences.external_player_preset === 'm3u' ? 'Download playlist' : `Open in ${externalPlayerName(external.preferences) ?? 'another player'}`}</Button>
           ) : null}
           {external.stream.externalUrl ? <Button size="lg" variant="ghost" className="failed-action" asChild><a href={external.stream.externalUrl} target="_blank" rel="noreferrer"><ExternalLink aria-hidden="true" />Open it elsewhere</a></Button> : null}
           <DesktopDownload />

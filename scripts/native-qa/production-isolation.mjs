@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-export const productionModules = ['src/main.mjs', 'src/preload.cjs', 'src/media.mjs', 'src/updates.mjs', 'src/clipboard.mjs'];
+export const productionModules = ['src/main.mjs', 'src/preload.cjs', 'src/media.mjs', 'src/updates.mjs', 'src/clipboard.mjs', 'src/player-link.mjs'];
 export function assertProductionIsolation({ files, manifest, extract, expected }) {
   const names = files.map(name => name.replaceAll('\\', '/').replace(/^\/+/, ''));
   if (manifest.main !== 'src/main.mjs') throw new Error('Production entry is not the real main module');

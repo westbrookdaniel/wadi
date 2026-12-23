@@ -10,6 +10,7 @@ import { createApiRequests } from './api-requests.mjs';
 import { createMediaService } from './media.mjs';
 import { createUpdates } from './updates.mjs';
 import { assertTrustedMainFrame, registerCopyStreamLink } from './clipboard.mjs';
+import { openPlayerLink } from './player-link.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const config = JSON.parse(await readFile(join(here, '../desktop-config.json'), 'utf8'));
 const origin = new URL(config.origin).origin;
@@ -70,17 +71,10 @@ const apiRequests = createApiRequests(api);
 function trusted(event) {
   assertTrustedMainFrame(event, window);
 }
-async function openExternal(url) {
-  const value = z.string().max(10000).parse(url);
-  const scheme = value.match(/^([a-z][a-z0-9+.-]*):/i)?.[1]?.toLowerCase();
-  if (!scheme || ['javascript','data','vbscript','file','shell','powershell','cmd','ms-settings'].includes(scheme)) throw new Error('Unsupported player link');
-  const known = ['https','http','vlc','vlc-x-callback','iina','mpv','infuse','open-vidhub','outplayer','moonplayer','cineultra'];
-  if (!known.includes(scheme)) {
-    const result = await dialog.showMessageBox(window, { type:'question', buttons:['Cancel','Open player'], defaultId:0, cancelId:0, message:`Open this ${scheme} link in another app?` });
-    if (result.response !== 1) return;
-  }
-  await shell.openExternal(value);
-}
+const openExternal = url => openPlayerLink(url, {
+  ask: async scheme => (await dialog.showMessageBox(window, { type:'question', buttons:['Cancel','Open player'], defaultId:0, cancelId:0, message:`Open this ${scheme} link in another app?` })).response === 1,
+  open: value => shell.openExternal(value),
+});
 async function signIn() {
   cancelSignIn?.(new Error('Sign-in restarted'));
   const verifier = randomBytes(32).toString('base64url');

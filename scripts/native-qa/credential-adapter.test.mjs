@@ -53,10 +53,12 @@ async function startup(useAdapter = true) {
     './updates.mjs': exported({ createUpdates: () => ({}) }),
     './credential-adapter.mjs': exported({ installSyntheticCredentials }),
   };
-  const clipboard = new vm.SourceTextModule(await readFile('apps/desktop/src/clipboard.mjs', 'utf8'), { context });
-  await clipboard.link(() => { throw new Error('Unexpected clipboard import'); });
-  await clipboard.evaluate();
-  dependencies['./clipboard.mjs'] = clipboard;
+  for (const name of ['./clipboard.mjs', './player-link.mjs']) {
+    const module = new vm.SourceTextModule(await readFile(`apps/desktop/src/${name}`, 'utf8'), { context });
+    await module.link(() => { throw new Error(`Unexpected import in ${name}`); });
+    await module.evaluate();
+    dependencies[name] = module;
+  }
   const main = new vm.SourceTextModule(await readFile('apps/desktop/src/main.mjs', 'utf8'), { context, initializeImportMeta: meta => { meta.url = 'file:///fixture/app/src/main.mjs'; } });
   await main.link(name => { assert.ok(dependencies[name], name); return dependencies[name]; });
   let source = await readFile('scripts/native-qa/launch.mjs', 'utf8');
