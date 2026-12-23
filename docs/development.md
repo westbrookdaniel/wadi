@@ -30,13 +30,15 @@ pnpm db:import /absolute/path/to/wadi.sqlite
 
 The import preserves account IDs, password hashes, sessions, profiles, addons, lists, progress and settings. It uses a transaction, refuses nonempty target tables and opens SQLite read-only. Keep the SQLite backup until you have checked the imported data. Existing external-player templates are retained as Custom.
 
+Imported accounts are always members, so [choose an admin](#invites-and-the-admin-role) afterwards.
+
 ## Deploy Next.js to Vercel
 
 1. Import this repository and set Root Directory to `apps/frontend`. Enable access to source files outside the root directory for the pnpm workspace.
 2. Use the Next.js framework preset and Node 24. The build command comes from `apps/frontend/vercel.json`, which overrides the dashboard; let Vercel manage the output directory. Keep access to System Environment Variables enabled: without `VERCEL_ENV`, production deploys skip the database update. Install dependencies with the committed lockfile.
 3. Set server-only `DATABASE_URL` to Railway's public Postgres connection URL. Vercel cannot reach Railway private networking. Set DATABASE_SSL_CA to the public root certificate from the database, and DATABASE_SSL_SERVERNAME to postgres.railway.internal. The server verifies that identity through the public TCP proxy. Keep these server-only, and update the CA when rotating database certificates. Never disable certificate verification.
 4. Every production deploy applies [`server/schema.sql`](../apps/frontend/server/schema.sql) itself, after the build and before the new version goes live. If that fails, or a table stays busy for 5 seconds, the deploy stops and the old version keeps running; redeploy to try again. Preview builds, CI and `pnpm build` never touch the database. Do not run `vercel build --prod` on your own computer: with the production settings pulled, it can update the live database. Because the old version keeps serving until the switch, and a rollback keeps the new schema, only add to `schema.sql`: every statement must be safe to rerun and safe for the previous release.
-5. Configure a verified Resend domain and server-only RESEND_API_KEY with sending access. EMAIL_FROM defaults to Wadi <noreply@watchwadi.com>. Registration and previously unverified accounts require an emailed code before a session is issued.
+5. Configure a verified Resend domain and server-only RESEND_API_KEY with sending access. EMAIL_FROM defaults to Wadi <noreply@watchwadi.com>. Registration and previously unverified accounts require an emailed code before a session is issued. New accounts also need an invite; see [Invites and the admin role](#invites-and-the-admin-role).
 6. Set optional public installer links described below. Keep the Next.js app and database in nearby regions.
 
 `SESSION_TTL_DAYS` defaults to 30. Each warm API instance uses a pool of at most three connections; a pooled database endpoint is advisable as concurrency grows. The app does not create cloud resources.
@@ -52,6 +54,30 @@ The import preserves account IDs, password hashes, sessions, profiles, addons, l
 | `WADI_VIDEO_ENCODER` | Desktop runtime | Optional `libx264`, `h264_videotoolbox`, `h264_nvenc`, `h264_qsv`, `h264_amf` |
 
 The web player remains available. A sidebar link offers the desktop download, and failures expose external playback/copy-link options. Hosting costs exclude video transfer because it bypasses both Vercel and Railway. Railway still bills database traffic crossing to Vercel.
+
+## Invites and the admin role
+
+**Sign-up is invite-only.** There is no setting for it: from the first deploy of this version, a new account needs a working invite. Existing accounts, signing in, desktop sign-in and finishing the verification of an existing account do not. Someone who asked for a sign-up code before the deploy and has not finished needs an invite to start again.
+
+Every account has a role in the `users.role` column: `member` (the default) or `admin`. Only admins can make invites.
+
+- **New install:** the first account of an empty database needs no invite and becomes the admin once its email is verified. This never applies while any account exists, even if none of them is an admin.
+- **Existing install:** nobody is an admin yet, so nobody new can join until you choose one. Do this once, after the deploy has updated the database:
+
+  1. Deploy and wait for it to finish.
+  2. In a shell, set `DATABASE_URL` to the live database, plus `DATABASE_SSL_CA` and `DATABASE_SSL_SERVERNAME` if you use them.
+  3. Run `node scripts/set-role.mjs you@example.com admin` with the email of an existing, verified account.
+  4. Reload Wadi. **Invite someone** is under Settings → Profiles.
+
+The script changes exactly one account, or nothing, and says which. If the connection drops while it is saving, it asks you to run it again, which is safe. Run it with `member` to take the role away; that person's links stop working on the next request. No API route, import, API key or connected app can change a role.
+
+An invite is for anyone with the link, or for a list of exact emails and whole domains (`@example.org`, without subdomains). It has a limit on how many can join and a date it stops. Both are checked when the email code is requested and again in the transaction that makes the account, which locks the invite, so simultaneous sign-ups cannot pass the limit. Turning an invite off deletes it. Removing an account deletes its invites and leaves the people who joined.
+
+Unknown, used-up, ended and turned-off codes all get the same answer. Checks are limited to 60 per network in 15 minutes. Codes are sent in request bodies rather than API addresses, but the page address `/invite/<code>` can still appear in your host's own access logs. Links use `WADI_PUBLIC_ORIGIN`, which defaults to `https://watchwadi.com`.
+
+Rolling back to a version without invites opens sign-up again.
+
+For another admin-only route, put it under `/api/admin`: `requireAdmin` in `server/admin.js` guards everything there, reads the role from the database on each request, and API keys and connected apps are refused. `role` in `/api/auth/me` only decides what the interface shows. API tests that sign up use `testInvite` from `server/test-database.js`.
 
 ## Desktop development and packaging
 

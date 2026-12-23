@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { hash } from '@node-rs/argon2';
 import { createApp } from './main.js';
-import { testDatabase } from './test-database.js';
+import { testDatabase, testInvite } from './test-database.js';
 test('verification gates registration and existing accounts; expires, throttles, and consumes codes once', async t => {
   const mail=[];
   const {app,db}=createApp({database:await testDatabase(t),sendVerificationEmail:async value=>mail.push(value)});
@@ -25,11 +25,12 @@ test('verification gates registration and existing accounts; expires, throttles,
   const desktopDenied=await fetch(`http://127.0.0.1:${server.address().port}/api/auth/desktop/authorize`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${verified.body.token}`},body:JSON.stringify({challenge:'a'.repeat(43)})});
   assert.equal(desktopDenied.status,401);
 
-  const limited=await request('register',{...credentials,email:'attempts@example.com'});
+  const invite=await testInvite(db);
+  const limited=await request('register',{...credentials,email:'attempts@example.com',invite});assert.equal(limited.status,202);
   const real=mail.at(-1).code, bad=real==='00000000'?'11111111':'00000000';
   for(let i=0;i<5;i++)assert.equal((await request('verify-email',{challenge:limited.body.challenge,code:bad})).status,400);
   assert.equal((await request('verify-email',{challenge:limited.body.challenge,code:real})).status,400);
-  const expired=await request('register',{...credentials,email:'expired@example.com'});
+  const expired=await request('register',{...credentials,email:'expired@example.com',invite});assert.equal(expired.status,202);
   await db.run('UPDATE email_verifications SET expires_at=? WHERE email=?',new Date(0).toISOString(),'expired@example.com');
   assert.equal((await request('verify-email',{challenge:expired.body.challenge,code:mail.at(-1).code})).status,400);
   await db.run('INSERT INTO users(id,email,password_hash) VALUES(?,?,?)',randomUUID(),'existing@example.com',await hash(credentials.password));

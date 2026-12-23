@@ -82,6 +82,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useToast } from "@/components/ui/toast-context";
 import { useDialogManager } from "@/components/dialogs";
 import { BrowseLayoutSettings } from "./browse-layout-settings";
+import { InviteButton } from "../invites/invite-button";
 import { ProfileAvatar, PROFILE_AVATAR_OPTIONS, isAvatarImageUrl } from "./profile-avatar";
 
 const addonUrlSchema = z.object({
@@ -127,7 +128,7 @@ export function ProfileSettingsPage() {
         {settingsSections.map(([id,label]) => <a key={id} href={'#'+id} onClick={event => { if (tvMode) event.preventDefault(); setActiveSection(id) }} aria-current={activeSection === id ? 'location' : undefined} className={cn("rounded-lg px-3 py-2.5 text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring", activeSection === id ? "bg-primary/15 font-medium text-foreground" : "text-muted-foreground")}>{label}</a>)}
       </nav>
       <div className="grid min-w-0 gap-8">
-        <section hidden={tvMode && activeSection !== 'profiles'} id="profiles" className="scroll-mt-6 rounded-xl border border-border bg-card/60 p-5"><h2 className="mb-4 text-lg font-medium">Profiles</h2><ProfileManager /></section>
+        <section hidden={tvMode && activeSection !== 'profiles'} id="profiles" className="scroll-mt-6 rounded-xl border border-border bg-card/60 p-5"><h2 className="mb-4 text-lg font-medium">Profiles</h2><ProfileManager /><InviteButton /></section>
         <section hidden={tvMode && activeSection !== 'home'} id="home" className="scroll-mt-6"><BrowseLayoutSettings key={profileId} /></section>
         <section hidden={tvMode && activeSection !== 'playback'} id="playback" className="grid scroll-mt-6 gap-5"><h2 className="text-xl font-medium">Playback on this device</h2>{!tvMode ? <ExternalPlaybackSettingsSection /> : <p>TV mode plays inside Wadi. Use your TV or computer to adjust volume.</p>}<DeviceSettings /><SubtitleDefaultSettings /></section>
         <section hidden={tvMode && activeSection !== 'skip-segments'} id="skip-segments" className="scroll-mt-6"><IntroDbSettings key={accountRevision} /></section>

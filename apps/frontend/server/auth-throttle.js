@@ -15,15 +15,19 @@ export function authClientIp(req, vercel = Boolean(process.env.VERCEL)) {
   }
   return ip;
 }
-const key = (kind, value) => `auth:${kind}:${createHash('sha256').update(value).digest('hex')}`;
-export function authThrottle(db, { clock = Date.now, capacity = 10000 } = {}) {
-  return async (req, res, email, registration = false) => {
+export const limitKey = (kind, value) => `auth:${kind}:${createHash('sha256').update(value).digest('hex')}`;
+export function authThrottle(db, options) {
+  const limit = rateLimiter(db, options);
+  return (req, res, email, registration = false) => limit(res, [
+    [limitKey('ip', authClientIp(req)), 60, 900],
+    [limitKey('account', email.toLowerCase()), 10, 900],
+    ...(registration ? [[limitKey('registration', email.toLowerCase()), 1, 60]] : []),
+  ], 'sign-in attempts');
+}
+/** Admits a request only if every [key, count, seconds] limit has room, then counts it against all of them. */
+export function rateLimiter(db, { clock = Date.now, capacity = 10000 } = {}) {
+  return async (res, limits, what) => {
     const time = clock(), now = new Date(time).toISOString();
-    const limits = [
-      [key('ip', authClientIp(req)), 60, 900],
-      [key('account', email.toLowerCase()), 10, 900],
-      ...(registration ? [[key('registration', email.toLowerCase()), 1, 60]] : []),
-    ];
     const retry = await db.transaction(async tx => {
       // Shared across warm instances. No hash, email or network operation under this lock.
       await tx.run("SELECT pg_advisory_xact_lock(hashtext('wadi:auth-throttle'))");
@@ -45,7 +49,7 @@ export function authThrottle(db, { clock = Date.now, capacity = 10000 } = {}) {
     });
     if (retry) {
       res.set('Retry-After', String(retry));
-      throw Object.assign(new Error(`Too many sign-in attempts. Try again in ${retry} seconds.`), { status: 429 });
+      throw Object.assign(new Error(`Too many ${what}. Try again in ${retry} seconds.`), { status: 429 });
     }
   };
 }

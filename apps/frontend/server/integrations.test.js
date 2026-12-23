@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createApp } from "./main.js";
-import { testDatabase } from "./test-database.js";
+import { testDatabase, testInvite } from "./test-database.js";
 
 async function setup(t, options = {}) {
   let verification;
@@ -48,12 +48,13 @@ async function setup(t, options = {}) {
     assert.equal(response.status, status, `${method} ${path}: ${text}`);
     return value;
   };
+  const invite = await testInvite(db);
   const register = async (email) => {
     const pending = await request(
       "/api/auth/register",
       null,
       "POST",
-      { email, password: "test-password" },
+      { email, password: "test-password", invite },
       202,
     );
     return request("/api/auth/verify-email", null, "POST", {
