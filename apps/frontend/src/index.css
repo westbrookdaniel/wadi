@@ -405,7 +405,7 @@ select {
 .route-arrival { min-width: 0; animation: route-arrival 220ms ease-out; }
 @keyframes route-arrival { from { opacity: .4; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
 .auth-screen { background: radial-gradient(ellipse at 50% 0%, #ef94500a, transparent 65%), var(--background); }
-.auth-form label { font-size: 12px; color: #c3c7ce; }
+.auth-form label { font-size: 12px; }
 @media (max-width: 800px) { .app-page { --page-gutter: 22px; } }
 @media (prefers-reduced-motion: reduce) { .route-arrival, .featured-film-slide { animation: none; } }
 

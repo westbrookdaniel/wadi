@@ -16,8 +16,10 @@ import type {
   BrowseLayout,
   CatalogEntry,
   ContinueWatchingItem,
+  Invite,
   ListItem,
   MediaPreview,
+  NewInvite,
   PlaybackPreferences,
   Profile,
   StreamInfo,
@@ -53,6 +55,7 @@ export const queryKeys = {
   episodeLibrary: (listId: string) => scopedKey(['lists', 'episode-library', listId]),
   get browseLayout() { return scopedKey(['browse-layout']) },
   get profiles() { return scopedKey(['profiles']) },
+  get invites() { return scopedKey(['invites']) },
   playbackPreferences: ['playback-preferences'] as const,
 }
 
@@ -224,13 +227,26 @@ export function login(email: string, password: string) {
   })
 }
 
-export function register(email: string, password: string) {
+export function register(email: string, password: string, invite?: string) {
   return apiRequest<AuthResponse | VerificationRequired>('/api/auth/register', {
     method: 'POST',
-    body: { email, password },
+    body: { email, password, invite },
     token: null,
   })
 }
+
+/** Whether a new account needs an invite, and who sent this one. */
+export async function signupRules(invite: string | undefined, signal: AbortSignal): Promise<{ inviteRequired: boolean; invitedBy: string | null }> {
+  if (!invite) return { inviteRequired: (await apiRequest<{ invite_required: boolean }>('/api/auth/signup', { token: null, signal })).invite_required, invitedBy: null }
+  return { inviteRequired: true, invitedBy: (await apiRequest<{ invited_by: string | null }>('/api/auth/invite', { method: 'POST', body: { code: invite }, token: null, signal })).invited_by }
+}
+
+export const invitesQuery = () => queryOptions({
+  queryKey: queryKeys.invites,
+  queryFn: async ({ signal }) => (await apiRequest<ApiListResponse<Invite>>('/api/admin/invites', { signal })).items,
+})
+export const createInvite = (body: NewInvite) => apiRequest<Invite>('/api/admin/invites', { method: 'POST', body })
+export const deleteInvite = (id: string) => apiRequest<null>(`/api/admin/invites/${id}`, { method: 'DELETE' })
 
 export function logout() {
   return apiRequest<null>('/api/auth/logout', { method: 'POST' })
