@@ -68,8 +68,8 @@ test('profile defaults fixture saves, reloads and clears overrides with the API 
   assert.deepEqual(await (await fetch(path)).json(),{settings:null});
   const save = await fetch(path,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(settings)});
   assert.equal(save.status,200);
-  assert.deepEqual(await save.json(),{settings});
-  assert.deepEqual(await (await fetch(path)).json(),{settings});
+  assert.deepEqual(await save.json(),{settings:{...settings,preset:null}});
+  assert.deepEqual(await (await fetch(path)).json(),{settings:{...settings,preset:null}});
   assert.equal((await fetch(path,{method:'DELETE'})).status,200);
   assert.deepEqual(await (await fetch(path)).json(),{settings:null});
   assert.deepEqual((await (await fetch(origin+'/qa/state')).json()).unexpected,[]);

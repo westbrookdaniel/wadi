@@ -146,9 +146,12 @@ function AddonRow({ addon, ids, reorder, locked, ask }: { addon: AddonRecord; id
   const setUp = async () => { const result = await openDialog('addonConfigure', { addon }); if (result.action === 'save') configure.mutate(result.config) }
   return <SortableRow id={addon.id} title={title} ids={ids} onReorder={reorder} disabled={locked} className="min-h-[76px] py-3">
     <AddonAvatar manifest={addon.manifest} sourceUrl={addon.source_url} fallback={title} className={avatar} />
-    <div className="min-w-0 flex-1"><p className="truncate font-medium" title={title}>{title}</p>
-      {addon.last_failed_at ? <p className="text-[13px] text-destructive">{failure(addon.last_error)}</p> : <p className="truncate text-[13px] text-muted-foreground">{offers(addon.manifest)}</p>}</div>
-    {addon.last_failed_at ? <span data-setting="addon-problems"><ActionButton aria-label={`Try ${title} again`} disabled={check.isPending} onClick={() => check.mutate()}>{check.isPending ? 'Trying…' : 'Try again'}</ActionButton></span> : null}
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+      {/* On a narrow phone the button goes under the name instead of squeezing it. */}
+      <div className="min-w-28 flex-1"><p className="truncate font-medium" title={title}>{title}</p>
+        {addon.last_failed_at ? <p className="text-[13px] text-destructive">{failure(addon.last_error)}</p> : <p className="truncate text-[13px] text-muted-foreground">{offers(addon.manifest)}</p>}</div>
+      {addon.last_failed_at ? <span data-setting="addon-problems"><ActionButton aria-label={`Try ${title} again`} disabled={check.isPending} onClick={() => check.mutate()}>{check.isPending ? 'Trying…' : 'Try again'}</ActionButton></span> : null}
+    </div>
     <span data-setting="addon-options"><OptionsMenu label={`Options for ${title}`} options={[
       ...(addon.manifest.config?.length ? [{ label: 'Set up', icon: Settings2, onSelect: () => void setUp() }] : []),
       { label: 'Copy link', icon: Copy, onSelect: () => void copy() },
