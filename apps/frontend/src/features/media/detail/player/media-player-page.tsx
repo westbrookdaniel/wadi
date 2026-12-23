@@ -1121,8 +1121,8 @@ function DesktopPlayerChrome({
           onChange={onSeek}
         />
 
-        <div className="player-toolbar grid gap-1 px-1 py-1">
-          <div className="flex min-h-11 items-center gap-2 max-[620px]:grid max-[620px]:grid-cols-[auto_1fr_auto]">
+        <div className="player-toolbar @container grid gap-1 px-1 py-1">
+          <div className="flex min-h-11 items-center gap-2 @max-[580px]:grid @max-[580px]:grid-cols-[auto_1fr_auto]">
           <TooltipButton label={state.playing ? 'Pause' : 'Play'}>
             <Button
               variant="ghost"
@@ -1137,11 +1137,11 @@ function DesktopPlayerChrome({
             </Button>
           </TooltipButton>
 
-          <span className="min-w-[104px] whitespace-nowrap text-sm font-medium tabular-nums text-white/86 max-[620px]:min-w-0">
+          <span className="min-w-[104px] whitespace-nowrap text-sm font-medium tabular-nums text-white/86 @max-[580px]:min-w-0">
             {state.live ? 'Live' : `${formatTimestamp(state.currentTime)}${state.duration > 0 ? ` / ${formatTimestamp(state.duration)}` : ''}`}
           </span>
 
-          <div className="flex items-center gap-2 max-[620px]:col-start-3 max-[620px]:row-start-1">
+          <div className="flex items-center gap-2 @max-[580px]:col-start-3 @max-[580px]:row-start-1">
             <TooltipButton label={state.muted ? 'Unmute' : 'Mute'}>
               <Button
                 variant="ghost"
@@ -1165,7 +1165,7 @@ function DesktopPlayerChrome({
             />
           </div>
 
-            <div className="ml-auto flex items-center gap-1 max-[620px]:col-span-3 max-[620px]:col-start-1 max-[620px]:row-start-2 max-[620px]:w-full max-[620px]:justify-between">
+            <div className="ml-auto flex items-center gap-1 @max-[580px]:col-span-3 @max-[580px]:col-start-1 @max-[580px]:row-start-2 @max-[580px]:w-full @max-[580px]:justify-between @max-[580px]:gap-0">
               {!castConnected ? <>
               <div className="relative">
                 <TooltipButton label="Playback speed">
@@ -1207,12 +1207,12 @@ function DesktopPlayerChrome({
                 ) : null}
               </div>
 
-              <div className="relative">
+              <div className="relative min-w-0">
                 <TooltipButton label="Audio track">
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-8 rounded-full text-white hover:bg-white/14 focus-visible:ring-white/30"
+                    className="h-8 max-w-full rounded-full text-white hover:bg-white/14 focus-visible:ring-white/30"
                     type="button"
                     onClick={() => {
                       setAudioMenuOpen((value) => !value)
@@ -1224,7 +1224,7 @@ function DesktopPlayerChrome({
                     aria-expanded={audioMenuOpen}
                     aria-label="Audio track"
                   >
-                    <Languages aria-hidden="true" className="size-3.5" />
+                    <Languages aria-hidden="true" className="size-3.5 shrink-0" />
                     <span className="max-w-[90px] truncate text-[11px]">{audioLabel}</span>
                   </Button>
                 </TooltipButton>
@@ -1335,7 +1335,7 @@ function DesktopPlayerChrome({
               {onOpenSources ? <TooltipButton label="Sources">
                 <Button variant="ghost" size="sm" type="button" onClick={onOpenSources} aria-label="Sources" aria-haspopup="dialog" aria-expanded={Boolean(sourcesOpen)}
                   className="h-8 rounded-full text-white hover:bg-white/14 focus-visible:ring-white/30 aria-expanded:text-primary">
-                  <Layers aria-hidden="true" className="size-4" />{sourceLabel ? <span className="text-[11px] max-[620px]:hidden">{sourceLabel}</span> : null}
+                  <Layers aria-hidden="true" className="size-4" />{sourceLabel ? <span className="text-[11px] @max-[580px]:hidden">{sourceLabel}</span> : null}
                 </Button>
               </TooltipButton> : null}
               <CopyStreamLink url={streamLink} />
