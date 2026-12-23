@@ -15,11 +15,12 @@ export async function toggleAppFullscreen() {
   await entering
 }
 
-/** For a page that plays video: leaving it also leaves fullscreen, unless the app was fullscreen before. */
+/** For a page that plays video: leaving it also leaves fullscreen, unless the app was fullscreen, or on its way there, before. */
 export function usePlayerFullscreen() {
   useEffect(() => {
     if (document.fullscreenElement) return
+    const before = entering
     // The browser may still be on its way in.
-    return () => { void entering?.then(() => document.fullscreenElement ? document.exitFullscreen() : undefined).catch(() => {}) }
+    return () => { if (entering !== before) void entering?.then(() => document.fullscreenElement ? document.exitFullscreen() : undefined).catch(() => {}) }
   }, [])
 }
