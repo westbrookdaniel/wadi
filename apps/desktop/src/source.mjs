@@ -46,7 +46,8 @@ export function createSource({ url, headers }, { video = true, stallMs = STALL_M
   let promisesRanges = false;
   const drop = response => { void response.body?.cancel().catch(() => {}); };
   const refuse = (res, status) => {
-    for (const name of res.getHeaderNames()) res.removeHeader(name);
+    // What the provider said about its body. The window still needs our own headers to see the status.
+    for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) res.removeHeader(name);
     res.writeHead(status).end();
   };
   /** Nothing here can be read as a video. FFmpeg is given the address instead. */

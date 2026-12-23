@@ -99,7 +99,11 @@ test('a video that cannot be copied as it is gets converted, if conversion is on
 });
 
 test('a subtitle link that fails answers as its provider did, and can be tried again', () => session({ status: 503 }, {}, async ({ service, host }) => {
-  const load = async () => (await fetch(await service.command('resource', { url: host.url('film'), headers: {} }))).status;
+  const load = async () => {
+    const response = await fetch(await service.command('resource', { url: host.url('film'), headers: {} }));
+    assert.equal(response.headers.get('access-control-allow-origin'), 'wadi://app');
+    return response.status;
+  };
   assert.equal(await load(), 503);
   delete host.rules.film;
   assert.equal(await load(), 200);
