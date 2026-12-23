@@ -48,7 +48,8 @@ async function harness(t, { fail = () => false } = {}) {
 const source = (type, index, more = {}) => ({ type, id: `${type}-${index}`, name: meta(type, index).name, ...more });
 const channel = (more = {}) => ({ name: 'Comfort', number: 20, colour: 'coral', sources: [source('series', 1), source('series', 5)], order: 'inOrder', mode: 'going', timeZone: 'Europe/London', slots: [], ...more });
 const onNow = view => view.items.find(item => item.end > Date.now() / 1000);
-const shape = view => view.items.map(item => [item.id, item.video, item.start]);
+// A guide ends 12 hours after the request, so one asked for a second later can have one more item at the end.
+const shape = view => view.items.filter(item => item.start < view.items[0].start + 11 * 3600).map(item => [item.id, item.video, item.start]);
 
 test('ready channels: general ones for someone new, For You first, few addon calls, none for the guide itself', async t => {
   const { calls, account } = await harness(t);

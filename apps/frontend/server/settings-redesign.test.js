@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import pg from 'pg';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createApp } from './main.js';
@@ -54,6 +55,10 @@ test('the Picture choice is stored with playback settings and older clients can 
   const path = `/api/profiles/${alice.active_profile_id}/playback-settings`;
   assert.equal((await request(path, alice.token, 'PUT', { enabled: true, preset: 'best' })).settings.preset, 'best');
   await request(path, alice.token, 'PUT', { preset: 'huge' }, 400);
+  await request(path, alice.token, 'PUT', { enabled: true, maxSizeGB: 5 });
+  const { preset, maxSizeGB } = (await request(path, alice.token)).settings;
+  assert.deepEqual({ preset, maxSizeGB }, { preset: 'best', maxSizeGB: 5 });
+  assert.equal((await request(path, alice.token, 'PUT', { enabled: true, preset: null })).settings.preset, null);
   assert.equal((await request(path, alice.token, 'PUT', { enabled: true })).settings.preset, null);
 });
 
@@ -86,4 +91,36 @@ test('an addon failure is recorded from real requests only, and cleared by the n
   assert.match((await request(check, alice.token, 'POST', {})).last_error, /HTTP 503/);
   manifestStatus = 200;
   assert.equal((await request(check, alice.token, 'POST', {})).last_failed_at, null);
+});
+
+test('several addons failing or answering together cost one database request, and only when something changed', async t => {
+  const { request, register } = await setup(t);
+  let status = 200;
+  const addon = createServer((req, res) => {
+    const manifest = req.url.endsWith('/manifest.json'), id = req.url.split('/')[1];
+    // Answers wait for each other, so every request has read the addons before any records a result.
+    setTimeout(() => {
+      res.writeHead(manifest ? 200 : status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(manifest ? { id, name: id, version: '1', resources: ['stream', 'meta'], types: ['movie'], catalogs: [{ type: 'movie', id: 'row', name: 'Row' }] } : { streams: [], metas: [], meta: null }));
+    }, manifest ? 0 : 150);
+  });
+  addon.listen(0, '127.0.0.1'); await once(addon, 'listening');
+  t.after(() => { addon.closeAllConnections(); addon.close(); });
+  const alice = await register('alice@example.com');
+  for (const id of ['one', 'two', 'three', 'four']) await request('/api/addons/install', alice.token, 'POST', { url: `http://127.0.0.1:${addon.address().port}/${id}/manifest.json` }, 201);
+  const query = t.mock.method(pg.Pool.prototype, 'query');
+  const count = async paths => { const before = query.mock.callCount(); await Promise.all(paths.map(path => request(path, alice.token))); return query.mock.callCount() - before; };
+  const versions = async () => (await request('/api/account/export', alice.token)).addons.map(item => [item.last_failed_at, item.last_error]);
+  for (const path of ['/api/streams/movie/tt1', '/api/meta/movie/tt1', '/api/catalog/movie/row']) {
+    status = 200; const usual = await count([path]);
+    status = 500; assert.equal(await count([path]), usual + 1, `${path} starts failing`);
+    assert.equal(await count([path]), usual, `${path} still failing`);
+    status = 200; assert.equal(await count([path]), usual + 1, `${path} answers again`);
+    assert.equal(await count([path]), usual);
+  }
+  status = 500; const earlier = query.mock.callCount(); await count(Array(6).fill('/api/streams/movie/tt1'));
+  const writes = await Promise.all(query.mock.calls.slice(earlier).filter(call => /UPDATE addons/.test(call.arguments[0])).map(call => call.result));
+  assert.ok(writes.length > 1); assert.equal(writes.reduce((sum, result) => sum + result.rowCount, 0), 4);
+  const failed = await versions();
+  assert.equal(failed.length, 4); assert.ok(failed.every(([at, error]) => at && /HTTP 500/.test(error)));
 });

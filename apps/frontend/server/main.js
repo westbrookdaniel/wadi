@@ -136,6 +136,11 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     app.put('/api/profiles/:id/playback-settings', async (req, res) => {
         await ownProfile(req, req.params.id);
         const value = autoPlaybackSchema.strict().parse(req.body);
+        if (value.preset === null && !('preset' in req.body)) {
+            // Apps from before Picture leave it out. That is not a choice to drop it.
+            const row = await get('SELECT auto_playback_json AS value FROM user_settings WHERE user_id=? AND profile_id=?', req.user.id, req.params.id);
+            value.preset = (row && JSON.parse(row.value).preset) ?? null;
+        }
         if (value.enabled && value.cachedMode !== 'any' && !value.cachedIndicator.replace(/[\uFE0E\uFE0F]/g, '').trim()) fail(400, 'Enter a cached indicator');
         await run('INSERT INTO user_settings(user_id,profile_id,auto_playback_json) VALUES(?,?,?) ON CONFLICT(user_id,profile_id) DO UPDATE SET auto_playback_json=excluded.auto_playback_json,updated_at=wadi_now()', req.user.id, req.params.id, JSON.stringify(value));
         res.json({ settings: value });
@@ -340,10 +345,15 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     const userAddons = async (req) => (await all('SELECT * FROM addons WHERE user_id=? ORDER BY sort_order, installed_at, id', req.user.id)).map(addonView);
     const ownAddon = async (req, id) => addonView((await get('SELECT * FROM addons WHERE id=? AND user_id=?', id, req.user.id)) ?? fail(404, 'Addon not found'));
     // Write only when an addon starts or stops failing. A 404 is an answer, not a failure.
-    const recordAddonResult = async (addon, error) => {
-        const failure = error && error.upstreamStatus !== 404 ? error.message : null;
-        if (failure === (addon.last_error ?? null)) return;
-        await run('UPDATE addons SET last_failed_at=?,last_error=? WHERE id=?', failure ? now() : null, failure, addon.id);
+    const recordAddonResults = async results => {
+        const changed = results.map(([addon, error]) => ({ addon, failure: error && error.upstreamStatus !== 404 ? error.message : null }))
+            .filter(({ addon, failure }) => failure !== (addon.last_error ?? null));
+        if (!changed.length) return;
+        // One trip for all of them. Requests that finish together would write the same thing, so whoever is second leaves it.
+        await run(`WITH changed AS (SELECT addons.id, result.error FROM addons JOIN unnest(?::text[], ?::text[]) AS result(id, error) ON addons.id=result.id
+            WHERE addons.last_error IS DISTINCT FROM result.error FOR UPDATE OF addons SKIP LOCKED)
+            UPDATE addons SET last_failed_at=CASE WHEN changed.error IS NULL THEN NULL ELSE ? END, last_error=changed.error FROM changed WHERE addons.id=changed.id`,
+            changed.map(({ addon }) => addon.id), changed.map(({ failure }) => failure), now());
     };
     app.get('/api/addons', async (req, res) => res.json({ items: (await userAddons(req)) }));
     app.put('/api/addons/order', async (req, res) => {
@@ -377,7 +387,7 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         try { manifestSchema.parse(await fetchJson(manifestUrl(addon.source_url))); }
         catch (caught) { error = caught instanceof z.ZodError ? new Error('The addon sent an unexpected answer.') : caught; }
         // Asking for the addon itself, so even a 404 means it is not there.
-        await recordAddonResult(addon, error && { message: error.message });
+        await recordAddonResults([[addon, error && { message: error.message }]]);
         res.json(await ownAddon(req, addon.id));
     });
     app.post('/api/addons/:id/configure', async (req, res) => { (await ownAddon(req, req.params.id)); (await run("UPDATE addons SET config_json=?,updated_at=wadi_now() WHERE id=?", JSON.stringify(req.body), req.params.id)); res.json((await ownAddon(req, req.params.id))); });
@@ -429,7 +439,7 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
                     url.searchParams.set('config', JSON.stringify(a.config));
                 return { addon_id: a.id, response: await fetchJson(url) };
             }));
-            await Promise.allSettled(results.map((result, index) => recordAddonResult(addons[index], result.reason)));
+            await recordAddonResults(results.map((result, index) => [addons[index], result.reason])).catch(() => {});
             if (Buffer.byteLength(JSON.stringify(results)) > 4 * 1024 * 1024) fail(502, 'Combined addon response is too large. Reduce installed addons or narrow the query.');
             res.json({ responses: results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []), errors: results.flatMap((r, i) => r.status === 'rejected' ? [{ addon_id: addons[i].id, error: r.reason.message }] : []) });
         });
