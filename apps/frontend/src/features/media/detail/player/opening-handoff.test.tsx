@@ -188,6 +188,9 @@ it('says which source failed and why while it opens the next one', async () => {
   expect(screen.queryByText('Unable to play this stream')).toBeNull()
   await act(async () => second.resolve())
   await screen.findByRole('button', { name: 'Pause' })
+  // Whatever the failed source left behind must not cover the new video.
+  expect(mocks.draw).toHaveBeenCalled()
+  expect(frozen()).not.toBeVisible()
   view.close()
 })
 

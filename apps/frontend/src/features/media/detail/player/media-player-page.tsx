@@ -336,7 +336,8 @@ export function MediaPlayerPage({
   useLayoutEffect(() => {
     onOpeningChange({ active: opening, phase: openingPhase, message: recoveryMessage, stream: describedStream })
   }, [onOpeningChange, opening, openingPhase, recoveryMessage, describedStream])
-  useEffect(() => { if (!waiting) clearFrozenFrame() }, [waiting, episodeKey, clearFrozenFrame])
+  // A source replaced while still opening never waits here, so its first frame clears the copy too.
+  useEffect(() => { if (!waiting) clearFrozenFrame() }, [waiting, player.state.hasFrame, episodeKey, clearFrozenFrame])
   const successfulSources = useRef(new Set<string>())
   const sourceProgress = useRef({ url: streamUrl, position: 0, elapsed: 0 })
   useEffect(() => {
