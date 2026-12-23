@@ -38,7 +38,7 @@ The desktop development build and sign-in window were opened, and the web login 
 - Check every external-player preset on its listed platform with the app installed, plus an absent app.
 - Download/open an M3U. Switch presets and confirm the custom template is preserved.
 - Save custom settings, reload, and verify they are shared with desktop through Postgres.
-- Use the **Copy stream link** icon button during playback; verify the exact current URL and query parameters. Change sources, copy again, and test the selectable-link fallback when clipboard access is denied.
+- Use the **Copy link** button during playback; verify the exact current URL and query parameters. Change sources, copy again, and test the selectable-link fallback when clipboard access is denied.
 - Check direct web Chromecast playback, pause/play, seek, volume/mute and subtitles. Speed and audio-track controls should be hidden while casting and return after disconnecting.
 
 ## Packaging
@@ -62,11 +62,11 @@ The desktop development build and sign-in window were opened, and the web login 
 
 ## Detail pages and stream providers
 
-- Open a movie with legacy skip-selection on and off. Details and the full stream list should stay visible until choosing a stream; the Source filter sits above the list. Choosing a row starts playback directly.
-- Open a series, choose a season/episode and confirm its title and streams. Back above the streams returns to episode selection.
+- Open a movie with legacy skip-selection on and off. Details and the full source list should stay visible until choosing a source, with a chip for each addon above the list. Choosing a row starts playback directly.
+- Open a series, choose a season/episode and confirm its title and sources. Back above the sources returns to episode selection.
 - Refresh a populated list. Existing rows must remain clickable until that addon's new results arrive; on a refresh error they stay visible. A successful empty result should remove only that addon's old rows.
-- Delay one stream addon while another responds quickly. Fast results should appear immediately; a hung addon should fail after its own ten-second timeout.
-- Fail one provider (including TorBox), then all providers. Confirm named non-blocking messages, a reason where known, and a retry for each failed addon. Retry should not refetch successful addons, and working/cached streams should remain usable. Repeat in Quality & sources and the player's episode picker.
+- Delay one addon while another responds quickly. Fast results should appear immediately, and late ones must not move the row under the pointer or the focused row; a hung addon should fail after its own ten-second timeout.
+- Fail one provider (including TorBox), then all providers. Confirm named non-blocking messages, a reason where known, and a retry for each failed addon. Retry should not refetch successful addons, and working/cached streams should remain usable. Repeat in the Sources drawer and the player's episode picker.
 
 ## Playback defaults and source switching
 
@@ -74,6 +74,6 @@ The desktop development build and sign-in window were opened, and the web login 
 - Choose an episode, play a stream, and confirm manual source selection still works on returning from the player.
 - Switch quality while playing and paused, including after a rewind to zero. Confirm the position and pause state survive, and the selected source is retained when reloading.
 - Fail the first two sources or delay startup beyond the wait limit. Confirm bounded recovery, no repeated URLs, and manual selection after exhaustion. Disable recovery and confirm errors remain manual. Desktop seeks must not trigger startup recovery.
-- Open Quality & sources on desktop, mobile and TV; reach all controls and close normally. Test smaller-source recovery. While casting, source switching must be unavailable.
+- Open Sources while watching, on desktop and a phone: the video keeps playing beside it. Reach all controls and close with the X and Escape. Try each suggestion under Something wrong? and confirm playback carries on from the same place. While casting, source switching must be unavailable.
 - With autoplay enabled, inspect network requests near the end of an episode: next-episode metadata is fetched once, no second video/conversion starts, and cancellation keeps the current episode.
 - For providers with bingeGroup hints, verify family continuity across episodes, season opt-out, profile isolation, and Forget what worked. Verify external players/copy-link retain manual launch.
