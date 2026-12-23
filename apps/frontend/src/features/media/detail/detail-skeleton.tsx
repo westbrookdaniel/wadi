@@ -9,7 +9,7 @@ import { SourceRowsSkeleton } from "./source-list";
 
 export function DetailShellSkeleton({ onBack }: { onBack: () => void }) {
   return (
-    <div className="grid gap-7" data-tv-loading aria-label="Loading media details" role="status">
+    <div className="grid gap-7" aria-label="Loading media details" role="status">
       <div className="grid grid-cols-[minmax(0,1fr)_clamp(320px,30vw,460px)] items-stretch gap-0 max-[800px]:grid-cols-1">
         <div className={cn("relative isolate flex min-h-svh min-w-0 flex-col gap-8 overflow-hidden max-[800px]:min-h-[65svh]", pagePadding)}>
           <div>

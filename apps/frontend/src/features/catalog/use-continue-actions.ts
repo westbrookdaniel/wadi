@@ -38,7 +38,7 @@ export function useContinueActions() {
         const others = (current ?? []).filter(entry => !isSame(entry, item))
         return undo ? others : restore(others, item)
       })
-      toast({ title: `Could not update ${name}. ${error.message}` })
+      toast({ title: `Could not update ${name}. ${error.message}`, tone: 'error' })
     },
     onSuccess: (saved, { item, action, undo, name }, context) => {
       if (undo) return

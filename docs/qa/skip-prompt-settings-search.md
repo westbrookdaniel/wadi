@@ -1,5 +1,7 @@
 # Skip prompts and settings search QA — 2026-09-22
 
+> TV mode, mentioned below, has since been removed.
+
 - Desktop and TV render Skip and secondary Dismiss buttons in an overlay separate from ordinary playback controls. A ten-second wall-clock timer dismisses the prompt even while paused; mouse movement and equivalent timestamp rerenders do not extend it. Leaving and re-entering a segment starts a new offer.
 - Desktop skip prompts no longer pin the ordinary controls. TV controls retain their four-second idle timeout, focus moves to the remaining prompt, and Up/Down reveals playback controls. Back dismisses visible overlays before exiting. Expiry and dismissal recover TV focus without seeking.
 - (Replaced: search now uses the list in `src/features/settings/settings-index.ts`, which a test compares with the rendered pages.) Settings search indexes rendered labels and descriptions, including hidden TV sections and collapsed experimental settings. Results focus/scroll to their setting and open enclosing details; Account and Plugins results navigate to their dedicated pages. Enter selects the first result and Escape clears search.

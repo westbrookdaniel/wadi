@@ -1,4 +1,3 @@
-import { useDeviceStore } from '@/store/device-store'
 import { lazy, Suspense, useCallback, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { playbackPreferencesQuery } from '@/api/queries'
@@ -32,12 +31,10 @@ function ExternalPlaybackPage({ media, stream, target, onBack }: {
 }
 export function StreamPlaybackPage(props: Parameters<typeof ExternalPlaybackPage>[0]) {
   usePlayerFullscreen()
-  const tvMode = useDeviceStore(state => state.tvMode)
   const prefs = useQuery(playbackPreferencesQuery)
   const playable = Boolean(props.stream.url && /^https?:\/\//i.test(props.stream.url))
-  if (tvMode && !playable) return <div className="p-8"><h1>This source can't play inside Wadi</h1><p>Choose one with a direct link to the video.</p><Button data-tv-default onClick={props.onBack}>Back to sources</Button></div>
-  if (!playable || !tvMode && !prefs.isLoading && prefs.data?.stream_action !== 'internal') return <ExternalPlaybackPage {...props} />
-  return <InternalPlayback key={props.target.videoId ?? props.target.mediaId} {...props} playsHere={tvMode || !prefs.isLoading} />
+  if (!playable || !prefs.isLoading && prefs.data?.stream_action !== 'internal') return <ExternalPlaybackPage {...props} />
+  return <InternalPlayback key={props.target.videoId ?? props.target.mediaId} {...props} playsHere={!prefs.isLoading} />
 }
 
 /** Keeps one opening screen above the player from the first render until the first frame. */

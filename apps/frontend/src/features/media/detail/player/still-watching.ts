@@ -3,7 +3,7 @@ import type { AutoPlaybackSettings } from '@/store/auto-playback'
 const LIMIT_MS = 3 * 60 * 60_000
 // Kept outside React because the player is built again for every programme and episode. Wall time also counts sleep.
 let lastInput = Date.now()
-/** For choices that reach the page some other way. A remote or gamepad arrives as key presses. */
+/** For choices that reach the page some other way. */
 export const noteInput = () => { lastInput = Date.now() }
 
 // A mouse nobody holds still reports moves: in the same place when a window or the page changes, or a pixel off on a bad surface.
@@ -17,7 +17,7 @@ if (typeof window !== 'undefined') {
   listen('pointermove', onMove)
   listen('pointerdown', noteInput)
   listen('wheel', noteInput)
-  // Something leaning on a key or a stick only repeats.
+  // Something leaning on a key only repeats.
   listen('keydown', event => { if (!event.repeat) noteInput() })
   // Screen readers and voice control press buttons without a pointer or a key. So does the page, but that is not trusted.
   listen('click', event => { if (event.isTrusted) noteInput() })

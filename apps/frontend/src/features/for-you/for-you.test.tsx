@@ -10,7 +10,6 @@ import { createDefaultBrowseLayout, normalizeBrowseLayout } from '@/features/cat
 import { HomePage } from '@/features/catalog/home-page'
 import { SearchPage } from '@/features/catalog/search-page'
 import { toast, useToastStore } from '@/components/ui/toast-context'
-import { useDeviceStore } from '@/store/device-store'
 
 import { readMadeForYou, useMadeForYou, writeMadeForYou } from './preferences'
 
@@ -46,7 +45,7 @@ const home = () => show(<HomePage onOpenMedia={() => {}} onOpenAddons={() => {}}
 const heading = (name: string) => screen.findByRole('heading', { level: 2, name })
 
 beforeEach(() => { vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} })); client = new QueryClient({ defaultOptions: { queries: { retry: false } } }) })
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); api.mockReset(); useDeviceStore.setState({ tvMode: false }) })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); api.mockReset() })
 
 describe('top of Home', () => {
   it('shows the first pick with its reason, year and length, and six dots', async () => {
@@ -138,12 +137,6 @@ describe('top of Home', () => {
     serve({ layout }); home()
     await screen.findByRole('button', { name: 'Open First Row Title' })
     expect(screen.queryAllByRole('region', { name: 'Suggestions' })).toHaveLength(hero ? 1 : 0)
-    expect(calls('/api/picks')).toBe(0)
-  })
-
-  it('leaves TV Home as it was', async () => {
-    useDeviceStore.setState({ tvMode: true }); serve(); home()
-    await screen.findByRole('button', { name: 'Open First Row Title' })
     expect(calls('/api/picks')).toBe(0)
   })
 })

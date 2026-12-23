@@ -31,7 +31,7 @@ export function ConnectedApps() {
     {connections.isError && !connections.data ? <LoadError onRetry={() => void connections.refetch()}>Couldn’t load your connected apps.</LoadError> : !connections.data ? <SettingsLoading rows={2} />
       : connections.data.items.length ? <ul className="m-0 list-none p-0">{connections.data.items.map(item => {
         const Icon = item.kind === 'oauth' ? AppWindow : KeyRound, ended = Date.parse(item.expires_at) <= now
-        return <li key={item.id} data-tv-region={`connection:${item.id}`} className="settings-row flex-nowrap! min-h-[66px] py-3">
+        return <li key={item.id} className="settings-row flex-nowrap! min-h-[66px] py-3">
           <span className="grid size-[38px] shrink-0 place-items-center rounded-[11px] bg-muted text-muted-foreground"><Icon className="size-[18px]" aria-hidden="true" /></span>
           <div className="min-w-0 flex-1"><p className="truncate font-medium" title={item.name}>{item.name}</p><p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
             {item.kind === 'oauth' ? 'App' : 'API key'} for {item.profile_name}’s lists, {item.scopes.includes('library:write') ? 'can make changes' : 'read only'}. <span title={item.last_used_at ? new Date(item.last_used_at).toLocaleString() : undefined}>{item.last_used_at ? `Used ${day(item.last_used_at, now)}` : 'Not used yet'}.</span> <span className={ended ? 'text-destructive' : undefined}>{ended ? 'Ended' : 'Ends'} {day(item.expires_at, now)}.</span></p></div>

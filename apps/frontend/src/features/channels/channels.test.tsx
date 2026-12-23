@@ -11,7 +11,6 @@ import { noteInput } from '@/features/media/detail/player/still-watching'
 import type { PlayableStream, PlaybackTarget } from '@/features/media/detail/types'
 import { useAutoPlayback } from '@/store/auto-playback'
 import { toggleAppFullscreen } from '@/lib/keyboard'
-import { useDeviceStore } from '@/store/device-store'
 import { fakeFullscreen } from '@/test/fullscreen'
 
 import type { Channel, Programme } from './channels'
@@ -315,6 +314,11 @@ describe('watching', () => {
       const { answer } = await ending(id); await switchToDrama(); await answer()
       expect(screen.getByTestId('player').dataset.video).toMatch(/^Harbour/)
     })
+    it('still fills the old channel up when it is running out', async () => {
+      const { answer } = await ending('foryou'); await switchToDrama()
+      const before = sent('/refresh').length; await answer()
+      expect(sent('/refresh').length).toBeGreaterThan(before)
+    })
     it('does not ask on the new channel whether they are still watching', async () => {
       const { answer } = await ending('foryou'); await switchToDrama()
       vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 5 * 3_600_000 }); await answer()
@@ -338,6 +342,14 @@ describe('watching', () => {
   it('stays fullscreen after the player when it was so before', async () => {
     fakeFullscreen(); await toggleAppFullscreen(); watch(); await player()
     await toggleAppFullscreen(); await toggleAppFullscreen(); cleanup(); await wait(20)
+    expect(document.fullscreenElement).not.toBeNull()
+  })
+  it('stays fullscreen after the player when it was opened on the way in', async () => {
+    fakeFullscreen()
+    const enter = document.documentElement.requestFullscreen, ready = Promise.withResolvers<void>()
+    vi.spyOn(Element.prototype, 'requestFullscreen').mockImplementation(async function (this: Element) { await ready.promise; await enter.call(this) })
+    const entered = toggleAppFullscreen(); watch(); await player()
+    ready.resolve(); await entered; cleanup(); await wait(20)
     expect(document.fullscreenElement).not.toBeNull()
   })
   it('starts over and gets back to live', async () => {
@@ -423,10 +435,5 @@ describe('addresses', () => {
     cleanup(); mount(<ChannelsArea onOpenMedia={() => {}} path="watch" channel="c2" />); await screen.findByTestId('player')
     fireEvent.keyDown(window, { key: 'ArrowDown' }); fireEvent.keyDown(window, { key: 'Enter' })
     expect(navigate).toHaveBeenLastCalledWith({ to: '/channels/$', params: { _splat: 'watch' }, search: { channel: 'c3' }, replace: true })
-  })
-  it('say plainly that TV mode has no channels, and load nothing', () => {
-    useDeviceStore.setState({ tvMode: true }); mount(<ChannelsArea onOpenMedia={() => {}} path="" />)
-    expect(screen.getByText('Channels are not in TV mode yet')).toBeInTheDocument(); expect(api).not.toHaveBeenCalled()
-    useDeviceStore.setState({ tvMode: false })
   })
 })

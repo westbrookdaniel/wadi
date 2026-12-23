@@ -57,7 +57,7 @@ function Profiles() {
   const full = (profiles.data?.length ?? 0) >= PROFILE_LIMIT
   const tile = 'grid min-w-0 justify-items-center gap-2.5 rounded-xl p-2 text-center text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring'
   return <Section id="profiles" title="Profiles">
-    {profiles.isError && !profiles.data ? <LoadError onRetry={() => void profiles.refetch()}>Couldn’t load your profiles.</LoadError> : <div data-tv-region="profiles" className="-mx-2 grid grid-cols-[repeat(auto-fill,88px)]">
+    {profiles.isError && !profiles.data ? <LoadError onRetry={() => void profiles.refetch()}>Couldn’t load your profiles.</LoadError> : <div className="-mx-2 grid grid-cols-[repeat(auto-fill,88px)]">
       {profiles.data?.map(profile => <button key={profile.id} type="button" aria-label={`Edit ${profile.name}`} title={profile.name} className={tile} onClick={() => setEditing(profile)}><ProfileAvatar name={profile.name} avatarKey={profile.avatar_key} themeColor={profile.theme_color} className="size-[60px] border-0 text-[26px] shadow-none" /><span className="w-full truncate">{profile.name}</span></button>)}
       {full || !profiles.data ? null : <button type="button" aria-label="Add profile" className={`${tile} text-muted-foreground`} onClick={() => setEditing('new')}><span className="grid size-[60px] place-items-center rounded-full bg-muted"><Plus className="size-5" aria-hidden="true" /></span>Add</button>}
     </div>}

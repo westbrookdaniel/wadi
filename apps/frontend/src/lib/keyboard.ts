@@ -1,5 +1,10 @@
 import { useEffect } from 'react'
 
+export function isTextEntry(element: Element): element is HTMLInputElement | HTMLTextAreaElement {
+  return element instanceof HTMLTextAreaElement && !element.readOnly || element instanceof HTMLInputElement &&
+    !element.readOnly && ['text', 'search', 'password', 'email', 'url', 'tel', 'number'].includes(element.type)
+}
+
 export function isShortcutBlocked(event: KeyboardEvent) {
   return event.defaultPrevented || event.isComposing ||
     Boolean(document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]')) ||
@@ -15,11 +20,12 @@ export async function toggleAppFullscreen() {
   await entering
 }
 
-/** For a page that plays video: leaving it also leaves fullscreen, unless the app was fullscreen before. */
+/** For a page that plays video: leaving it also leaves fullscreen, unless the app was fullscreen, or on its way there, before. */
 export function usePlayerFullscreen() {
   useEffect(() => {
     if (document.fullscreenElement) return
+    const before = entering
     // The browser may still be on its way in.
-    return () => { void entering?.then(() => document.fullscreenElement ? document.exitFullscreen() : undefined).catch(() => {}) }
+    return () => { if (entering !== before) void entering?.then(() => document.fullscreenElement ? document.exitFullscreen() : undefined).catch(() => {}) }
   }, [])
 }

@@ -3,9 +3,7 @@ import { ArrowLeft, ChevronDown, ChevronRight, RotateCcw } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { SettingsSelect } from '@/components/ui/settings-select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useDeviceStore } from '@/store/device-store'
 import { TYPING_DELAY } from '@/lib/autosave'
 import { cn } from '@/lib/utils'
 import { settings, type SettingId } from './settings-index'
@@ -19,7 +17,7 @@ const toSettings: Back = { to: '/settings', label: 'Settings', phoneOnly: true }
 export function PageHeader({ title, back = toSettings, help, action }: { title: string; back?: Back | null; help?: ReactNode; action?: ReactNode }) {
   return <header className="mb-7 grid gap-1.5">
     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-3">
-      {back ? <Link to={back.to} aria-label={`Back to ${back.label}`} data-tv-back="" className={cn('-ml-2 grid size-9 shrink-0 place-items-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring', back.phoneOnly && 'min-[801px]:hidden')}><ArrowLeft className="size-5" aria-hidden="true" /></Link> : null}
+      {back ? <Link to={back.to} aria-label={`Back to ${back.label}`} className={cn('-ml-2 grid size-9 shrink-0 place-items-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring', back.phoneOnly && 'min-[801px]:hidden')}><ArrowLeft className="size-5" aria-hidden="true" /></Link> : null}
       <h1 className="mr-auto min-w-0 text-[30px] leading-tight font-semibold tracking-[-0.03em]">{title}</h1>
       {action}
     </div>
@@ -83,14 +81,13 @@ export function Switch({ checked, onChange, disabled, label }: { checked: boolea
 }
 
 const selectClass = 'relative flex w-auto max-w-full min-w-0 items-center'
-/** A plain value that opens the system's own list, or the TV picker. */
+/** A plain value that opens the system's own list. */
 export function ValueSelect({ value, onChange, options, disabled, label, className }: { value: string; onChange: (value: string) => void; options: readonly (readonly [value: string, label: string])[]; disabled?: boolean; label?: string; className?: string }) {
-  const row = useContext(RowContext), tvMode = useDeviceStore(state => state.tvMode)
-  const shared = { id: label ? undefined : row.id || undefined, 'aria-label': label ?? row.label, 'aria-describedby': row.describedBy, value, disabled }
-  const items = options.map(([key, text]) => <option key={key} value={key}>{text}</option>)
-  if (tvMode) return <SettingsSelect {...shared} className={cn('w-auto max-w-80', className)} onValueChange={onChange}>{items}</SettingsSelect>
+  const row = useContext(RowContext)
   return <span className={cn(selectClass, className)}>
-    <select {...shared} onChange={event => onChange(event.target.value)} className="settings-select">{items}</select>
+    <select id={label ? undefined : row.id || undefined} aria-label={label ?? row.label} aria-describedby={row.describedBy} value={value} disabled={disabled} onChange={event => onChange(event.target.value)} className="settings-select">
+      {options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+    </select>
     <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2 size-4" />
   </span>
 }
@@ -131,19 +128,17 @@ export function Slider({ value, onChange, min = 0, max = 100, step = 1, format }
 
 /** Radio group with arrow keys. Nothing is selected when `value` matches no option. */
 export function Choices<T extends string>({ label, value, onChange, options, className, itemClassName }: { label: string; value: T | null; onChange: (value: T) => void; options: readonly { value: T; label: string; content?: ReactNode }[]; className?: string; itemClassName?: string }) {
-  const tvMode = useDeviceStore(state => state.tvMode)
   const current = Math.max(0, options.findIndex(option => option.value === value))
-  return <div role="radiogroup" aria-label={label} data-tv-region={label} className={className} onKeyDown={event => {
+  return <div role="radiogroup" aria-label={label} className={className} onKeyDown={event => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
-    // On a TV, arrows only move the focus.
-    if (!step || tvMode) return
+    if (!step) return
     event.preventDefault()
     const radios = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')]
     const from = event.target instanceof HTMLElement ? radios.indexOf(event.target) : current
     const next = (from + step + options.length) % options.length
     radios[next]?.focus(); onChange(options[next].value)
   }}>
-    {options.map((option, index) => <button key={option.value} type="button" role="radio" aria-label={option.label} aria-checked={option.value === value} data-tv-default={option.value === value ? '' : undefined} tabIndex={tvMode || index === current ? 0 : -1} className={itemClassName} onClick={() => onChange(option.value)}>{option.content ?? option.label}</button>)}
+    {options.map((option, index) => <button key={option.value} type="button" role="radio" aria-label={option.label} aria-checked={option.value === value} tabIndex={index === current ? 0 : -1} className={itemClassName} onClick={() => onChange(option.value)}>{option.content ?? option.label}</button>)}
   </div>
 }
 export function Segmented<T extends string>(props: Omit<React.ComponentProps<typeof Choices<T>>, 'className' | 'itemClassName'>) {
@@ -157,7 +152,7 @@ export function ActionButton({ className, ...props }: React.ComponentProps<typeo
 }
 
 export function SettingsLoading({ rows = 6 }: { rows?: number }) {
-  return <div role="status" data-tv-loading="" aria-label="Loading settings" className="grid gap-px">
+  return <div role="status" aria-label="Loading settings" className="grid gap-px">
     {Array.from({ length: rows }, (_, index) => <div key={index} className="settings-row min-h-[66px]"><div className="grid flex-1 gap-2"><Skeleton className="h-4 w-40 max-w-full" /><Skeleton className="h-3 w-64 max-w-full" /></div><Skeleton className="h-[26px] w-11" /></div>)}
   </div>
 }

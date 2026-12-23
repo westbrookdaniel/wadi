@@ -426,9 +426,7 @@ select {
 
 /* Hide the pointer with the controls; pointer activity restores both. */
 .player-viewport:has(.player-chrome[data-visible="false"]):not(:has(.player-chrome :focus-visible)),
-.player-viewport:has(.player-chrome[data-visible="false"]):not(:has(.player-chrome :focus-visible)) *,
-.tv-player:not(:has(.tv-player-controls)),
-.tv-player:not(:has(.tv-player-controls)) * { cursor: none !important; }
+.player-viewport:has(.player-chrome[data-visible="false"]):not(:has(.player-chrome :focus-visible)) * { cursor: none !important; }
 
 /* Shared browsing geometry and quiet motion. */
 .app-page { --page-gutter: clamp(18px, 4vw, 56px); }
@@ -449,7 +447,6 @@ select {
 .artwork { background-image: radial-gradient(ellipse at 50% 35%, rgb(255 255 255 / 5%), transparent 75%); }
 @media (prefers-reduced-motion: reduce) { .image-reveal { transition: none; filter: none; } }
 
-/* TV focus applies to portal menus as well as page content. */
 /* Shared golden accent in either appearance. */
 :root { --artwork-edge: rgb(0 0 0 / 10%); --primary-text: #7d5c06; }
 .dark { --artwork-edge: rgb(255 255 255 / 10%); --primary-text: #eabf48; }
@@ -597,7 +594,9 @@ section:not(:has(.source-fold)) + section > .source-fold { margin-top: 1.25rem; 
 @media (max-width: 1040px) { .player-viewport[data-sources-open] { --player-controls-height: 155px; } }
 @media (max-width: 800px) and (orientation: portrait) {
   .source-drawer { top: auto; bottom: 0; right: 0; left: 0; width: 100%; height: 66dvh; border-width: 1px 0 0; border-radius: 18px 18px 0 0; --tw-enter-translate-x: 0; --tw-exit-translate-x: 0; --tw-enter-translate-y: 100%; --tw-exit-translate-y: 100%; }
-  .source-drawer-title { padding-top: .5rem; }
+  .source-drawer { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0; scroll-padding-top: 88px; }
+  .source-drawer > [data-slot="dialog-handle"] { top: 0; z-index: 2; height: 24px; min-height: 0; margin: 0 -1.25rem; background: inherit; }
+  .source-drawer-title { top: 24px; padding-top: 0; touch-action: none; }
   .player-viewport[data-sources-open] { --player-side: 0px; }
   .player-viewport[data-sources-open] > :is(video, canvas) { height: 34dvh; margin-block: 0; }
   .player-viewport[data-sources-open] > :is(.player-chrome, .player-waiting) { bottom: 66dvh; }

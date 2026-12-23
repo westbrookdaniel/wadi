@@ -155,7 +155,7 @@ export function SourcesHeading({ sources, children }: { sources: Sources; childr
 }
 
 export function SourceRowsSkeleton({ best = true }: { best?: boolean }) {
-  return <div role="status" data-tv-loading aria-label="Loading sources">
+  return <div role="status" aria-label="Loading sources">
     {best ? <Skeleton className="source-best-space mb-6 rounded-[14px]" /> : null}
     {Array.from({ length: 6 }, (_, index) => (
       <div key={index} className="flex h-14 items-center gap-3 px-3">

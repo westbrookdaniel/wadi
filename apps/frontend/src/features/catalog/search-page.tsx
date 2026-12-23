@@ -1,4 +1,3 @@
-import { useTvPageState } from '@/components/tv/use-tv-page-state'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Search, X } from 'lucide-react'
 import { useRef } from 'react'
@@ -13,6 +12,7 @@ import { SuggestedRow } from '@/features/for-you/suggested-row'
 import { usePicks } from '@/features/for-you/use-picks'
 import { MediaCard } from '@/features/media/media-card'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
+import { usePageState } from '@/hooks/use-page-state'
 import { mediaGrid, pageStack } from '@/lib/styles'
 import { cn } from '@/lib/utils'
 
@@ -20,7 +20,7 @@ import { rankMediaByQuery } from './fuzzy-search'
 
 export function SearchPage({ onOpenMedia }: { onOpenMedia: (media: MediaPreview) => void }) {
   const searchInput = useRef<HTMLInputElement>(null)
-  const [query, setQuery] = useTvPageState('search-query', '')
+  const [query, setQuery] = usePageState('search-query', '')
   const debouncedQuery = useDebouncedValue(query.trim())
   const catalogs = useQuery(catalogsQuery())
   const searchable = (catalogs.data ?? []).filter((entry) =>
@@ -40,13 +40,13 @@ export function SearchPage({ onOpenMedia }: { onOpenMedia: (media: MediaPreview)
   })
 
   const media = rankMediaByQuery(results.flatMap((result) => result.data ?? []), debouncedQuery).map(entry => entry.item)
-  const [filter, setFilter] = useTvPageState('search-filter', 'all')
+  const [filter, setFilter] = usePageState('search-filter', 'all')
   const visibleMedia = media.filter(item => filter === 'all' || item.type === filter)
   const failed = results.filter(result => result.error)
   const isSearching = results.some((result) => result.isLoading)
 
   return (
-    <div className={pageStack} data-tv-loading={isSearching || catalogs.isLoading ? '' : undefined}>
+    <div className={pageStack}>
       <div className="flex min-h-[52px] w-[min(760px,100%)] items-center gap-2.5 rounded-xl border border-border bg-card/60 px-[18px] shadow-sm ring-1 ring-foreground/5">
         <Search className="size-[18px] text-muted-foreground" aria-hidden="true" />
         <Input

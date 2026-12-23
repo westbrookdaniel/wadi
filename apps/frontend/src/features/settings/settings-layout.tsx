@@ -5,7 +5,6 @@ import { Captions, ChevronRight, House, Monitor, Puzzle, SlidersHorizontal, User
 import { addonsQuery, browseLayoutQuery, catalogsQuery, listsQuery, profilesQuery, subtitleStyleQuery } from '@/api/queries'
 import { useIsPhone } from '@/hooks/use-media-query'
 import { useAppStore } from '@/store/app-store'
-import { useDeviceStore } from '@/store/device-store'
 import { usePlaybackDefaults } from '@/store/use-playback-defaults'
 import { ProfileAvatar } from '../app-shell/profile-avatar'
 import { buildBrowseRowCandidates } from '../catalog/browse-layout'
@@ -28,21 +27,21 @@ function useProfileHeading() {
 
 export function SettingsLayout({ children }: { children: ReactNode }) {
   const { pathname, hash, state } = useLocation()
-  const tvMode = useDeviceStore(value => value.tvMode), phone = useIsPhone() && !tvMode
+  const phone = useIsPhone()
   const id = fromHash(hash)?.id
   const visit = `${state.settingVisit ?? state.__TSR_key ?? ''}:${pathname}:${hash}`
   const target = useMemo(() => id ? { id, visit } : null, [id, visit])
   return <SettingsTargetContext.Provider value={target}>
     <div className="settings grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-12 min-[801px]:grid-cols-[13.25rem_minmax(0,1fr)]">
       {phone ? null : <SettingsNav pathname={pathname} />}
-      <div data-tv-entry="" className="settings-page min-w-0">{children}</div>
+      <div className="settings-page min-w-0">{children}</div>
     </div>
   </SettingsTargetContext.Provider>
 }
 
 function SettingsNav({ pathname }: { pathname: string }) {
   const [query, setQuery] = useState(''), profile = useProfileHeading()
-  return <div data-tv-region="settings-nav" className="self-start min-[801px]:sticky min-[801px]:top-8 min-[801px]:max-h-[calc(100svh-4rem)] min-[801px]:overflow-y-auto min-[801px]:p-1 min-[801px]:-m-1">
+  return <div className="self-start min-[801px]:sticky min-[801px]:top-8 min-[801px]:max-h-[calc(100svh-4rem)] min-[801px]:overflow-y-auto min-[801px]:p-1 min-[801px]:-m-1">
     <SettingsSearch query={query} onQuery={setQuery} />
     {query.trim() ? null : <nav aria-label="Settings pages" className="mt-4">{groups.map(group => <div key={group.title} className="mb-6">
       <p className="flex h-10 min-w-0 items-center gap-2.5 px-3 text-sm font-semibold">{group.title ?? profile}</p>
@@ -53,8 +52,7 @@ function SettingsNav({ pathname }: { pathname: string }) {
 
 /** On phones a list of pages. Everywhere else the list is already on screen. */
 export function SettingsIndex() {
-  const tvMode = useDeviceStore(state => state.tvMode), phone = useIsPhone() && !tvMode
-  return phone ? <PageList /> : <Navigate to="/settings/home" replace />
+  return useIsPhone() ? <PageList /> : <Navigate to="/settings/home" replace />
 }
 
 function PageList() {

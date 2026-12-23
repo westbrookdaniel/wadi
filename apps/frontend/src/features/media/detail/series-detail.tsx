@@ -134,7 +134,6 @@ export function SeriesDetailPage({
         step === "streams" && selectedEpisode ? (
           <SourcesHeading sources={streams}><span className="flex items-center gap-3">
             <Button
-              data-tv-back
               aria-label="Back"
               className="w-fit"
               type="button"
@@ -304,7 +303,7 @@ function EpisodeSelector({
 
 function EpisodeListSkeleton() {
   return (
-    <div role="status" data-tv-loading aria-label="Loading episodes" className="grid gap-3">
+    <div role="status" aria-label="Loading episodes" className="grid gap-3">
       <Skeleton className="mx-11 h-10 rounded-lg" />
       <div className="grid gap-2 pr-1">
         {Array.from({ length: 7 }).map((_, index) => (
@@ -340,7 +339,6 @@ function EpisodeButton({
       <button
         className="grid flex-1 min-w-0 cursor-pointer grid-cols-[80px_1fr] gap-2 text-left"
         type="button"
-        data-tv-focus-key={`episode:${episode.id}`}
         onClick={onClick}
       >
         <Artwork src={episode.thumbnail} className="h-16 w-20 rounded-l-[calc(var(--radius)-1px)]" />

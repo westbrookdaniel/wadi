@@ -1,5 +1,3 @@
-import { TvShell } from '@/components/tv/tv-shell'
-import { useDeviceStore } from '@/store/device-store'
 import { ReleaseProvider } from '../catalog/release-provider'
 import { WebFullscreen } from '@/components/web-fullscreen'
 import { DesktopDownload } from '@/components/desktop-download'
@@ -36,16 +34,11 @@ export function AppShell({
   label: string;
   onNavigate: (path: NavPath) => void;
 }) {
-  const tvMode = useDeviceStore(state => state.tvMode);
   const location = useLocation();
   const backdrop = useDynamicBackdropColor(location.pathname);
   const activeProfileId = useAppStore((state) => state.activeProfileId);
   // The settings pages share one frame, so moving between them keeps it in place.
   const inSettings = location.pathname.startsWith("/settings");
-
-  if (tvMode) return <TvShell activePath={activePath} pageKey={String(activeProfileId) + ':' + location.pathname + (hideNavigation ? ':player' : '')} label={label} hideNavigation={hideNavigation} onNavigate={onNavigate}>
-    <ReleaseProvider key={activeProfileId} enabled={['/home', '/discover', '/watchlists', '/search'].includes(location.pathname)}><Suspense fallback={<p data-tv-loading role="status">Loading…</p>}>{children}</Suspense></ReleaseProvider>
-  </TvShell>
 
   return (
     <div

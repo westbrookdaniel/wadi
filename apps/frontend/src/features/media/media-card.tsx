@@ -11,14 +11,10 @@ export function MediaCard({
   media,
   onOpen,
   action,
-  watched,
-  progress,
 }: {
   media: CardMedia
   onOpen?: () => void
   action?: React.ReactNode
-  watched?: boolean
-  progress?: { position: number; duration?: number | null }
 }) {
   const { counts } = useContext(ReleaseContext)
   const count = counts['name' in media ? media.id : media.media_id] ?? 0
@@ -34,25 +30,11 @@ export function MediaCard({
         aria-label={`Open ${title}`}
         type="button"
         onClick={onOpen}
-        data-tv-focus-key={`${'type' in media ? media.type : media.media_type}:${'name' in media ? media.id : media.media_id}`}
         data-bg-source="catalog"
         data-has-poster={poster ? 'true' : 'false'}
       >
         <Artwork backdropSource="catalog" src={poster} className="size-full" />
         {type === 'Series' && count > 0 && <span aria-label={`${count} new episode${count === 1 ? '' : 's'}`} className="absolute top-2 left-2 rounded-full bg-zinc-800 px-2.5 py-1 text-xs font-semibold text-zinc-100 shadow">+{count}</span>}
-        {watched ? (
-          <span className="absolute top-2 right-2 rounded-full bg-[hsl(142_72%_36%)] px-2 py-1 text-[0.72rem] font-semibold text-white">
-            Watched
-          </span>
-        ) : null}
-        {!watched && progress && progress.position > 0 ? (
-          <span className="absolute inset-x-2 bottom-2 h-1.5 overflow-hidden rounded-full bg-black/55">
-            <span
-              className="block h-full rounded-full bg-primary"
-              style={{ width: `${progressPercent(progress.position, progress.duration)}%` }}
-            />
-          </span>
-        ) : null}
       </button>
       <div className="flex min-w-0 justify-between gap-1">
         <div className="min-w-0">
@@ -65,11 +47,4 @@ export function MediaCard({
       </div>
     </article>
   )
-}
-
-function progressPercent(position: number, duration?: number | null) {
-  if (!duration || duration <= 0) {
-    return 8
-  }
-  return Math.min(100, Math.max(4, Math.round((position / duration) * 100)))
 }

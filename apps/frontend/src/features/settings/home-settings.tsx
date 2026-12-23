@@ -6,7 +6,6 @@ import type { BrowseLayout, NewEpisodesPreferences } from '@/api/types'
 import { Dialog, DialogDescription, DialogTitle, ReturnFocusDialogContent } from '@/components/ui/dialog'
 import { useAutosave } from '@/lib/autosave'
 import { useAppStore } from '@/store/app-store'
-import { useDeviceStore } from '@/store/device-store'
 import { cn } from '@/lib/utils'
 import { buildBrowseRowCandidates, createDefaultBrowseLayout, normalizeBrowseLayout, resolveOrderedBrowseRows, resolveVisibleBrowseRows, type BrowseRowCandidate } from '../catalog/browse-layout'
 import { readMadeForYou, writeMadeForYou, type MadeForYou } from '../for-you/preferences'
@@ -29,7 +28,7 @@ export function HomeSettings() {
 }
 
 function HomeForm({ saved, candidates }: { saved: BrowseLayout; candidates: BrowseRowCandidate[] }) {
-  const client = useQueryClient(), profileId = useAppStore(state => state.activeProfileId), tvMode = useDeviceStore(state => state.tvMode)
+  const client = useQueryClient(), profileId = useAppStore(state => state.activeProfileId)
   const { authRevision } = useAppStore.getState()
   const key = queryKeys.browseLayout
   const { value: layout, change } = useAutosave(JSON.stringify(['home', authRevision, profileId]), useMemo(() => normalizeBrowseLayout(saved), [saved]), async next => {
@@ -70,11 +69,11 @@ function HomeForm({ saved, candidates }: { saved: BrowseLayout; candidates: Brow
     return row.subtitle ? `${types} from ${row.subtitle}` : types
   }
 
-  return <div className={cn('min-w-0', !tvMode && 'settings-wide grid gap-x-10 min-[1240px]:grid-cols-[minmax(0,620px)_220px]')}>
+  return <div className="settings-wide grid min-w-0 gap-x-10 min-[1240px]:grid-cols-[minmax(0,620px)_220px]">
     <div className="min-w-0">
       <PageHeader title="Home" />
       <Section title="Made for you">
-        <SettingRow id="top-of-home" help={tvMode ? 'Not shown in TV mode.' : missing ? 'That catalog or list is gone, so the first catalog is shown.' : madeForYou.topOfHome === 'auto' ? 'Picked from what you watch' : 'The big picture above your rows'}>
+        <SettingRow id="top-of-home" help={missing ? 'That catalog or list is gone, so the first catalog is shown.' : madeForYou.topOfHome === 'auto' ? 'Picked from what you watch' : 'The big picture above your rows'}>
           <ValueSelect value={madeForYou.topOfHome} onChange={topOfHome => choose({ topOfHome })}
             options={[['auto', 'For you'], ['first', 'First catalog'], ...sources.map(row => [row.key, row.title] as const), ...(missing ? [[hero.source, 'No longer available'] as const] : []), ['off', 'Nothing']]} />
         </SettingRow>
@@ -82,7 +81,7 @@ function HomeForm({ saved, candidates }: { saved: BrowseLayout; candidates: Brow
           <Switch checked={hero.rotate} disabled={hero.hidden} onChange={rotate => change('rotate', current => ({ ...current, hero: { ...hero, rotate } }))} />
         </SettingRow>
         <SettingRow id="search-suggestions" help="Shown before you type"><Switch checked={madeForYou.search} onChange={search => choose({ search })} /></SettingRow>
-        <SettingRow id="ready-channels" help={tvMode ? 'Channels aren’t in TV mode yet.' : 'Your own channels are always in the guide'}><Switch checked={madeForYou.channels} onChange={channels => choose({ channels })} /></SettingRow>
+        <SettingRow id="ready-channels" help="Your own channels are always in the guide"><Switch checked={madeForYou.channels} onChange={channels => choose({ channels })} /></SettingRow>
       </Section>
 
       <Section id="home-rows" title="Rows">
@@ -92,11 +91,11 @@ function HomeForm({ saved, candidates }: { saved: BrowseLayout; candidates: Brow
             const menu = <OptionsMenu label={`Options for ${row.title}`} options={[
               ...(row.kind === 'new-episodes' ? [{ label: 'New episodes options', icon: SlidersHorizontal, onSelect: () => setEpisodesOpen(true) }] : []),
               ...(both ? modes.map(([mode, label]) => ({ label, checked: (page.catalogModes?.[row.key] ?? 'combined') === mode, onSelect: () => changePage(`mode:${row.key}`, current => ({ catalogModes: { ...current.catalogModes, [row.key]: mode } })) })) : []),
-              ...(tvMode ? [] : moveOptions(row.key, ids, reorder)),
+              ...moveOptions(row.key, ids, reorder),
             ]} />
-            return <SortableRow key={row.key} id={row.key} title={row.title} ids={ids} onReorder={reorder} fixed={row.kind === 'continue'} className="min-h-[60px] py-2">
+            return <SortableRow key={row.key} id={row.key} title={row.title} fixed={row.kind === 'continue'} className="min-h-[60px] py-2">
               <div className={cn('min-w-0 flex-1', hidden && 'opacity-50')}><p className="truncate font-medium" title={row.title}>{row.title}</p><p className="truncate text-[13px] text-muted-foreground">{describe(row)}</p></div>
-              {row.kind === 'continue' || tvMode && !both && row.kind !== 'new-episodes' ? null : both ? <span data-setting="row-types">{menu}</span> : menu}
+              {row.kind === 'continue' ? null : both ? <span data-setting="row-types">{menu}</span> : menu}
               <Switch label={`Show ${row.title}`} checked={!hidden} onChange={show => changePage(`show:${row.key}`, current => ({ hidden: show ? current.hidden.filter(item => item !== row.key) : [...current.hidden, row.key] }))} />
             </SortableRow>
           })}
@@ -105,7 +104,7 @@ function HomeForm({ saved, candidates }: { saved: BrowseLayout; candidates: Brow
       </Section>
       <Section><SettingRow id="reset-home" help="Puts everything on this page back to how it started"><ActionButton onClick={() => change('reset', createDefaultBrowseLayout)}>Reset</ActionButton></SettingRow></Section>
     </div>
-    {tvMode ? null : <HomePreview layout={layout} candidates={candidates} />}
+    <HomePreview layout={layout} candidates={candidates} />
 
     <Dialog open={episodesOpen} onOpenChange={setEpisodesOpen}>
       <ReturnFocusDialogContent className="settings sm:max-w-lg">

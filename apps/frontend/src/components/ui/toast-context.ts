@@ -17,7 +17,11 @@ export function dismissSettingActions() {
 export function toast(input: ToastInput) {
   if (input.kind && input.action) dismissSettingActions()
   const id = nextId++
-  useToastStore.setState(state => ({ items: [...state.items, { ...input, id }] }))
+  useToastStore.setState(({ items }) => {
+    // More than three would cover the page on a phone. Plain news makes room first, and errors last.
+    const extra = items.length < 3 ? undefined : items.find(item => !item.tone && !item.action) ?? items.find(item => !item.tone) ?? items[0]
+    return { items: [...items.filter(item => item !== extra), { ...input, id }] }
+  })
   return id
 }
 /** For settings that are stored immediately on this device. */

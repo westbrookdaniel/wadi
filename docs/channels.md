@@ -48,4 +48,4 @@ Playing on a channel never writes a saved position or adds to Continue Watching.
 
 ## Limits
 
-30 channels for each profile, 50 titles in a channel (from a long watchlist, the ones added last), 20 slots, 10 titles in a slot. Everything belongs to one profile and goes with it when the profile or account is deleted. Channels are in the account export. Channels are not in TV mode yet.
+30 channels for each profile, 50 titles in a channel (from a long watchlist, the ones added last), 20 slots, 10 titles in a slot. Everything belongs to one profile and goes with it when the profile or account is deleted. Channels are in the account export.

@@ -263,11 +263,9 @@ describe('Subtitles', () => {
     await waitFor(() => expect(app.api.state.styles).toMatchObject({ 'qa-profile': { subtitle_outline_width: 3, subtitle_outline_color: '#ff0000', subtitle_background_color: '#000000' } }))
     expect(JSON.parse(localStorage.getItem('wadi.device.player.v1')!)).toMatchObject({ playback_speed: 1.5 })
   })
-  it('works with TV pickers and can take the outline away', async () => {
-    useDeviceStore.setState({ tvMode: true })
+  it('can take the outline away', async () => {
     await createSettingsApp(request).open('/settings/subtitles/exact')
-    fireEvent.click(await screen.findByRole('button', { name: /Border style/ }))
-    fireEvent.click(await screen.findByRole('button', { name: /Shadow/ }))
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Border style' }), { target: { value: 'shadow' } })
     const preview = () => screen.getByLabelText('Subtitle preview').querySelector('p')!.style.textShadow
     await waitFor(() => expect(preview()).toContain('px'))
     fireEvent.change(screen.getByRole('slider', { name: 'Outline weight' }), { target: { value: '0' } })
@@ -431,7 +429,7 @@ describe('Leaving and learning', () => {
 describe('App and player', () => {
   it('keeps desktop-only settings off the web', async () => {
     await createSettingsApp(request).open('/settings/device')
-    expect(await toggle('TV mode')).toBeInTheDocument()
+    expect(await toggle('Skip provider notices')).toBeInTheDocument()
     expect(screen.getByText('Only changes this browser.')).toBeInTheDocument()
     for (const name of ['Start in full screen', 'Convert unsupported video']) expect(screen.queryByRole('switch', { name })).toBeNull()
     expect(screen.queryByText(/Wadi version|Check for updates/)).toBeNull()
