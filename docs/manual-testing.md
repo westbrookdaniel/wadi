@@ -26,6 +26,9 @@ The desktop development build and sign-in window were opened, and the web login 
 - Check cache growth and a high-bitrate source; confirm bounded storage and useful failure messaging.
 - Try software fallback on a machine without supported hardware encoding.
 - Check TV keyboard/controller navigation and fullscreen.
+- Turn the network off for ten seconds and for a minute while playing. Confirm the first is hidden or shows Reconnecting, and the second returns to the same position.
+- Let the computer sleep during playback and while paused, then resume.
+- Try a file with embedded text subtitles, one with picture subtitles, and an HDR file with conversion on and off.
 
 ## Web and external playback
 
