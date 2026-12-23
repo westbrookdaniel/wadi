@@ -498,7 +498,7 @@ select {
 @media (min-width: 801px), (orientation: landscape) and (max-height: 500px) {
   .channel-screen { grid-template: minmax(0, 1fr) / minmax(0, 1fr) clamp(19rem, 34vw, 26rem); }
   .channel-art { right: clamp(19rem, 34vw, 26rem); height: 100%; }
-  .channel-art::after { background: linear-gradient(90deg, var(--background), color-mix(in oklab, var(--background) 92%, transparent) 66%, transparent 98%), linear-gradient(0deg, var(--background) 2%, transparent 60%); }
+  .channel-art::after { background: radial-gradient(100% 100% at 0 100%, var(--background) 25%, color-mix(in oklab, var(--background) 89%, transparent) 76%, transparent 108%); }
   .channel-top { right: clamp(19rem, 34vw, 26rem); }
   .channel-now { overflow-y: auto; align-content: safe end; padding: 5rem clamp(1.25rem, 4vw, 3.5rem) clamp(1rem, 6dvh, 3.5rem) max(clamp(1.25rem, 4vw, 3.5rem), env(safe-area-inset-left)); }
   .channel-now > * { max-width: 34rem; }
