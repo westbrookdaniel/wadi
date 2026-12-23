@@ -162,6 +162,27 @@ describe('editor', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Save/ }))
     await waitFor(() => expect(sent('PUT /api/channels/c3')[0]?.[1].body).toMatchObject({ name: 'Slow Sundays', number: 3, order: 'inOrder', mode: 'waits', sources: [{ id: 'orchard' }] }))
   })
+  it('opens a time slot in a sheet on a phone, and putting that away keeps what was set', async () => {
+    phone = true
+    const slot = { id: 's1', days: [0], start: '20:30', count: 2, order: 'inOrder', sources: [{ type: 'series', id: 'orchard', name: 'Orchard' }] }
+    api.mockImplementation((base => async (path: string, options?: { method?: string }) => path === '/api/channels/c3' && !options?.method ? { ...channels[2], sources: slot.sources, timeZone: 'UTC', slots: [slot] } : base(path, options))(api.getMockImplementation()!))
+    mount(<ChannelEditor id="c3" slots onView={() => {}} onDone={() => {}} />)
+    const sheet = () => screen.findByRole('dialog', { name: 'Time slot' })
+    const away = async () => { fireEvent.click((await sheet()).querySelector('[data-slot="dialog-handle"]')!); await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull()) }
+    await userEvent.click(await screen.findByRole('button', { name: /^Orchard, Monday/ }))
+    expect(await sheet()).toHaveAttribute('data-sheet')
+    await userEvent.click(screen.getByRole('button', { name: 'Friday' }))
+    await away()
+    expect(screen.getByRole('button', { name: /^Orchard, Friday/ })).toBeInTheDocument()
+    // One without shows is not part of the channel yet, and stays where it was put.
+    await userEvent.click(screen.getByRole('button', { name: /Add slot/ }))
+    expect(await screen.findByRole('dialog', { name: 'Add shows and films' })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    fireEvent.change(within(await sheet()).getByLabelText('Starts'), { target: { value: '07:15' } })
+    await away()
+    await userEvent.click(screen.getByRole('button', { name: /^Choose shows, .* at 07:15/ }))
+    expect(within(await sheet()).getByLabelText('Starts')).toHaveValue('07:15')
+  })
   it('says when a time slot has nothing to play', async () => {
     const slot = { id: 's1', days: [0], start: '20:30', count: 2, order: 'inOrder', sources: [{ list: 'l1', name: 'Empty list' }] }
     api.mockImplementation((base => async (path: string, options?: { method?: string }) => path === '/api/channels/c3' && !options?.method ? { ...channels[2], sources: [{ type: 'series', id: 'orchard', name: 'Orchard' }], timeZone: 'UTC', slots: [slot] }
