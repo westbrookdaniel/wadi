@@ -15,6 +15,8 @@ const ROW_ITEMS = 12
 
 const text = z.string()
 const card = z.object({ id: text, type: text, name: text, poster: text.optional(), background: text.optional(), releaseInfo: text.optional(), description: text.optional() })
+// The opening screen of a stream shows the logo, or the name when there is none. Without it here the name would show first and then be replaced.
+const details = card.extend({ logo: text.optional().catch(undefined) })
 const episode = z.object({ id: text, title: text, season: z.number().nullable(), episode: z.number().nullable(), videoIds: z.array(text) }).loose()
 
 // Only what the home page draws is kept. Account details, addon URLs and stream links never are.
@@ -34,9 +36,9 @@ const parts: Record<string, { shape: z.ZodType; keep?: (data: never) => unknown;
     restore: (items: z.infer<typeof card>[]) => items.map(item => ({ ...item, raw: { id: item.id, type: item.type, name: item.name, background: item.background } })),
   },
   meta: {
-    shape: z.object({ responses: z.array(z.object({ addon_id: text, response: z.object({ meta: card }) })) }),
+    shape: z.object({ responses: z.array(z.object({ addon_id: text, response: z.object({ meta: details }) })) }),
     keep: (data: { responses: { addon_id: string; response: { meta?: unknown } }[] }) => ({ responses: data.responses.flatMap(({ addon_id, response }) => {
-      const meta = card.safeParse(response.meta)
+      const meta = details.safeParse(response.meta)
       return meta.success ? [{ addon_id, response: { meta: meta.data } }] : []
     }).slice(0, 1) }),
     // The detail page checks this: the episodes and the rest of the metadata are still to come.

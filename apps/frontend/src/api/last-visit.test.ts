@@ -19,7 +19,7 @@ function fillHome(to: QueryClient, { items = 1 } = {}) {
   to.setQueryData(queryKeys.listItems('saved'), Array.from({ length: items }, (_, id) => ({ id: String(id), media_type: 'movie', media_id: 'film' + id, title: 'Film', poster: null, meta: { videos: ['PRIVATE-META'] } })))
   to.setQueryData(queryKeys.catalog('movie', 'top', { addon_id: 'a' }), Array.from({ length: 40 }, (_, id) => ({ id: String(id), type: 'movie', name: 'Film ' + id, raw: { note: 'PRIVATE-RAW' } })))
   to.setQueryData(queryKeys.catalog('movie', 'top', { search: 'PRIVATE-SEARCH' }), [{ id: 'x', type: 'movie', name: 'X', raw: {} }])
-  to.setQueryData(queryKeys.meta('movie', 'film'), { responses: [{ addon_id: 'a', response: { meta: { id: 'film', type: 'movie', name: 'Film', videos: ['PRIVATE-VIDEO'] } } }] })
+  to.setQueryData(queryKeys.meta('movie', 'film'), { responses: [{ addon_id: 'a', response: { meta: { id: 'film', type: 'movie', name: 'Film', logo: 'https://images.example/logo.png', videos: ['PRIVATE-VIDEO'] } } }] })
   to.setQueryData(queryKeys.addons, [{ source_url: 'https://addon.example/PRIVATE-KEY/manifest.json' }])
   to.setQueryData(queryKeys.streams('movie', 'film'), [{ url: 'https://stream.example/PRIVATE-STREAM' }])
 }
@@ -46,7 +46,7 @@ describe('last visit', () => {
     expect(restoreLastVisit(next)).toBe('user')
     expect(next.getQueryData<unknown[]>(queryKeys.catalog('movie', 'top', { addon_id: 'a' }))).toHaveLength(12)
     expect(next.getQueryData(queryKeys.listItems('saved'))).toMatchObject([{ media_id: 'film0', meta: null }])
-    expect(next.getQueryData(queryKeys.meta('movie', 'film'))).toMatchObject({ partial: true })
+    expect(next.getQueryData(queryKeys.meta('movie', 'film'))).toMatchObject({ partial: true, responses: [{ response: { meta: { logo: 'https://images.example/logo.png' } } }] })
     const queries = next.getQueryCache().getAll()
     expect(queries.length).toBeGreaterThan(6)
     expect(queries.every(query => query.isStale())).toBe(true)
