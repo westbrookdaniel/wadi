@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { navItems, type NavPath } from '@/features/app-shell/nav-items'
+import { ProfileMenu } from '@/features/settings/profile-menu'
 import { useDeviceStore } from '@/store/device-store'
 
 export function TvShell({ children, activePath, pageKey, label, hideNavigation, onNavigate }: {
@@ -9,7 +10,7 @@ export function TvShell({ children, activePath, pageKey, label, hideNavigation, 
   return <div className="tv-shell dark">
     {!hideNavigation ? <nav className="tv-rail" aria-label="Primary navigation" data-tv-region="navigation">
       <span className="tv-wordmark">wadi</span>
-      {navItems.filter(item => item.path !== '/channels').map(({ path, label: name, icon: Icon }) => <button type="button" key={path}
+      {navItems.filter(item => item.path !== '/channels').map(({ path, label: name, icon: Icon }) => path === '/settings' ? <ProfileMenu key={path} active={activePath === path} tv /> : <button type="button" key={path}
         data-tv-home={path === '/home' ? '' : undefined} aria-current={activePath === path ? 'page' : undefined} onClick={() => onNavigate(path)}>
         <Icon aria-hidden="true" /><span>{name}</span>
       </button>)}

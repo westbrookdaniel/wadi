@@ -91,7 +91,7 @@ it('opens subtitle preview and exposes an explicit title reset alongside outline
   expect(screen.getByLabelText('Subtitle preview')).toBeInTheDocument()
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Outline weight' }), { target: { value: '3' } })
   expect(input.onSubtitleOutlineWidthChange).toHaveBeenCalledWith(3)
-  fireEvent.click(screen.getByRole('button', { name: 'Use device defaults' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Use my defaults' }))
   expect(input.onUseDefaults).toHaveBeenCalledOnce()
 })
 

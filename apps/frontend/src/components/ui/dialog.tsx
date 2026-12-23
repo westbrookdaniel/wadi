@@ -83,6 +83,22 @@ function DialogContent({
   )
 }
 
+/**
+ * For a dialog opened from code, without a DialogTrigger inside it. Radix only returns focus to a
+ * trigger, so this one remembers what had focus and gives it back.
+ */
+function ReturnFocusDialogContent(props: React.ComponentProps<typeof DialogContent>) {
+  const opener = React.useRef<Element | null>(null)
+  return <DialogContent {...props}
+    onOpenAutoFocus={() => { opener.current = document.activeElement }}
+    onCloseAutoFocus={event => {
+      const element = opener.current
+      if (!(element instanceof HTMLElement) || !element.isConnected || element === document.body) return
+      event.preventDefault()
+      element.focus()
+    }} />
+}
+
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -156,6 +172,7 @@ export {
   Dialog,
   DialogClose,
   DialogContent,
+  ReturnFocusDialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,

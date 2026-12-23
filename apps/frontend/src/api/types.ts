@@ -60,6 +60,8 @@ export type AddonRecord = {
   config: Record<string, unknown> | null
   installed_at: string
   updated_at: string
+  last_failed_at?: string | null
+  last_error?: string | null
 }
 
 export type AddonPreview = {
@@ -273,3 +275,5 @@ export type PlayerPreferences = {
 }
 
 export type PlayerOverride = Partial<PlayerPreferences>
+
+export type SubtitleStyle = { [Key in 'subtitle_size' | 'subtitle_text_color' | 'subtitle_background_color' | 'subtitle_background_opacity' | 'subtitle_outline_color' | 'subtitle_outline_width' | 'subtitle_outline_style' | 'subtitle_font_family']: Required<PlayerPreferences>[Key] }

@@ -1,8 +1,8 @@
 import { episodeCatalogSchema } from '@/features/media/detail/episode-catalog'
 import { parseStreamMetadata } from '@/features/media/detail/stream-metadata'
-import { resetDeviceOverride, devicePlayback, saveDevicePlayback, devicePlayer, saveDevicePlayer, deviceOverride, saveDeviceOverride } from '@/store/playback-settings'
+import { resetDeviceOverride, devicePlayback, saveDevicePlayback, devicePlayer, rememberSubtitleStyle, rememberedSubtitleStyle, subtitleStyleOf, deviceOverride, saveDeviceOverride } from '@/store/playback-settings'
 import { useAppStore } from '@/store/app-store'
-import type { PlayerOverride, PlayerPreferences, SubtitleInfo, WatchProgressRequest } from './types'
+import type { PlayerOverride, PlayerPreferences, SubtitleInfo, SubtitleStyle, WatchProgressRequest } from './types'
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
 
 import { ApiError, apiRequest } from '@/api/client'
@@ -43,7 +43,7 @@ const libraryChanged = <T>(request: Promise<T>, title?: { type: string; id: stri
   .finally(markLibraryChanged)
 
 export const queryKeys = {
-  playerDefaults: ['player-defaults'] as const,
+  get playerDefaults() { return scopedKey(['player-defaults']) },
   playerOverride: (type: string, id: string, profileId = useAppStore.getState().activeProfileId) => scopedKey(['player-override', type, id, profileId]),
   subtitles: (type: string, id: string, context: Record<string, string> = {}) => scopedKey(['subtitles', type, id, context]),
   get me() { return scopedKey(['me']) },
@@ -339,6 +339,11 @@ export function configureAddon(addonId: string, config: Record<string, unknown>)
   })
 }
 
+/** Asks the addon for its manifest now, and records whether it answered. */
+export function checkAddon(addonId: string) {
+  return apiRequest<AddonRecord>(`/api/addons/${addonId}/check`, { method: 'POST', body: {} })
+}
+
 export function deleteAddon(addonId: string) {
   return apiRequest<null>(`/api/addons/${addonId}`, { method: 'DELETE' })
 }
@@ -379,10 +384,12 @@ export function deleteListItem(listId: string, itemId: string) {
   return libraryChanged(apiRequest<null>(`/api/lists/${listId}/items/${itemId}`, { method: 'DELETE' }))
 }
 
-export function updateBrowseLayout(layout: BrowseLayout) {
+export function updateBrowseLayout(layout: BrowseLayout, profileId = useAppStore.getState().activeProfileId) {
   return apiRequest<BrowseLayout>('/api/settings/browse-layout', {
     method: 'PUT',
     body: layout,
+    profileId,
+    keepalive: true,
   })
 }
 
@@ -461,10 +468,40 @@ export type SubtitleQueryContext = {
 }
 
 
-export const playerDefaultsQuery = queryOptions({
-  queryKey: queryKeys.playerDefaults,
-  queryFn: () => devicePlayer('wadi.device.player.v1', () => apiRequest<PlayerPreferences>('/api/settings/player-defaults')),
+const devicePlayerDefaults = () => devicePlayer('wadi.device.player.v1', () => apiRequest<PlayerPreferences>('/api/settings/player-defaults'))
+const subtitleStylePath = (profileId: string) => `/api/profiles/${encodeURIComponent(profileId)}/subtitle-style`
+
+/** Subtitle style follows the profile. Until it saves one, this device's earlier style applies. */
+export const subtitleStyleQuery = (profileId = useAppStore.getState().activeProfileId) => queryOptions({
+  queryKey: scopedKey(['subtitle-style', profileId]),
+  queryFn: async ({ signal }) => {
+    const [device, saved] = await Promise.all([
+      devicePlayerDefaults(),
+      profileId ? apiRequest<{ style: SubtitleStyle | null }>(subtitleStylePath(profileId), { signal, profileId }) : { style: null },
+    ])
+    rememberSubtitleStyle(profileId, saved.style)
+    return { style: saved.style, device: subtitleStyleOf(device) }
+  },
 })
+export async function updateSubtitleStyle(profileId: string, style: SubtitleStyle | null) {
+  const saved = await apiRequest<{ style: SubtitleStyle | null }>(subtitleStylePath(profileId), { method: style ? 'PUT' : 'DELETE', body: style ?? undefined, profileId, keepalive: true })
+  rememberSubtitleStyle(profileId, saved.style)
+  return saved.style
+}
+
+/** What the player starts from. The rest (speed, delay, languages) stays on this device. */
+export const playerDefaultsQuery = () => {
+  const profileId = useAppStore.getState().activeProfileId
+  return queryOptions({
+    queryKey: queryKeys.playerDefaults,
+    queryFn: async ({ client }): Promise<PlayerPreferences> => {
+      const device = await devicePlayerDefaults()
+      // Playback must not wait on, or lose its style to, a failed settings request.
+      const style = profileId ? await client.fetchQuery({ ...subtitleStyleQuery(profileId), retry: false }).then(result => result.style, () => rememberedSubtitleStyle(profileId)) : null
+      return { ...device, ...style }
+    },
+  })
+}
 
 export const playerOverrideQuery = (mediaType: string, mediaId: string, enabled = true, profileId = useAppStore.getState().activeProfileId) =>
   queryOptions({
@@ -507,12 +544,6 @@ export const subtitlesQuery = (
   })
 }
 
-
-export async function updatePlayerDefaults(payload: PlayerOverride) {
-  const current = await devicePlayer('wadi.device.player.v1', () => apiRequest<PlayerPreferences>('/api/settings/player-defaults'))
-  return saveDevicePlayer('wadi.device.player.v1', { ...current, ...payload })
-}
-
 function deviceOverrideKey(mediaType: string, mediaId: string, profileId: string | null) {
   return JSON.stringify(['wadi.device.override.v1', profileId, mediaType, mediaId])
 }
@@ -552,7 +583,7 @@ function normalizeSubtitleQueryContext(context: SubtitleQueryContext | undefined
 }
 
 export async function reorderAddons(ids: string[]) {
-  return apiRequest<ApiListResponse<AddonRecord>>('/api/addons/order', { method: 'PUT', body: { ids } })
+  return apiRequest<ApiListResponse<AddonRecord>>('/api/addons/order', { method: 'PUT', body: { ids }, keepalive: true })
 }
 
 export function resetPlayerOverride(mediaType: string, mediaId: string, profileId = useAppStore.getState().activeProfileId) {

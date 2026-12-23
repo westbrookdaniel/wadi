@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { browseLayoutQuery, queryKeys, updateBrowseLayout } from '@/api/queries'
 import type { BrowseLayout } from '@/api/types'
 import { normalizeBrowseLayout } from '@/features/catalog/browse-layout'
+import { flushAutosaves } from '@/lib/autosave'
 
 /**
  * What a profile wants made for it. Stored in the Home layout:
@@ -40,7 +41,11 @@ export function useMadeForYou() {
   const layout = useQuery(browseLayoutQuery())
   const save = useMutation({
     scope: { id: 'made-for-you' },
-    mutationFn: async (change: Partial<MadeForYou>) => updateBrowseLayout(writeMadeForYou(normalizeBrowseLayout(await queryClient.fetchQuery(browseLayoutQuery())), change)),
+    mutationFn: async (change: Partial<MadeForYou>) => {
+      // A change made in Settings a moment ago may still be on its way; build on it.
+      await flushAutosaves()
+      return updateBrowseLayout(writeMadeForYou(normalizeBrowseLayout(await queryClient.fetchQuery(browseLayoutQuery())), change))
+    },
     onSuccess: saved => queryClient.setQueryData(queryKeys.browseLayout, saved),
   })
   return { choices: layout.data ? readMadeForYou(layout.data) : null, isLoading: layout.isLoading, update: save.mutate, isSaving: save.isPending, error: save.error }

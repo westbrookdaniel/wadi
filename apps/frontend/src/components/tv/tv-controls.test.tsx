@@ -298,7 +298,7 @@ it('edits subtitle outline in a modal, returns focus, and explicitly resets titl
   fireEvent.click(screen.getByRole('button', { name: '3px outline' }))
   expect(input.onSubtitleOutlineWidthChange).toHaveBeenCalledWith(3)
   await waitFor(() => expect(screen.getByRole('button', { name: 'Outline weight' })).toHaveFocus())
-  const reset = screen.getByRole('button', { name: 'Use device defaults' })
+  const reset = screen.getByRole('button', { name: 'Use my defaults' })
   reset.focus()
   fireEvent.keyDown(reset, { key: 'Enter', repeat: true })
   expect(input.onUseDefaults).not.toHaveBeenCalled()

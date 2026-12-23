@@ -84,3 +84,31 @@ it('does not save subtitles as off when an appearance edit is made with no avail
     expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ subtitles_enabled: true, subtitle_language: 'spa' })
   } finally { hook.unmount(); client.clear(); useAppStore.getState().setActiveProfileId(null); localStorage.clear() }
 })
+
+it('starts from the profile’s subtitle style, then this device’s, and keeps a title’s own choice', async () => {
+  localStorage.clear()
+  const { subtitle_size, subtitle_text_color, subtitle_background_color, subtitle_background_opacity, subtitle_outline_color, subtitle_outline_style, subtitle_font_family } = defaults
+  const style = { subtitle_size, subtitle_text_color, subtitle_background_color, subtitle_background_opacity, subtitle_outline_color, subtitle_outline_width: 2, subtitle_outline_style, subtitle_font_family }
+  let answer: () => unknown = () => ({ style: { ...style, subtitle_size: 1.6, subtitle_text_color: '#FFFF00' } })
+  request.mockImplementation(async (path: string) => path.endsWith('/subtitle-style') ? answer() : path.includes('player-override') ? (path.includes('custom') ? { subtitle_size: 0.8 } : {}) : { ...defaults, subtitle_size: 1.3, playback_speed: 1.5 })
+  const open = async (profile: string, title: string) => {
+    useAppStore.getState().setActiveProfileId(profile)
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const hook = renderHook(() => usePlayerPreferences({ mediaType: 'movie', overrideMediaId: title, streamSubtitleList: [] }), { wrapper: ({ children }: PropsWithChildren) => createElement(QueryClientProvider, { client }, children) })
+    await waitFor(() => expect(hook.result.current.playbackState.playbackSpeed).toBe(1.5))
+    const { subtitleSize, subtitleTextColor } = hook.result.current.playbackState
+    hook.unmount(); client.clear()
+    return [subtitleSize, subtitleTextColor]
+  }
+  try {
+    expect(await open('style-a', 'plain')).toEqual([1.6, '#FFFF00'])
+    expect(await open('style-a', 'custom')).toEqual([0.8, '#FFFF00'])
+    // Offline: the last style this profile had, not another profile's or the device's.
+    answer = () => { throw new Error('offline') }
+    expect(await open('style-a', 'plain')).toEqual([1.6, '#FFFF00'])
+    expect(await open('style-b', 'plain')).toEqual([1.3, '#FFFFFF'])
+    // Never saved one: this device's earlier style.
+    answer = () => ({ style: null })
+    expect(await open('style-a', 'plain')).toEqual([1.3, '#FFFFFF'])
+  } finally { useAppStore.getState().setActiveProfileId(null); localStorage.clear() }
+})

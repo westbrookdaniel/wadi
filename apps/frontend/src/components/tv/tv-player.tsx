@@ -141,7 +141,7 @@ export function TvPlayerChrome(props: Props) {
         <TvPicker label="Outline weight" value={String(props.subtitleOutlineWidth ?? 1.5)} options={[0, 0.5, 1, 1.5, 2, 3, 4, 6].map(value => ({ value: String(value), label: `${value}px outline` }))} onChange={value => props.onSubtitleOutlineWidthChange?.(Number(value))} />
         <TvPicker label="Outline colour" value={props.subtitleOutlineColor ?? '#000000'} options={[['#000000', 'Black'], ['#FFFFFF', 'White'], ['#808080', 'Grey'], ['#FFFF00', 'Yellow']].map(([value, label]) => ({ value, label }))} onChange={value => props.onSubtitleOutlineColorChange?.(value)} />
         <TvPicker label="Border style" value={props.subtitleOutlineStyle ?? 'outline'} options={[{ value: 'outline', label: 'Outline' }, { value: 'shadow', label: 'Shadow' }]} onChange={value => props.onSubtitleOutlineStyleChange?.(value)} />
-        <button type="button" onClick={props.onUseDefaults}>Use device defaults</button>
+        <button type="button" onClick={props.onUseDefaults}>Use my defaults</button>
       </DialogContent>
     </Dialog>
   </div>

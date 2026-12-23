@@ -42,5 +42,8 @@ export const appNavigationList = "grid gap-3 max-[800px]:flex max-[800px]:gap-1.
 export const appNavigationItem =
   "size-13 rounded-full text-muted-foreground transition-[color,background-color,transform] duration-200 ease-out hover:bg-muted hover:text-foreground max-[800px]:size-12 [&_svg]:size-6 [&_svg]:transition-[transform,stroke-width] [&_svg]:duration-200 [&_svg]:ease-out";
 
+// Settings fill the page and set their own widths.
+export const settingsPadding = "px-7 py-9 max-[800px]:p-[22px]";
+
 export const appPage =
   "app-page ml-[104px] min-h-svh max-[800px]:ml-0 max-[800px]:mb-[72px] max-[800px]:min-h-[calc(100svh-72px)]";
