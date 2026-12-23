@@ -21,7 +21,7 @@ describe('the words for a source', () => {
 
 it.each([
   ['a file name', { title: 'Paper.Lanterns.First.Cut.DDP5.1.mkv' }, 'Paper Lanterns First Cut DDP5.1'],
-  ['decoration and figures', { title: '🔥✨ [RD+] Paper Lanterns | First cut ✨\n👤 12 seeders 💾 4.1 GB\n🇬🇧' }, 'Paper Lanterns | First cut'],
+  ['decoration and figures', { title: '🔥✨ [RD+] ✦ Paper Lanterns || First cut ✨\n👤 12 seeders 💾 4.1 GB\n🇬🇧' }, 'Paper Lanterns | First cut'],
   ['several lines', { title: 'Paper Lanterns\nDirector commentary\nThird line' }, 'Paper Lanterns · Director commentary'],
   ['only figures, then a name', { title: '💾 4.1 GB', name: 'Example\nCopy A' }, 'Copy A'],
   ['a plain title', { title: 'QA 1' }, 'QA 1'],

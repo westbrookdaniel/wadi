@@ -1,7 +1,7 @@
-import { Captions, ChevronRight, Gauge, Languages, RotateCw, Shuffle, type LucideIcon } from 'lucide-react'
+import { Captions, ChevronRight, Gauge, Languages, RotateCw, Shuffle, X, type LucideIcon } from 'lucide-react'
 import { useMemo } from 'react'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogDescription, DialogTitle, ReturnFocusDialogContent } from '@/components/ui/dialog'
+import { Dialog, DialogClose, DialogDescription, DialogTitle, ReturnFocusDialogContent } from '@/components/ui/dialog'
 import { SettingsSelect } from '@/components/ui/settings-select'
 import type { RankedSource } from '../auto-pick'
 import { failureDetail } from '../provider-status'
@@ -35,7 +35,7 @@ type Props = {
 export function SourceDrawer(props: Props) {
   return <Dialog modal={false} open={props.open} onOpenChange={props.onOpenChange}>
     {/* The video beside it stays in use, so pressing that doesn't close this. */}
-    <ReturnFocusDialogContent className="dark player-sheet source-drawer" onInteractOutside={event => event.preventDefault()}>
+    <ReturnFocusDialogContent className="dark player-sheet source-drawer" showCloseButton={false} onInteractOutside={event => event.preventDefault()}>
       <Contents {...props} />
     </ReturnFocusDialogContent>
   </Dialog>
@@ -52,6 +52,7 @@ function Contents({ sources, ranked, playing, status, failures, language, qualit
     <div className="source-drawer-title">
       <DialogTitle>Sources</DialogTitle>
       <Button type="button" variant="ghost" size="icon" aria-label="Look for sources again" disabled={sources.isFetching} onClick={() => void sources.refetch()}><RotateCw aria-hidden="true" /></Button>
+      <DialogClose asChild><Button type="button" variant="ghost" size="icon" aria-label="Close"><X aria-hidden="true" /></Button></DialogClose>
     </div>
     <DialogDescription className="sr-only">Another source carries on from the same place.</DialogDescription>
     <SourceRow stream={playing} addon={addonOf(playing)} note={status} />

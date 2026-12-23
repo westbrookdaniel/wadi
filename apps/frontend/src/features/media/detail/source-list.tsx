@@ -127,7 +127,7 @@ function AddonChips({ sources, selected, onSelect }: { sources: Sources; selecte
       <button type="button" aria-label={`All addons, ${sourceCount(sources.data.length)}`} aria-pressed={!selected} onClick={() => onSelect(everything)}><span className="max-[800px]:hidden">All</span>{sources.data.length}</button>
       {sources.addons.map(({ addon, name, state, message, onRetry }) => {
         const count = counts.get(addon.id) ?? 0, failed = state === 'failed', idle = !failed && !count
-        return <button key={addon.id} type="button" data-failed={failed || undefined} title={failed ? `${name}: ${message}` : name} aria-pressed={failed ? undefined : selected === addon.id} aria-disabled={idle || undefined}
+        return <button key={addon.id} type="button" data-failed={failed || undefined} data-empty={idle && state === 'done' || undefined} title={failed ? `${name}: ${message}` : name} aria-pressed={failed ? undefined : selected === addon.id} aria-disabled={idle || undefined}
           aria-label={failed ? `Retry ${name}` : state === 'searching' ? `${name}, still searching` : `${name}, ${sourceCount(count)}`}
           onClick={() => { if (failed) onRetry(); else if (!idle) onSelect(selected === addon.id ? everything : addon.id) }}>
           <AddonAvatar manifest={addon.manifest} sourceUrl={addon.source_url} fallback={name} className="size-[22px] rounded-md" />

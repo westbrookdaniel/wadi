@@ -1335,7 +1335,7 @@ function DesktopPlayerChrome({
               {onOpenSources ? <TooltipButton label="Sources">
                 <Button variant="ghost" size="sm" type="button" onClick={onOpenSources} aria-label="Sources" aria-haspopup="dialog" aria-expanded={Boolean(sourcesOpen)}
                   className="h-8 rounded-full text-white hover:bg-white/14 focus-visible:ring-white/30 aria-expanded:text-primary">
-                  <Layers aria-hidden="true" className="size-4" />{sourceLabel ? <span className="text-[11px]">{sourceLabel}</span> : null}
+                  <Layers aria-hidden="true" className="size-4" />{sourceLabel ? <span className="text-[11px] max-[620px]:hidden">{sourceLabel}</span> : null}
                 </Button>
               </TooltipButton> : null}
               <CopyStreamLink url={streamLink} />
