@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { createApp } from './main.js';
 import { library, poolCatalogs } from './library.js';
 import { viewerDay } from './picks.js';
-import { testDatabase } from './test-database.js';
+import { testDatabase, testInvite } from './test-database.js';
 
 async function listen(server) { server.listen(0, '127.0.0.1'); await once(server, 'listening'); return `http://127.0.0.1:${server.address().port}`; }
 async function harness(t, provider) {
@@ -13,6 +13,7 @@ async function harness(t, provider) {
   const { app, db } = createApp({ database: await testDatabase(t), allowPrivateAddons: true, sendVerificationEmail: async value => { code = value.code; } });
   const server = createServer(app), base = await listen(server), upstream = createServer(provider), origin = await listen(upstream);
   t.after(async () => { for (const item of [server, upstream]) { item.closeAllConnections(); item.close(); } await db.close(); });
+  const invite = await testInvite(db);
   const account = async email => {
     let token, profile;
     const request = async (path, method = 'GET', body, status = 200) => {
@@ -20,7 +21,7 @@ async function harness(t, provider) {
       const text = await response.text(); assert.equal(response.status, status, `${method} ${path}: ${text}`);
       return text && response.status !== 204 ? JSON.parse(text) : null;
     };
-    const pending = await request('/api/auth/register', 'POST', { email, password: 'local-picks-test' }, 202);
+    const pending = await request('/api/auth/register', 'POST', { email, password: 'local-picks-test', invite }, 202);
     const auth = await request('/api/auth/verify-email', 'POST', { challenge: pending.challenge, code }); token = auth.token;
     return { request, main: auth.active_profile_id, as: id => { profile = id; } };
   };

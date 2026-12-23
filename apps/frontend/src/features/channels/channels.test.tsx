@@ -209,7 +209,16 @@ describe('watching', () => {
     watch(); await player(); act(() => drive({ status: 'ready', duration: 2700, currentTime: 1800 })); act(() => endProgramme())
     await waitFor(() => expect(screen.getByTestId('player').dataset.video).toMatch(/^Signal/)); expect(screen.getByTestId('player').dataset.start).toBe('0')
   })
+  it('goes on even when a report is never answered', async () => {
+    const limit = new AbortController(); vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal)
+    api.mockImplementation((base => (path: string, options?: { signal?: AbortSignal }) => path.endsWith('/playing')
+      ? new Promise((_, reject) => { options?.signal?.addEventListener('abort', () => reject(new Error('Too slow')), { once: true }) }) : base(path, options))(api.getMockImplementation()!))
+    watch(); await player(); act(() => drive({ status: 'ready', duration: 2700, currentTime: 2690 })); act(() => endProgramme())
+    await waitFor(() => expect(sent('/playing')).toHaveLength(1)); await wait(50); act(() => limit.abort())
+    await waitFor(() => expect(screen.getByTestId('player').dataset.video).toMatch(/^Signal/)); vi.restoreAllMocks()
+  })
   it('marks an episode watched at the end only when at least half was seen', async () => {
+    channels[2].items[0] = show('Orchard', 0, 1)
     watch('c3', { startOver: true }); await player()
     act(() => drive({ status: 'ready', duration: 40, currentTime: 0 }))
     for (let time = 2; time <= 38; time += 2) act(() => drive({ currentTime: time }))
@@ -219,6 +228,16 @@ describe('watching', () => {
     watch(); await player(); act(() => drive({ status: 'ready', duration: 1840, currentTime: 1800 }))
     for (let time = 1802; time <= 1838; time += 2) act(() => drive({ currentTime: time }))
     await wait(50); expect(sent('watch').some(([, options]) => options?.body?.watched)).toBe(false)
+  })
+  it('stops at a short notice from a provider instead of running through the channel, and keeps nothing from it', async () => {
+    watch('foryou', { startOver: true }); await player()
+    act(() => drive({ status: 'ready', duration: 62, currentTime: 0 }))
+    for (let time = 2; time <= 60; time += 2) act(() => drive({ currentTime: time }))
+    act(() => endProgramme())
+    expect(await screen.findByText('Lantern can’t be played right now')).toBeInTheDocument()
+    expect(sent('/playing')).toHaveLength(0); expect(sent('watch').some(([, options]) => options?.body?.watched)).toBe(false)
+    expect(sent('/api/stream').some(([path]) => /low/i.test(path))).toBe(false)
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' })); expect((await player()).dataset.video).toMatch(/^Lantern/)
   })
   it('says plainly when no source works, and offers what is next or another channel', async () => {
     streams = []; watch()

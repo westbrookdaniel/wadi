@@ -22,15 +22,18 @@ export function channelTitles({ db, titles, userAddons, clock = Date.now }) {
     return new Map(rows.reverse().map(row => [lengthKey(row.media_type, row.media_id, row.video_id), row.seconds]));
   }
   /**
-   * Resolve [{type,id,name,poster?}] to Map(key -> title with episodes). `budget.lookups` is shared
+   * Resolve [{type,id,name?,poster?}] to Map(key -> title with episodes). `budget.lookups` is shared
    * between calls. `pending` counts titles that still need a lookup nobody has made.
    */
   async function resolve(user, wanted, { deadline, budget }) {
     const unique = [...new Map(wanted.map(title => [keyOf(title.type, title.id), title])).values()], ids = unique.map(title => title.id);
-    const load = async () => ({
-      facts: new Map((await db.all('SELECT media_type,media_id,facts_json,attempted_at FROM title_facts WHERE user_id=? AND media_id=ANY(?::text[])', user.id, ids)).map(row => [keyOf(row.media_type, row.media_id), row])),
-      episodes: Map.groupBy(await db.all("SELECT addon_id,media_id,episodes_json,fetched_at FROM episode_catalogs WHERE user_id=? AND media_type='series' AND media_id=ANY(?::text[])", user.id, ids), row => row.media_id),
-    });
+    const load = async () => {
+      const [facts, episodes] = await Promise.all([
+        db.all('SELECT media_type,media_id,facts_json,attempted_at FROM title_facts WHERE user_id=? AND media_id=ANY(?::text[])', user.id, ids),
+        db.all("SELECT addon_id,media_id,episodes_json,fetched_at FROM episode_catalogs WHERE user_id=? AND media_type='series' AND media_id=ANY(?::text[])", user.id, ids),
+      ]);
+      return { facts: new Map(facts.map(row => [keyOf(row.media_type, row.media_id), row])), episodes: Map.groupBy(episodes, row => row.media_id) };
+    };
     let saved = await load();
     const now = clock();
     const needs = title => {
@@ -38,7 +41,7 @@ export function channelTitles({ db, titles, userAddons, clock = Date.now }) {
       const rested = !tried || now - Date.parse(tried.attempted_at) > 3600000;
       if (title.type === 'movie') return !tried?.facts_json && !title.runtime && (!tried || now - Date.parse(tried.attempted_at) > 7 * DAY) ? 'now' : null;
       const rows = saved.episodes.get(title.id);
-      if (!rows) return rested ? 'now' : null;
+      if (!rows || !title.name && !tried?.facts_json) return rested ? 'now' : null;
       return rested && rows.every(row => now - Date.parse(row.fetched_at) > 2 * DAY) ? 'soon' : null;
     };
     const queue = ['now', 'soon'].flatMap(when => unique.filter(title => needs(title) === when)).slice(0, budget.lookups);
@@ -50,8 +53,11 @@ export function channelTitles({ db, titles, userAddons, clock = Date.now }) {
       saved = await load();
     }
     const pending = unique.filter(title => needs(title) === 'now').length;
-    const watched = Map.groupBy(await db.all("SELECT media_id,video_id,watched,position_seconds,updated_at FROM watch_states WHERE user_id=? AND profile_id=? AND media_type IN ('movie','series') AND media_id=ANY(?::text[])", user.id, user.profile_id, ids), row => row.media_id);
-    const measured = await lengths(user, ids);
+    const [states, measured] = await Promise.all([
+      db.all("SELECT media_id,video_id,watched,position_seconds,updated_at FROM watch_states WHERE user_id=? AND profile_id=? AND media_type IN ('movie','series') AND media_id=ANY(?::text[])", user.id, user.profile_id, ids),
+      lengths(user, ids),
+    ]);
+    const watched = Map.groupBy(states, row => row.media_id);
     const result = new Map();
     for (const title of unique) {
       const key = keyOf(title.type, title.id), row = saved.facts.get(key);

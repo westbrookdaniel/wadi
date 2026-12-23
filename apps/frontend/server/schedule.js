@@ -113,9 +113,9 @@ function whereUpTo(lane, { items, reached }) {
 
 /**
  * Carry a schedule on until `until`. `reuse` holds programmes that were already planned:
- * they keep their order and only their times are worked out again.
+ * they keep their order and only their times are worked out again. New ids come after `lastId`.
  */
-export function fillSchedule({ items: kept, aired }, { lanes, timeZone, salt, now, until, reuse = [], gaps = true }) {
+export function fillSchedule({ items: kept, aired }, { lanes, timeZone, salt, now, until, reuse = [], gaps = true, lastId = 0 }) {
   const items = [...kept], known = [...kept, ...reuse];
   const context = { salt, items: known, aired, reached: new Map(known.filter(item => end(item) > now).map(item => [item.key, item.video])) };
   const pickers = new Map(lanes.map(({ shows, ...lane }) => {
@@ -128,9 +128,9 @@ export function fillSchedule({ items: kept, aired }, { lanes, timeZone, salt, no
       return pick(gap);
     }];
   }));
-  let nextId = Math.max(0, ...known.map(item => item.id)) + 1;
+  let nextId = Math.max(lastId, ...known.map(item => item.id)) + 1;
   // Nothing is on when the schedule ran out while nobody was looking.
-  const last = items.length && end(items.at(-1)) > now ? items.at(-1) : undefined;
+  const last = items.length && end(items.at(-1)) >= now ? items.at(-1) : undefined;
   let cursor = last ? end(last) : now;
   const add = (lane, programme, slot = {}) => {
     const { watched: _watched, ...rest } = programme;
@@ -146,8 +146,9 @@ export function fillSchedule({ items: kept, aired }, { lanes, timeZone, salt, no
   const slots = lanes.filter(lane => lane.days);
   const unfinished = last?.left > 0 && slots.find(slot => slot.id === last.lane);
   if (unfinished) playSlot(unfinished, last.at, last.left);
-  // A slot that fell due during the last programme still plays, only late.
-  const due = slotTimes(slots, timeZone, last ? Math.min(last.start + 1, now) : now, until).filter(({ slot, at }) => (!last || at > last.start) && !kept.some(item => item.lane === slot.id && item.at === at));
+  // A slot that fell due during the last programme still plays, only late. When that programme is itself a late slot, so do those queued behind it.
+  const from = last ? last.at ?? last.start + 1 : now;
+  const due = slotTimes(slots, timeZone, from, until).filter(({ slot, at }) => !kept.some(item => item.lane === slot.id && item.at === at));
   while (cursor < until && items.length < MAX_ITEMS) {
     if (due.length && due[0].at <= cursor + EARLY) { const { slot, at } = due.shift(); playSlot(slot, at, slot.count); continue; }
     const programme = pickers.get('main')(due.length ? due[0].at - cursor : Infinity);

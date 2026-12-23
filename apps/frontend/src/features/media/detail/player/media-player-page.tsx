@@ -187,6 +187,7 @@ export function MediaPlayerPage({
   const [castUnavailableReason, setCastUnavailableReason] = useState<string | null>(null)
   const castStartPosition = useRef(channel?.startAt ?? 0)
   const [castState, setCastState] = useState<CastStateData>({})
+  const [castUrl, setCastUrl] = useState<string>()
   const [episodeSheetOpen, setEpisodeSheetOpen] = useState(false)
   const [selectedSwapSeason, setSelectedSwapSeason] = useState<number | null>(activeTarget.episodeContext?.season ?? null)
   const [pendingEpisode, setPendingEpisode] = useState<Episode | null>(null)
@@ -485,7 +486,11 @@ export function MediaPlayerPage({
         autoplay: true,
         time: castStartPosition.current,
       },
-    }).then(() => pauseLocal()).catch((error: unknown) => {
+    }).then(() => {
+      // Until now the TV was still talking about the programme before.
+      if (activeTarget.channel) { setCastState({}); setCastUrl(activeStream.url) }
+      pauseLocal()
+    }).catch((error: unknown) => {
       setCastUnavailableReason(error instanceof Error ? error.message : "Unable to cast this stream")
       castTransport.endCurrentSession()
     })
@@ -502,7 +507,7 @@ export function MediaPlayerPage({
     propsToObserve.forEach((propName) => {
       void castTransport.sendMessage({ type: "observeProp", propName })
     })
-  }, [activeStream.url, castConnected, castTransport, channelSubtitlesLoading, pauseLocal, streamSubtitleList])
+  }, [activeStream.url, activeTarget.channel, castConnected, castTransport, channelSubtitlesLoading, pauseLocal, streamSubtitleList])
 
   useEffect(() => {
     if (!castConnected) return
@@ -827,7 +832,7 @@ export function MediaPlayerPage({
             onTryAnother={() => { recovery.tryAnother() }} keepFamily={keepFamily} onKeepFamily={keep => { setFamilyChoice(profileId, activeTarget, keep); if (keep) rememberFamily(profileId, activeTarget, activeStream) }} />
           {recovery.exhausted && !failed && !opening ? <div className="absolute inset-x-4 top-24 z-[6] rounded bg-black/80 p-3 text-sm" role="status">{recovery.notice}<Button className="ml-3" onClick={() => setSourceSheetOpen(true)}>Choose source</Button></div> : null}
           {upNext && autoSettings.autoplayNext && (tvMode || externalPreferences.data?.stream_action === 'internal') ? <NextEpisodePrompt key={upNext.id} episode={upNext} seconds={autoSettings.countdownSeconds} paused={autoSettings.nextEpisodeLeadSeconds > 0 && player.state.currentTime < player.state.duration - 2 && (!player.state.playing || player.state.status !== 'ready')} onCancel={() => setUpNext(null)} onContinue={() => { setPendingEpisode(upNext); setUpNext(null); setEpisodeSheetOpen(true) }} /> : null}
-          {channel?.render({ state: effectiveState, seek: onSeek, controlsVisible: controlsVisible || !player.state.playing, failed: recovery.exhausted || Boolean(player.state.error) && !autoSettings.autoRecover, casting: castConnected })}
+          {channel?.render({ state: castConnected && castUrl !== activeStream.url ? { ...player.state, duration: 0 } : effectiveState, seek: onSeek, controlsVisible: controlsVisible || !player.state.playing, failed: recovery.exhausted || Boolean(player.state.error) && !autoSettings.autoRecover, casting: castConnected })}
           <Dialog open={episodeSheetOpen} onOpenChange={open => { setEpisodeSheetOpen(open); if (!open) setPendingEpisode(null) }}>
             <DialogContent
               showCloseButton

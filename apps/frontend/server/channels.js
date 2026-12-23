@@ -8,7 +8,9 @@ import { readyChannels } from './ready-channels.js';
 import { fillSchedule, keepUntilNow, pruneSchedule, retime, shiftSchedule } from './schedule.js';
 
 const HOUR = 3600, DAY = 24 * HOUR;
-const AHEAD = 7 * DAY, TOP_UP = 6 * DAY, MAX_CHANNELS = 30, MAX_TITLES = 50;
+const MAX_CHANNELS = 30, MAX_TITLES = 50;
+/** How far ahead to plan, topped up a day before that is used up. A channel that waits is saved every few seconds while it plays, and its time only passes then. */
+const aheadOf = config => config.mode === 'waits' ? 2 * DAY : 7 * DAY;
 const COLOURS = ['amber', 'green', 'blue', 'coral', 'violet', 'pink', 'teal'];
 const FOR_YOU = 'for-you';
 
@@ -43,7 +45,12 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
   const endOf = record => { const last = lastItem(record); return last ? last.start + last.seconds : 0; };
 
   // --- Saved channels ---------------------------------------------------------------------
-  const wanted = async user => madeForYou((await db.get('SELECT browse_layout_json AS value FROM user_settings WHERE user_id=? AND profile_id=?', user.id, user.profile_id))?.value).channels;
+  /** Whether this profile wants ready channels, and a mark that changes when it finishes an episode. */
+  const viewer = async user => {
+    const row = await db.get(`SELECT (SELECT browse_layout_json FROM user_settings WHERE user_id=? AND profile_id=?) AS layout,
+      (SELECT count(*)||' '||max(updated_at) FROM watch_states WHERE user_id=? AND profile_id=? AND watched=1) AS progress`, user.id, user.profile_id, user.id, user.profile_id);
+    return { ready: madeForYou(row.layout).channels, progress: row.progress };
+  };
   const parse = row => ({ ...row, config: JSON.parse(row.config_json), record: row.schedule_json ? JSON.parse(row.schedule_json) : null });
   const all = async (user, ready) => (await db.all(`SELECT c.*,s.schedule_json,s.revision FROM channels c LEFT JOIN channel_schedules s ON s.channel_id=c.id WHERE c.profile_id=? AND c.user_id=? ${ready ? '' : "AND c.kind='own'"} ORDER BY c.number`, user.profile_id, user.id)).map(parse);
   const own = async (user, id) => { const row = await db.get('SELECT c.*,s.schedule_json,s.revision FROM channels c LEFT JOIN channel_schedules s ON s.channel_id=c.id WHERE c.id=? AND c.profile_id=? AND c.user_id=?', id, user.profile_id, user.id); return row ? parse(row) : fail(404, 'Channel not found'); };
@@ -58,19 +65,20 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
   const freeNumber = (taken, from = 1) => { let number = from; while (taken.has(number)) number++; return number; };
 
   // --- Building ---------------------------------------------------------------------------
-  /** Watchlists stand for whatever is on them today. */
-  async function expand(user, sources) {
-    const lists = new Map();
-    for (const { list } of sources) if (list && !lists.has(list)) {
-      const rows = await db.all("SELECT DISTINCT ON (media_type,media_id) media_type AS type,media_id AS id,title AS name,poster,release_info AS \"releaseInfo\" FROM list_items WHERE list_id=? AND user_id=? AND profile_id=? AND media_type IN ('movie','series') ORDER BY media_type,media_id,created_at LIMIT ?", list, user.id, user.profile_id, MAX_TITLES);
-      lists.set(list, rows.map(row => ({ ...row, poster: row.poster ?? undefined, releaseInfo: row.releaseInfo ?? undefined })));
-    }
-    return [...new Map(sources.flatMap(source => source.list ? lists.get(source.list) : [source]).map(title => [`${title.type}:${title.id}`, title])).values()].slice(0, MAX_TITLES);
+  /** Watchlists stand for whatever is on them today. A long one plays what was added last. */
+  async function listTitles(user, sources) {
+    const ids = [...new Set(sources.flatMap(source => source.list ?? []))];
+    const rows = ids.length ? await db.all(`SELECT * FROM (SELECT *,row_number() OVER (PARTITION BY list_id ORDER BY added DESC,id) AS place FROM (
+      SELECT DISTINCT ON (list_id,media_type,media_id) list_id,media_type AS type,media_id AS id,title AS name,poster,release_info AS "releaseInfo",created_at AS added
+      FROM list_items WHERE list_id=ANY(?::text[]) AND user_id=? AND profile_id=? AND media_type IN ('movie','series') ORDER BY list_id,media_type,media_id,created_at DESC) titles) placed
+      WHERE place<=? ORDER BY place`, ids, user.id, user.profile_id, MAX_TITLES) : [];
+    return Map.groupBy(rows.map(({ type, id, name, poster, releaseInfo, list_id }) => ({ list_id, type, id, name, poster: poster ?? undefined, releaseInfo: releaseInfo ?? undefined })), row => row.list_id);
   }
   async function lanesOf(user, config, limits) {
-    const lanes = [{ id: 'main', order: config.order, titles: await expand(user, config.sources) }];
     // Time slots need a clock that keeps going.
-    if (config.mode === 'going') for (const slot of config.slots) lanes.push({ ...slot, titles: await expand(user, slot.sources) });
+    const planned = [{ id: 'main', order: config.order, sources: config.sources }, ...config.mode === 'going' ? config.slots : []];
+    const lists = await listTitles(user, planned.flatMap(lane => lane.sources));
+    const lanes = planned.map(lane => ({ ...lane, titles: [...new Map(lane.sources.flatMap(source => source.list ? lists.get(source.list) ?? [] : [source]).map(title => [`${title.type}:${title.id}`, title])).values()].slice(0, MAX_TITLES) }));
     const { titles: resolved, pending } = await library.resolve(user, lanes.flatMap(lane => lane.titles), limits);
     return { resolved, pending, lanes: lanes.map(({ titles: sources, sources: _sources, ...lane }) => ({ ...lane, shows: sources.flatMap(source => {
       const title = inSeasons(resolved.get(`${source.type}:${source.id}`), source.seasons);
@@ -93,7 +101,8 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
     if (config.mode === 'waits' && !record?.hold) schedule = { ...schedule, items: schedule.items.slice(-1) };
     let from = now;
     if (config.mode === 'going' && record?.hold) { from = seconds(); schedule = shiftSchedule(schedule, from - now); }
-    schedule = fillSchedule(schedule, { lanes, timeZone: config.timeZone, salt, now: from, until: from + AHEAD });
+    // An id that was planned and dropped is not used again: someone may still be watching it.
+    schedule = fillSchedule(schedule, { lanes, timeZone: config.timeZone, salt, now: from, until: from + aheadOf(config), lastId: record?.schedule.items.at(-1)?.id });
     if (!schedule.items.length) hold = null;
     return { schedule, hold };
   }
@@ -105,8 +114,8 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
     let record = channel.record;
     const built = digest(config), day = today(config);
     const now = record ? clockOf(record) : seconds();
-    const idle = record && !force && record.built === built && !record.pending && endOf(record) >= now + TOP_UP && record.schedule.items.length
-      && (record.hold || record.schedule.items[0].start > now - 2 * DAY) && !(followsProgress(config) && (config.order === 'upTo' || record.day !== day));
+    const idle = record && !force && record.built === built && !record.pending && endOf(record) >= now + aheadOf(config) - DAY && record.schedule.items.length
+      && (record.hold || record.schedule.items[0].start > now - 2 * DAY) && !(followsProgress(config) && record.day !== day) && !(config.order === 'upTo' && record.progress !== limits.progress);
     if (idle) return { channel, pending: 0 };
     const { lanes, resolved, pending } = await lanesOf(user, config, limits);
     const mark = watchedMark(lanes), salt = force || !record ? randomUUID() : record.salt;
@@ -115,7 +124,7 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
     if (fresh) next = plan(record, config, lanes, salt);
     else {
       const schedule = record.hold ? record.schedule : pruneSchedule(record.schedule, now - DAY);
-      next = { hold: record.hold, schedule: endOf(record) < now + TOP_UP ? fillSchedule(schedule, { lanes, timeZone: config.timeZone, salt: `${salt}:${endOf(record)}`, now, until: now + AHEAD }) : schedule };
+      next = { hold: record.hold, schedule: endOf(record) < now + aheadOf(config) - DAY ? fillSchedule(schedule, { lanes, timeZone: config.timeZone, salt: `${salt}:${endOf(record)}`, now, until: now + aheadOf(config) }) : schedule };
     }
     // A waiting channel that follows progress moves on when its programme was finished elsewhere.
     if (next.hold && config.order === 'upTo') {
@@ -123,7 +132,7 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
       while (next.schedule.items.length > 1 && watched.has(`${next.schedule.items[0].key}|${next.schedule.items[0].video}`)) next = advance(next);
     }
     if (config.mode === 'going') next.schedule = pruneSchedule(next.schedule, seconds() - DAY);
-    record = { ...next, names: describe(next.schedule, record?.names, resolved), built, mark, day, salt, pending };
+    record = { ...next, names: describe(next.schedule, record?.names, resolved), built, mark, day, salt, pending, progress: limits.progress };
     return { channel: await saveRecord(user, channel, record), pending };
   }
   const advance = ({ schedule, hold, ...rest }) => ({ ...rest, schedule: schedule.items.length > 1 ? pruneSchedule(schedule, schedule.items[1].start) : schedule, hold: hold && { position: 0 } });
@@ -141,14 +150,14 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
     if (record && !skip && record.mark === mark && record.day === day && !record.pending && record.schedule.items.length > 1) return { channel, pending: 0 };
     // A show taken out of Continue Watching stays out until another episode is seen.
     const recent = new Date(clock() - 60 * DAY * 1000).toISOString();
-    const underWay = shows.filter(show => show.at > recent && !(show.removed > show.at)).slice(0, 3).map(show => ({ type: 'series', id: show.id, name: 'Series' }));
+    const underWay = shows.filter(show => show.at > recent && !(show.removed > show.at)).slice(0, 3).map(show => ({ type: 'series', id: show.id }));
     const offered = picked.slice(0, 10).map(({ facts }) => ({ type: facts.type, id: facts.id, name: facts.name, poster: facts.poster, background: facts.background, releaseInfo: facts.releaseInfo, runtime: facts.runtime }));
     const { titles: resolved, pending } = await library.resolve(user, [...underWay, ...offered], limits);
     const nextUp = underWay.flatMap(({ id }) => {
       const title = inSeasons(resolved.get(`series:${id}`)), from = title?.episodes.findLastIndex(item => item.watched) ?? -1;
       const episode = title?.episodes.slice(from + 1).find(item => !item.watched);
       // Half-seen episodes belong to Continue Watching.
-      return episode && !episode.started ? [{ key: title.key, ...episode, reason: 'Next in a show you’re watching' }] : [];
+      return title?.name && episode && !episode.started ? [{ key: title.key, ...episode, reason: 'Next in a show you’re watching' }] : [];
     });
     const fresh = picked.slice(0, 10).flatMap(({ facts, reason }) => {
       const title = inSeasons(resolved.get(`${facts.type}:${facts.id}`)), episode = title?.episodes.find(item => !item.watched);
@@ -190,6 +199,9 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
       if (row) await db.run('UPDATE channels SET config_json=?,updated_at=? WHERE id=?', JSON.stringify({ ...JSON.parse(row.config_json), sources }), now, row.id);
       else await insert(key, name, colour, sources);
     }
+    // One that can no longer be filled makes way for those that can.
+    const over = extras.filter(row => !made.some(item => item.key === row.ready_key));
+    if (candidates.length && over.length) await db.run('DELETE FROM channels WHERE id=ANY(?::text[])', over.map(row => row.id));
   }
 
   // --- What the app sees ------------------------------------------------------------------
@@ -204,14 +216,14 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
   const present = async (user, channels, ready, pending = 0) => ({ now: seconds(), ready, pending, channels: channels.map(channel => view(channel)) });
 
   app.get('/api/channels', async (req, res) => {
-    const ready = await wanted(req.user);
+    const { ready } = await viewer(req.user);
     res.json(await present(req.user, await all(req.user, ready), ready));
   });
 
   const running = new Map();
   async function refresh(user, day) {
-    const limits = { deadline: Date.now() + budgetMs, budget: { lookups: 10 } };
-    const ready = await wanted(user);
+    const { ready, progress } = await viewer(user);
+    const limits = { deadline: Date.now() + budgetMs, budget: { lookups: 10 }, progress };
     let pending = 0, picked = [];
     if (ready) {
       await makeReady(user, day, limits);
@@ -242,15 +254,24 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
       titles: [...resolved.values()].map(({ key, seasons, episodes }) => ({ key, seasons, missing: !episodes.length })) });
   });
 
+  const owned = async (run, user) => (await run.get("SELECT count(*)::int AS n FROM channels WHERE profile_id=? AND kind='own'", user.profile_id)).n;
+  const checkRoom = async (run, user) => { if (await owned(run, user) >= MAX_CHANNELS) fail(400, `You can have up to ${MAX_CHANNELS} channels`); };
+  /** Numbers are one to a channel. A ready channel that is switched off gives its number up, because nobody can see it there. */
+  async function claimNumber(run, user, number, ready, id = '') {
+    const channels = await run.all('SELECT id,kind,number FROM channels WHERE profile_id=? AND id<>?', user.profile_id, id), holder = channels.find(item => item.number === number);
+    if (!holder) return;
+    if (ready || holder.kind === 'own') fail(409, `Channel ${number} is taken`);
+    await run.run('UPDATE channels SET number=? WHERE id=?', freeNumber(new Set(channels.map(item => item.number))), holder.id);
+  }
   const details = channel => ({ ...view(channel), ...channel.config });
   app.get('/api/channels/:id', async (req, res) => res.json(details(await own(req.user, req.params.id))));
   app.post('/api/channels', async (req, res) => {
-    const { name, number, colour, seed, ...input } = channelSchema.parse(req.body), id = randomUUID(), config = configOf(input);
+    const { name, number, colour, seed, ...input } = channelSchema.parse(req.body), id = randomUUID(), config = configOf(input), { ready } = await viewer(req.user);
     await db.transaction(async tx => {
       // One at a time per profile, so the limit holds.
       await tx.get('SELECT id FROM profiles WHERE id=? FOR UPDATE', req.user.profile_id);
-      if ((await tx.get("SELECT count(*)::int AS n FROM channels WHERE profile_id=? AND kind='own'", req.user.profile_id)).n >= MAX_CHANNELS) fail(400, `You can have up to ${MAX_CHANNELS} channels`);
-      if (await tx.get('SELECT id FROM channels WHERE profile_id=? AND number=?', req.user.profile_id, number)) fail(409, `Channel ${number} is taken`);
+      await checkRoom(tx, req.user);
+      await claimNumber(tx, req.user, number, ready);
       await tx.run("INSERT INTO channels(id,user_id,profile_id,kind,number,name,colour,config_json,updated_at) VALUES(?,?,?,'own',?,?,?,?,?)", id, req.user.id, req.user.profile_id, number, name, colour, JSON.stringify(config), new Date(clock()).toISOString());
     });
     res.status(201).json(details(await build(req.user, await own(req.user, id), seed)));
@@ -263,7 +284,7 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
   const editable = channel => channel.kind === 'own' ? channel : fail(400, 'Keep this channel first to change it');
   app.put('/api/channels/:id', async (req, res) => {
     const { name, number, colour, seed, ...input } = channelSchema.parse(req.body), channel = editable(await own(req.user, req.params.id)), config = configOf(input);
-    if (await db.get('SELECT id FROM channels WHERE profile_id=? AND number=? AND id<>?', req.user.profile_id, number, channel.id)) fail(409, `Channel ${number} is taken`);
+    if (number !== channel.number) await claimNumber(db, req.user, number, (await viewer(req.user)).ready, channel.id);
     await db.run('UPDATE channels SET name=?,number=?,colour=?,config_json=?,updated_at=? WHERE id=?', name, number, colour, JSON.stringify(config), new Date(clock()).toISOString(), channel.id);
     const changed = digest(config) !== digest(channel.config) || seed && seed !== channel.record?.salt;
     const saved = { ...channel, name, number, colour, config };
@@ -288,6 +309,7 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
   app.post('/api/channels/:id/keep', async (req, res) => {
     const channel = await own(req.user, req.params.id);
     if (channel.kind === 'own') return res.json(view(channel));
+    await checkRoom(db, req.user);
     const now = new Date(clock()).toISOString();
     if (channel.ready_key !== FOR_YOU) {
       const zone = configSchema.shape.timeZone.catch('UTC').parse(req.body?.timeZone);
@@ -297,7 +319,6 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
     const names = channel.record?.names ?? {}, sources = [...new Set(channel.record?.schedule.items.map(item => item.key))].flatMap(key => names[key] ? [names[key]] : []);
     if (!sources.length) fail(400, 'There is nothing on this channel to keep yet');
     const id = randomUUID(), taken = new Set((await all(req.user, true)).map(item => item.number));
-    if ((await all(req.user, false)).length >= MAX_CHANNELS) fail(400, `You can have up to ${MAX_CHANNELS} channels`);
     await db.run("INSERT INTO channels(id,user_id,profile_id,kind,number,name,colour,config_json,updated_at) VALUES(?,?,?,'own',?,'My picks','teal',?,?)", id, req.user.id, req.user.profile_id, freeNumber(taken), JSON.stringify(configOf(configSchema.parse({ sources, order: 'upTo', mode: 'waits' }))), now);
     res.status(201).json(view(await build(req.user, await own(req.user, id))));
   });
@@ -305,18 +326,25 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
   /** Sent while a programme plays: its real length once known, and on waiting channels how far it got. Never touches watch history. */
   app.put('/api/channels/:id/playing', async (req, res) => {
     const { item: itemId, position, duration, ended } = z.object({ item: z.number().int(), position: z.number().nonnegative().max(200000), duration: z.number().positive().max(200000).optional(), ended: z.boolean().default(false) }).parse(req.body);
-    const channel = await own(req.user, req.params.id), { record, config } = channel;
-    const item = record?.schedule.items.find(entry => entry.id === itemId);
-    if (!item) return res.json(view(channel));
-    let next = record;
-    const length = duration ? Math.round(duration) : null;
-    if (length >= 60 && length <= 12 * HOUR) {
-      const [type, ...id] = item.key.split(':');
-      await db.run('INSERT INTO measured_lengths(user_id,media_type,media_id,video_id,seconds) VALUES(?,?,?,?,?) ON CONFLICT(user_id,media_type,media_id,video_id) DO UPDATE SET seconds=excluded.seconds', req.user.id, type, id.join(':'), item.video ?? '', length);
-      const lengths = new Map([[`${item.key}|${item.video ?? ''}`, length]]);
-      next = { ...next, schedule: retime(next.schedule, lengths, { slots: config.mode === 'going' ? config.slots : [], timeZone: config.timeZone, now: clockOf(next) }) };
+    const length = duration ? Math.round(duration) : 0;
+    let measured = false;
+    // The guide may be saving this channel too. Losing a position is nothing, but losing the end would play the programme again.
+    for (let tries = 1; ; tries++) {
+      const channel = await own(req.user, req.params.id), { record, config } = channel;
+      const item = record?.schedule.items.find(entry => entry.id === itemId);
+      if (!item) return res.json(view(channel));
+      let next = record;
+      // A minute or two in place of an hour is a provider's notice, not the programme.
+      if (length >= 60 && length <= 12 * HOUR && !(length < 300 && length < item.seconds / 4)) {
+        const [type, ...id] = item.key.split(':');
+        if (!measured) await db.run('INSERT INTO measured_lengths(user_id,media_type,media_id,video_id,seconds) VALUES(?,?,?,?,?) ON CONFLICT(user_id,media_type,media_id,video_id) DO UPDATE SET seconds=excluded.seconds', req.user.id, type, id.join(':'), item.video ?? '', length);
+        measured = true;
+        const lengths = new Map([[`${item.key}|${item.video ?? ''}`, length]]);
+        next = { ...next, schedule: retime(next.schedule, lengths, { slots: config.mode === 'going' ? config.slots : [], timeZone: config.timeZone, now: clockOf(next) }) };
+      }
+      if (next.hold && next.schedule.items[0]?.id === itemId) next = ended ? advance(next) : { ...next, hold: { position: Math.min(Math.floor(position), Math.max(0, next.schedule.items[0].seconds - 1)) } };
+      const saved = next === record ? channel : await saveRecord(req.user, channel, next);
+      if (next === record || saved.record === next || tries === 3) return res.json(view(saved));
     }
-    if (next.hold && next.schedule.items[0]?.id === itemId) next = ended ? advance(next) : { ...next, hold: { position: Math.min(Math.floor(position), Math.max(0, next.schedule.items[0].seconds - 1)) } };
-    res.json(view(next === record ? channel : await saveRecord(req.user, channel, next)));
   });
 }

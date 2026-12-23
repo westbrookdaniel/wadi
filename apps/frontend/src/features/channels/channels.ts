@@ -41,7 +41,8 @@ export const saveChannel = (input: ChannelInput, id?: string) => apiRequest<Chan
 export const deleteChannel = (id: string) => apiRequest<null>(`/api/channels/${id}`, { method: 'DELETE' })
 export const keepChannel = (id: string) => apiRequest<Channel>(`/api/channels/${id}/keep`, { method: 'POST', body: { timeZone: localTimeZone() } })
 export const somethingElse = (id: string) => apiRequest<Channel>(`/api/channels/${id}/something-else`, { method: 'POST', body: { day: localDay() } })
-export const reportPlaying = (id: string, body: { item: number; position: number; duration?: number; ended?: boolean }) => apiRequest<Channel>(`/api/channels/${id}/playing`, { method: 'PUT', body })
+/** Going on to the next programme waits for these, so an answer that never comes must not hold it up. */
+export const reportPlaying = (id: string, body: { item: number; position: number; duration?: number; ended?: boolean }) => apiRequest<Channel>(`/api/channels/${id}/playing`, { method: 'PUT', body, signal: AbortSignal.timeout(10_000) })
 
 /** Put one channel's fresh lineup into the guide. */
 export function updateGuide(client: QueryClient, channel: Channel) {

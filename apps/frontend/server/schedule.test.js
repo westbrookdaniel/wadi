@@ -146,3 +146,18 @@ test('empty and tiny channels do not go wrong', () => {
   const late = fill([main('inOrder', show('a', 5, 60))], { now: now + 30 * DAY, until: now + 30 * DAY + 2 * HOUR }, loop);
   assert.equal(late.items[4].start, now + 30 * DAY);
 });
+
+test('a slot waiting behind another late slot is not lost when times move', () => {
+  const daily = (id, start) => slot(id, [show(id, 5, 45)], { days: [0, 1, 2, 3, 4, 5, 6], start, count: 1 });
+  const slots = [daily('s1', '20:00'), daily('s2', '20:30')], lanes = [main('inOrder', show('film', 5, 150)), ...slots];
+  const first = fill(lanes), order = schedule => schedule.items.slice(0, 3).map(item => item.lane);
+  assert.deepEqual(order(first), ['main', 's1', 's2']);
+  const during = first.items[1].start + MIN, playing = first.items[1];
+  assert.deepEqual(order(retime(first, new Map([[`${playing.key}|${playing.video}`, 40 * MIN]]), { slots, timeZone: 'UTC', now: during })), ['main', 's1', 's2']);
+  assert.deepEqual(order(fill(lanes, { now: during }, keepUntilNow(first, during))), ['main', 's1', 's2']);
+  // The film on now turns out to be over already: it ends now, and both slots that waited for it follow.
+  const film = first.items[0], late = film.start + 140 * MIN;
+  const over = retime(first, new Map([[`${film.key}|${film.video}`, 100 * MIN]]), { slots, timeZone: 'UTC', now: late });
+  assert.deepEqual(order(over), ['main', 's1', 's2']);
+  assert.equal(over.items[1].start, late);
+});

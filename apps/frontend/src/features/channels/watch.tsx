@@ -92,15 +92,22 @@ function TunedProgramme({ tuned, channel, ...shared }: Shared & { tuned: Tuned; 
 
   const { send, finish, markWatched } = useProgrammeReports(channel, item)
   const { onNext } = shared
-  const goOn = useCallback(async () => { if (await finish()) await onNext(true) }, [finish, onNext])
+  // Going on after a notice would run through the whole channel, asking every programme's provider for a stream.
+  const notice = useRef(false)
+  const [unavailable, setUnavailable] = useState(false)
+  const onNotice = useCallback((value: boolean) => { notice.current = value }, [])
+  const goOn = useCallback(async () => {
+    if (notice.current) setUnavailable(true)
+    else if (await finish()) await onNext(true)
+  }, [finish, onNext])
 
-  if (!playing) return <Screen>
-    {searched && !best ? <Failure tuned={tuned} channel={channel} {...shared} /> : <Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} />}
+  if (!playing || unavailable) return <Screen>
+    {unavailable || searched && !best ? <Failure tuned={tuned} channel={channel} {...shared} /> : <Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} />}
     <ChannelList {...shared} open={shared.surfing.listOpen} />
   </Screen>
   const playback = {
     startAt: playing.startAt, onEnded: () => void goOn(),
-    render: (player: ChannelPlayer) => <Overlay player={player} tuned={tuned} channel={channel} startAt={playing.startAt} finishRemaining={settings.finishRemainingSeconds} send={send} onWatched={markWatched} onOver={goOn} {...shared} />,
+    render: (player: ChannelPlayer) => <Overlay player={player} tuned={tuned} channel={channel} startAt={playing.startAt} finishRemaining={settings.finishRemainingSeconds} send={send} onNotice={onNotice} onWatched={markWatched} onOver={goOn} {...shared} />,
   }
   return <ChannelPlaybackContext value={playback}>
     <Suspense fallback={<Screen><Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} /></Screen>}>
@@ -109,23 +116,26 @@ function TunedProgramme({ tuned, channel, ...shared }: Shared & { tuned: Tuned; 
   </ChannelPlaybackContext>
 }
 
-function Overlay({ player, tuned, channel, startAt, finishRemaining, send, onWatched, onOver, ...shared }: Shared & {
+function Overlay({ player, tuned, channel, startAt, finishRemaining, send, onNotice, onWatched, onOver, ...shared }: Shared & {
   player: ChannelPlayer; tuned: Tuned; channel: Channel; startAt: number; finishRemaining: number
-  send: (body: { position: number; duration?: number }) => void; onWatched: () => void; onOver: () => void
+  send: (body: { position: number; duration?: number }) => void; onNotice: (value: boolean) => void; onWatched: () => void; onOver: () => void
 }) {
   const now = useNow(5)
   const { state, seek, controlsVisible, failed, casting } = player
   const { item } = tuned
   const { currentTime: position, duration } = state, ready = state.status === 'ready' && duration > 0
+  // A few minutes in place of a whole programme is a provider saying it has nothing yet. It says nothing about the programme.
+  const notice = ready && duration < 300 && duration < (item.end - item.start) / 4
 
   // The real length is known now. It corrects the timetable, and shows when the programme had already ended.
   const measured = useRef(false)
   useEffect(() => {
-    if (!ready || measured.current) return
-    measured.current = true
-    send({ position: Math.min(startAt, duration), duration })
+    if (!ready) return
+    onNotice(notice)
+    if (measured.current) return
+    if (!notice) { measured.current = true; send({ position: Math.min(startAt, duration), duration }) }
     if (startAt >= duration - 3) onOver()
-  }, [duration, onOver, ready, send, startAt])
+  }, [duration, notice, onNotice, onOver, ready, send, startAt])
 
   // A TV does not say when a programme ends, only how far it is.
   useEffect(() => { if (casting && ready && position >= duration - 1.5) onOver() }, [casting, duration, onOver, position, ready])
@@ -136,21 +146,21 @@ function Overlay({ player, tuned, channel, startAt, finishRemaining, send, onWat
   // Only a waiting channel remembers a place, and it is the channel's place, not the title's.
   const latest = useRef(0), saved = useRef(startAt)
   useEffect(() => {
-    if (!ready) return
+    if (!ready || notice) return
     latest.current = position
     if (channel.mode === 'waits' && Math.abs(position - saved.current) >= 15) { saved.current = position; send({ position }) }
-  }, [channel.mode, position, ready, send])
+  }, [channel.mode, notice, position, ready, send])
   useEffect(() => () => { if (channel.mode === 'waits' && latest.current > 0 && Math.abs(latest.current - saved.current) >= 1) send({ position: latest.current }) }, [channel.mode, send])
 
   // Reaching the end counts as watched if they saw at least half of it, however they came in.
   const seen = useRef({ at: startAt, total: 0, done: false })
   useEffect(() => {
-    if (!ready || seen.current.done) return
+    if (!ready || notice || seen.current.done) return
     const step = position - seen.current.at
     seen.current.at = position
     if (step > 0 && step < 3) seen.current.total += step
     if (position >= Math.max(duration / 2, duration - Math.max(finishRemaining, 3)) && seen.current.total >= duration / 2) { seen.current.done = true; onWatched() }
-  }, [duration, finishRemaining, onWatched, position, ready])
+  }, [duration, finishRemaining, notice, onWatched, position, ready])
 
   const next = lineup(channel, now).find(entry => entry.id > item.id)
   const behind = channel.mode === 'going' && ready && now - item.start - position > 60

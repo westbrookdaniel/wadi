@@ -90,7 +90,10 @@ export function library({ db, userAddons, fetchMetadata, fetchCatalog, clock = D
       ...listed.map(row => ({ ...row, signal: 'saved' })), ...dismissed.map(row => ({ ...row, signal: 'dismissed' })),
     ].filter(item => ['movie', 'series'].includes(item.media_type));
     const key = item => `${item.media_type}:${item.media_id}`;
-    const wanted = [...new Map(events.filter(item => item.signal).sort((a, b) => Number(b.signal !== 'saved') - Number(a.signal !== 'saved') || b.at.localeCompare(a.at)).map(item => [key(item), item])).values()].slice(0, 200);
+    // Titles in progress say nothing yet, but their names keep them from being suggested under another addon's id.
+    const latest = new Map();
+    for (const item of events.toSorted((a, b) => Number(b.signal !== 'saved') - Number(a.signal !== 'saved') || b.at.localeCompare(a.at))) if (!latest.has(key(item))) latest.set(key(item), item);
+    const wanted = [...latest.values()].slice(0, 200);
     const known = new Map((await db.all('SELECT media_type,media_id,facts_json,attempted_at FROM title_facts WHERE user_id=?', user.id)).map(row => [key(row), row]));
     const facts = new Map([...known].flatMap(([id, row]) => row.facts_json ? [[id, JSON.parse(row.facts_json)]] : []));
     const free = new Map(offered.map(item => [`${item.facts.type}:${item.facts.id}`, item.facts]));

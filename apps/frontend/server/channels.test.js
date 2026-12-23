@@ -2,9 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import pg from 'pg';
 import { createApp } from './main.js';
 import { readyChannels } from './ready-channels.js';
-import { testDatabase } from './test-database.js';
+import { testDatabase, testInvite } from './test-database.js';
 
 async function listen(server) { server.listen(0, '127.0.0.1'); await once(server, 'listening'); return `http://127.0.0.1:${server.address().port}`; }
 const genres = ['Western', 'Comedy', 'Horror', 'Crime'];
@@ -28,6 +29,7 @@ async function harness(t, { fail = () => false } = {}) {
   });
   const origin = await listen(upstream);
   t.after(async () => { for (const item of [server, upstream]) { item.closeAllConnections(); item.close(); } await db.close(); });
+  const invite = await testInvite(db);
   const account = async email => {
     let token, profile;
     const request = async (path, method = 'GET', body, status = 200) => {
@@ -35,7 +37,7 @@ async function harness(t, { fail = () => false } = {}) {
       const text = await response.text(); assert.equal(response.status, status, `${method} ${path}: ${text}`);
       return text && response.status !== 204 ? JSON.parse(text) : null;
     };
-    const pending = await request('/api/auth/register', 'POST', { email, password: password }, 202);
+    const pending = await request('/api/auth/register', 'POST', { email, password, invite }, 202);
     const auth = await request('/api/auth/verify-email', 'POST', { challenge: pending.challenge, code }); token = auth.token;
     await request('/api/addons/install', 'POST', { url: origin + '/manifest.json' }, 201);
     return { request, main: auth.active_profile_id, as: id => { profile = id; },
@@ -248,4 +250,95 @@ test('picks and channels are in the account export, and go with their profile or
   for (const table of tables.slice(3)) assert.equal(left[table], one[table], `${table}: only the other profile’s are left`);
   await request('/api/account', 'DELETE', { email: 'leaving@example.com', password });
   assert.deepEqual(await counts(), theirs, 'another account keeps everything');
+});
+
+test('a programme id never means something else after an edit', async t => {
+  const { account } = await harness(t), { request } = await account('a@example.com');
+  const saved = await request('/api/channels', 'POST', channel(), 201), second = saved.items[1];
+  const edited = await request(`/api/channels/${saved.id}`, 'PUT', channel({ sources: [source('movie', 2)] }));
+  const clash = edited.items.find(i => i.id === second.id);
+  assert.ok(!clash || clash.video === second.video, `id ${second.id} was ${second.video}, now ${clash?.media.id}`);
+});
+
+test('the end of a programme is not lost when the schedule is saved at the same moment', async t => {
+  const { db, account } = await harness(t), { request } = await account('a@example.com');
+  const saved = await request('/api/channels', 'POST', channel({ mode: 'waits' }), 201), first = saved.items[0];
+  // Someone else saves between this request's read and write.
+  await db.run(`CREATE FUNCTION bump() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN UPDATE channel_schedules SET revision=revision+1; RETURN NEW; END $$`);
+  await db.run('CREATE TRIGGER bump AFTER INSERT ON measured_lengths FOR EACH ROW EXECUTE FUNCTION bump()');
+  const next = await request(`/api/channels/${saved.id}/playing`, 'PUT', { item: first.id, position: 1500, duration: 1500, ended: true });
+  assert.notEqual(next.items[0].id, first.id);
+});
+
+test('a hidden ready channel gives up its number', async t => {
+  const { account } = await harness(t), { request, settle } = await account('a@example.com');
+  await settle();
+  await request('/api/settings/browse-layout', 'PUT', { ...await request('/api/settings/browse-layout'), madeForYou: { search: true, channels: false } });
+  await request('/api/channels', 'POST', channel({ number: 1 }), 201);
+});
+
+test('keeping a ready channel respects the limit', async t => {
+  const { db, account } = await harness(t), { request, settle } = await account('a@example.com');
+  const saved = await request('/api/channels', 'POST', channel(), 201);
+  await db.run("INSERT INTO channels(id,user_id,profile_id,kind,number,name,colour,config_json,updated_at) SELECT 'n'||n,user_id,profile_id,'own',100+n,'x','teal',config_json,updated_at FROM channels, generate_series(1,29) n WHERE id=?", saved.id);
+  const ready = (await settle()).channels.filter(c => c.kind === 'ready' && !c.forYou);
+  await request(`/api/channels/${ready[0].id}/keep`, 'POST', {}, 400);
+});
+
+test('a ready channel that can no longer be filled goes', async t => {
+  const { db, account } = await harness(t), { request, settle } = await account('a@example.com');
+  await settle();
+  const week = new Date(Date.now() - 8 * 86400000).toISOString();
+  // What the old addon offered is gone: no catalog has this genre now.
+  await db.run("UPDATE channels SET ready_key='genre:western-gone',updated_at=? WHERE name='Comedy'", week);
+  await db.run("UPDATE channels SET updated_at=? WHERE kind='ready'", week);
+  const again = await settle();
+  assert.equal(again.channels.filter(c => c.kind === 'ready').length, 4, again.channels.map(c => c.name).join());
+});
+
+test('a long watchlist plays what was added last', async t => {
+  const { account } = await harness(t), { request } = await account('a@example.com');
+  const list = (await request('/api/lists')).items[0];
+  for (let i = 0; i < 55; i++) await request(`/api/lists/${list.id}/items`, 'POST', { media_type: 'movie', media_id: `movie-${100 + i}`, title: `F${i}` }, 201);
+  await request(`/api/lists/${list.id}/items`, 'POST', { media_type: 'series', media_id: 'series-5', title: 'Late' }, 201);
+  const p = await request('/api/channels/preview', 'POST', { ...channel({ sources: [{ list: list.id, name: 'Saved' }] }), seed: 'x' });
+  assert.ok(p.titles.some(x => x.key === 'series:series-5'), 'the newest title is in');
+});
+
+test('a short notice from a provider is not the length of a film', async t => {
+  const { account } = await harness(t), { request } = await account('a@example.com');
+  const saved = await request('/api/channels', 'POST', channel({ sources: [source('movie', 2)] }), 201), first = saved.items[0];
+  const r = await request(`/api/channels/${saved.id}/playing`, 'PUT', { item: first.id, position: 0, duration: 62 });
+  assert.equal(r.items[0].end - r.items[0].start, 6000);
+});
+
+test('a show without facts waits, rather than going out without a name', async t => {
+  let down = true;
+  const { account } = await harness(t, { fail: (kind, id) => kind === 'meta' && down && id === 'series-30' }), { request, settle } = await account('a@example.com');
+  await request('/api/watch-state', 'PUT', { media_type: 'series', media_id: 'series-30', video_id: 'series-30:ep-3', watched: true });
+  await settle(); down = false;
+  await request('/api/episodes/series/series-30');
+  await request('/api/watch-state', 'PUT', { media_type: 'series', media_id: 'series-30', video_id: 'series-30:ep-4', watched: true });
+  const names = (await settle()).channels[0].items.map(i => i.media.name);
+  assert.ok(!names.includes('Series'), names.join());
+});
+
+test('opening an unchanged guide is cheap, however many channels there are', async t => {
+  const { account } = await harness(t), { request, settle } = await account('a@example.com');
+  for (let n = 0; n < 6; n++) await request('/api/channels', 'POST', channel({ number: 20 + n, order: 'upTo' }), 201);
+  await settle();
+  const statements = [], real = pg.Client.prototype.query;
+  pg.Client.prototype.query = function (query, ...rest) { statements.push(query?.text ?? query); return real.call(this, query, ...rest); };
+  t.after(() => { pg.Client.prototype.query = real; });
+  await request('/api/channels/refresh', 'POST', {});
+  assert.ok(statements.length < 12, `${statements.length} queries`);
+  assert.deepEqual(statements.filter(text => /UPDATE|INSERT|DELETE/.test(text)), []);
+});
+
+test('a title being watched is not suggested under the id of another addon', async t => {
+  const { account } = await harness(t), { request } = await account('a@example.com');
+  await request('/api/watch-progress', 'PUT', { media_type: 'movie', media_id: 'other-3', position_seconds: 900, duration_seconds: 6000 });
+  const { items } = await request('/api/picks/refresh', 'POST', {});
+  assert.ok(items.length);
+  assert.ok(!items.some(i => i.facts.id === 'movie-3'), 'same name and year');
 });

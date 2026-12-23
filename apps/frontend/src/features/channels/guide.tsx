@@ -149,7 +149,7 @@ function Cell({ programme, channel, from, now, selected, onSelect, onWatch }: { 
     onClick={() => { if (on && wasSelected.current) onWatch(); else onSelect() }}
     className={cn('absolute inset-y-0 overflow-hidden rounded-lg text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
       selected ? 'bg-foreground text-background' : on ? 'bg-foreground/14 hover:bg-foreground/20' : 'bg-foreground/5 hover:bg-foreground/10')} style={{ left: 250 + left(start - from), width }}>
-    {width > 64 ? <span className="block px-4 [contain:inline-size]"><span className="block truncate text-[15px] font-medium">{programme.media.name}</span><span className={cn('mt-0.5 block truncate text-[13px]', selected ? 'text-background/70' : 'text-muted-foreground')}>{programmeLine(programme)}</span></span> : null}
+    {width > 64 ? <span className="relative z-[11] block px-4 [contain:inline-size]"><span className="block truncate text-[15px] font-medium">{programme.media.name}</span><span className={cn('mt-0.5 block truncate text-[13px]', selected ? 'text-background/70' : 'text-muted-foreground')}>{programmeLine(programme)}</span></span> : null}
   </button>
 }
 
