@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ownTitle, sourceFacts } from './source-facts'
+import { ownTitle, sourceFacts, tellApart } from './source-facts'
 
 describe('the words for a source', () => {
   it.each([
@@ -27,3 +27,10 @@ it.each([
   ['a plain title', { title: 'QA 1' }, 'QA 1'],
   ['nothing at all', { title: '🔥🔥🔥' }, null],
 ])('tidies %s', (_, stream, words) => expect(ownTitle(stream, 'Example')).toBe(words))
+
+it('is not slowed down by an addon that sends far too much text', () => {
+  const long = { title: '[+'.repeat(20_000) }, before = performance.now()
+  expect(tellApart([long, { ...long }]).size).toBe(2)
+  expect(sourceFacts({ title: 'Lantern '.repeat(10_000) }).title.length).toBeLessThanOrEqual(200)
+  expect(performance.now() - before).toBeLessThan(1000)
+})

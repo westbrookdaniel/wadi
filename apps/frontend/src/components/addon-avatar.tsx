@@ -14,7 +14,7 @@ export function AddonAvatar({ manifest, sourceUrl, fallback, className }: {
   const state = image?.src === src ? image?.state : undefined
   return (
     <span aria-hidden="true" className={cn('addon-avatar size-7 shrink-0 rounded-sm', className)} data-loaded={state === 'loaded' || undefined} style={{ '--addon-hue': hue(fallback) } as React.CSSProperties}>
-      {state === 'loaded' ? null : fallback.trim().slice(0, 1) || '?'}
+      {state === 'loaded' ? null : [...fallback.trim()][0] ?? '?'}
       {src && state !== 'failed' ? <img key={src} src={src} alt="" decoding="async" onError={() => setImage({ src, state: 'failed' })}
         onLoad={event => setImage({ src, state: event.currentTarget.naturalWidth > 0 ? 'loaded' : 'failed' })} /> : null}
     </span>

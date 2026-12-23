@@ -35,7 +35,7 @@ export function ownTitle(stream: PlayableStream, addonName = '') {
         .replace(text === name ? addonName : '', ' ').replace(/\|{2,}/g, '|').replace(/\s+/g, ' ').replace(/^[\s|•·:,/-]+|[\s|•·:,/-]+$/g, '')
       return /\p{L}{2}/u.test(kept) ? [kept] : []
     })
-    if (lines.length) return lines.slice(0, 2).join(' · ')
+    if (lines.length) return lines.slice(0, 2).join(' · ').slice(0, 200)
   }
   return null
 }

@@ -22,6 +22,9 @@ function afterTitle(line: string) {
   return marker ? line.slice(marker.index + marker[0].length) : line
 }
 
+/** Far more than any addon needs to describe a source. What is longer would only slow the whole list down. */
+const LONGEST_TEXT = 2000
+
 const parsed = new WeakMap<object, StreamMetadata>()
 /** Conservative, deterministic extraction. Unknown means unknown, never an assumed capability. */
 export function parseStreamMetadata(input: unknown): StreamMetadata {
@@ -39,10 +42,11 @@ function parse(input: unknown) {
   const field = <T>(schema: z.ZodType<T>, value: unknown): T | undefined => { const result = schema.safeParse(value); return result.success ? result.data : undefined }
   const hintFields = field(z.record(z.string(), z.unknown()), raw.behaviorHints) ?? {}
   const hints = { filename: field(z.string(), hintFields.filename), videoSize: field(z.number().finite().positive(), hintFields.videoSize), bingeGroup: field(z.string(), hintFields.bingeGroup) }
-  const filename = hints?.filename ?? field(z.string(), raw.filename)
-  const description = field(z.string(), raw.description)
-  const title = field(z.string(), raw.title)
-  const name = field(z.string(), raw.name)
+  const words = (value: unknown) => field(z.string(), value)?.slice(0, LONGEST_TEXT)
+  const filename = words(hints.filename ?? raw.filename)
+  const description = words(raw.description)
+  const title = words(raw.title)
+  const name = words(raw.name)
   const sources: Array<{ text: string; details: string; source: 'filename' | 'description' | 'title' }> = []
   const add = (text: string | undefined, source: 'filename' | 'description' | 'title') => { if (text) sources.push({ text, details: text.split('\n').map(afterTitle).join('\n'), source }) }
   add(filename, 'filename'); add(description, 'description'); add(title, 'title'); add(name, 'title')
