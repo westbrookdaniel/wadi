@@ -71,6 +71,9 @@ describe('HomePage loading and state transitions', () => {
       expect(screen.getByText('Unable to continue')).toBeInTheDocument()
       expect(screen.getByText('catalogs failed')).toBeInTheDocument()
     })
+    // A failed request is not an empty account.
+    expect(screen.queryByText('Go to Settings to add addons')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
   it('shows setup empty state when loading completes without content', async () => {
