@@ -22,7 +22,7 @@ const drag = (target: Element, x: number, y: number) => {
 it('closes when dragged down, without pressing what was under the finger', async () => {
   await open()
   const button = screen.getByRole('button', { name: 'Settings' })
-  drag(button, 0, 160); fireEvent.click(button)
+  drag(button, 0, 160); fireEvent.click(button, { detail: 1 })
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(choose).not.toHaveBeenCalled()
 })
@@ -33,6 +33,11 @@ it.each([['a short drag', 0, 40], ['up', 0, -200], ['sideways', 200, 10]])('stay
   await new Promise(done => setTimeout(done, 20))
   expect(screen.getByRole('dialog')).toBeInTheDocument()
   expect(dialog.style.translate).toMatch(/^(|0(px)? 0(px)?)$/)
+})
+
+it('starts on the first choice, not on the handle', async () => {
+  await open()
+  expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus()
 })
 
 it('has one handle, which closes it with a tap or a key', async () => {
