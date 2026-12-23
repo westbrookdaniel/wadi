@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { useAfterClose } from '@/hooks/use-after-close'
 import { useIsPhone } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
-import { menuItem, menuPanel, sheetPanel } from './menu-styles'
+import { menuItem, menuPanel } from './menu-styles'
 
 export type MenuOption = { label: string; icon?: LucideIcon; onSelect: () => void; danger?: boolean; disabled?: boolean; /** A choice, and whether it is the current one. */ checked?: boolean }
 
@@ -20,7 +20,7 @@ export function OptionsMenu({ label, options }: { label: string; options: MenuOp
   }
   if (phone) return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild>{button}</DialogTrigger>
-    <DialogContent onCloseAutoFocus={onCloseAutoFocus} className={sheetPanel}>
+    <DialogContent onCloseAutoFocus={onCloseAutoFocus} sheet>
       <DialogTitle className="[overflow-wrap:anywhere]">{label}</DialogTitle><DialogDescription className="sr-only">Choose an option.</DialogDescription>
       <div className="grid gap-1">{options.map(option => <button key={option.label} type="button" aria-pressed={option.checked} disabled={option.disabled} className={cn(menuItem, 'min-h-[54px] hover:bg-muted', option.danger && 'text-destructive')} onClick={() => { afterClose(option.onSelect); setOpen(false) }}>{content(option)}</button>)}</div>
     </DialogContent>
