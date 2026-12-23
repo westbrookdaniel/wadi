@@ -268,6 +268,12 @@ export function register(email: string, password: string, invite?: string) {
   })
 }
 
+/** Answers the same whether or not the account exists. Pass the challenge back to replace this page's own code. */
+export const requestPasswordReset = (email: string, challenge?: string) =>
+  apiRequest<{ challenge: string }>('/api/auth/password-reset', { method: 'POST', body: { email, challenge }, token: null })
+export const resetPassword = (body: { email: string; challenge: string; code: string; password: string }) =>
+  apiRequest<AuthResponse>('/api/auth/password-reset/confirm', { method: 'POST', body, token: null })
+
 /** Whether a new account needs an invite, and who sent this one. */
 export async function signupRules(invite: string | undefined, signal: AbortSignal): Promise<{ inviteRequired: boolean; invitedBy: string | null }> {
   if (!invite) return { inviteRequired: (await apiRequest<{ invite_required: boolean }>('/api/auth/signup', { token: null, signal })).invite_required, invitedBy: null }

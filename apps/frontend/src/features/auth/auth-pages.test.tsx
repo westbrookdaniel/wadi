@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthPage } from './auth-pages'
+import { useAppStore } from '@/store/app-store'
 
 type Answer = { status?: number; body: unknown }
 const answers: Record<string, Answer> = {}, calls: { path: string; body: unknown }[] = [], onModeChange = vi.fn()
@@ -18,7 +19,7 @@ beforeEach(() => {
     return { ok: status < 400, status, text: async () => JSON.stringify(body) }
   }))
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); useAppStore.getState().setToken(null) })
 const show = (props: Partial<Parameters<typeof AuthPage>[0]> = {}) => render(<QueryClientProvider client={new QueryClient()}><AuthPage mode="register" onModeChange={onModeChange} {...props} /></QueryClientProvider>)
 async function fillIn(email = 'priya@example.com') {
   await userEvent.type(await screen.findByLabelText('Email'), email)
@@ -109,4 +110,68 @@ it('retries a link that could not be checked', async () => {
   answers['/api/auth/invite'] = { body: { invited_by: 'Sam' } }
   await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
   expect(await screen.findByRole('heading', { name: 'Sam invited you to Wadi' })).toBeInTheDocument()
+})
+
+const forgot = async (email = 'sam@example.com') => {
+  show({ mode: 'login' })
+  if (email) await userEvent.type(screen.getByLabelText('Email'), email)
+  await userEvent.click(screen.getByRole('button', { name: 'Forgot password?' }))
+}
+const challenge = 'c'.repeat(43)
+
+it('resets a forgotten password with a code and signs in', async () => {
+  answers['/api/auth/password-reset'] = { status: 202, body: { challenge } }
+  answers['/api/auth/password-reset/confirm'] = { status: 400, body: { error: 'That code is invalid or expired. Request a new code if needed.' } }
+  await forgot()
+  const email = screen.getByLabelText('Email')
+  expect(email).toHaveValue('sam@example.com'); expect(email).toHaveFocus(); expect(email).toHaveAttribute('autocomplete', 'username')
+  await userEvent.keyboard('{Enter}')
+  const code = await screen.findByLabelText('Reset code'), password = screen.getByLabelText('New password'), save = screen.getByRole('button', { name: 'Set new password' })
+  expect(calls).toEqual([{ path: '/api/auth/password-reset', body: { email: 'sam@example.com' } }])
+  expect(code).toHaveFocus(); expect(code).toHaveAttribute('autocomplete', 'one-time-code')
+  expect(code).toHaveAccessibleDescription('If that email has a Wadi account, we’ve sent a code. It expires in 15 minutes.')
+  expect(password).toHaveAttribute('autocomplete', 'new-password'); expect(screen.getByLabelText('Email')).toHaveValue('sam@example.com')
+  expect(save).toBeDisabled()
+  await userEvent.type(code, '4815 2093'); await userEvent.tab(); expect(password).toHaveFocus()
+  await userEvent.type(password, 'short{Enter}')
+  expect(screen.getByRole('alert')).toHaveTextContent('Password must be at least 8 characters.')
+  expect(password).toBeInvalid(); expect(password).toHaveAccessibleDescription('Password must be at least 8 characters.'); expect(calls).toHaveLength(1)
+  await userEvent.type(password, '-but-longer{Enter}')
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('That code is invalid or expired.'))
+  answers['/api/auth/password-reset/confirm'] = { body: { token: 'fresh-token', user: { id: 'u', email: 'sam@example.com' }, active_profile_id: 'p' } }
+  await userEvent.click(save)
+  await waitFor(() => expect(useAppStore.getState().token).toBe('fresh-token'))
+  expect(calls.at(-1)).toEqual({ path: '/api/auth/password-reset/confirm', body: { email: 'sam@example.com', challenge, code: '48152093', password: 'short-but-longer' } })
+})
+
+it('checks the email first, shows a refusal and goes back to login', async () => {
+  await forgot('')
+  const send = screen.getByRole('button', { name: 'Send code' })
+  await userEvent.click(send)
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid email address.'); expect(screen.getByLabelText('Email')).toBeInvalid(); expect(calls).toHaveLength(0)
+  answers['/api/auth/password-reset'] = { status: 429, body: { error: 'Too many password reset requests. Try again in 42 seconds.' } }
+  await userEvent.type(screen.getByLabelText('Email'), 'sam@example.com'); await userEvent.click(send)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Try again in 42 seconds.')
+  await userEvent.click(screen.getByRole('button', { name: 'Back to login' }))
+  expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
+})
+
+it('sends another code after a minute without losing the password, even if one try is refused', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    answers['/api/auth/password-reset'] = { status: 202, body: { challenge } }
+    await forgot(); await userEvent.click(screen.getByRole('button', { name: 'Send code' }))
+    await userEvent.type(await screen.findByLabelText('New password'), 'long-password'); await userEvent.type(screen.getByLabelText('Reset code'), '1234')
+    expect(screen.getByRole('button', { name: /Resend code in/ })).toBeDisabled()
+    await act(() => vi.advanceTimersByTimeAsync(61_000))
+    answers['/api/auth/password-reset'] = { status: 429, body: { error: 'Too many password reset requests. Try again in 9 seconds.' } }
+    await userEvent.click(screen.getByRole('button', { name: 'Resend code' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try again in 9 seconds.')
+    answers['/api/auth/password-reset'] = { status: 202, body: { challenge } }
+    await userEvent.click(screen.getByRole('button', { name: 'Resend code' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('If that email has a Wadi account, we’ve sent a new code.')
+    expect(calls.at(-1)?.body).toEqual({ email: 'sam@example.com', challenge })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument(); expect(screen.getByRole('button', { name: /Resend code in/ })).toBeDisabled()
+    expect(screen.getByLabelText('Reset code')).toHaveValue(''); expect(screen.getByLabelText('Reset code')).toHaveFocus(); expect(screen.getByLabelText('New password')).toHaveValue('long-password')
+  } finally { vi.useRealTimers() }
 })

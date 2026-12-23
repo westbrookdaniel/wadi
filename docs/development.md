@@ -185,6 +185,14 @@ Login and registration share Postgres-backed admission limits **before Argon2**:
 
 On Vercel, the limiter uses a valid `x-vercel-forwarded-for` address; elsewhere it uses the socket peer and ignores untrusted forwarded headers. This follows the existing ingress assumption and [Vercel's request-header contract](https://vercel.com/docs/headers/request-headers). A custom reverse proxy may group clients under its own IP until its trust boundary is explicitly configured; no hosting WAF is assumed. NATs share the IP budget. The limiter reduces application hash work, not all possible database/network denial of service.
 
+## Password reset and change
+
+`server/password.js` holds both. **Forgot password?** on the login page emails an 8-digit code that lasts 15 minutes and allows five tries. The answer is always the same: the limits, the saved row and the wording do not depend on whether the account exists, and the email is sent after the answer (`waitUntil` on Vercel), so its time and any failure only reach the logs.
+
+A code belongs to the page that asked (its `challenge`). Sending again from that page replaces it. A request from anywhere else makes its own code, so a stranger can neither cancel nor use up the owner's. Limits use the shared limiter with `reset:` keys and their own 10,000 capacity, so reset traffic never counts against signing in. Requests per hour: 5 per email from one network, 15 per email overall and 20 per network, one a minute for the same email and network. Attempts per 15 minutes: 15 per email from one network and 30 per network.
+
+Resetting or changing a password ends every other session (web and desktop), unused desktop sign-in codes, all API keys and OAuth connections with their tokens, unfinished email verification and other reset codes. A change keeps the session that made it. Anything that grants access locks the account row first and checks again, so nothing asked for with the old password can finish after the change.
+
 ## Clean-environment verification
 
 Use **Node 24**, **pnpm 10.33.2** (check `pnpm --version`, since some environments provide a different fallback), and a disposable **Postgres 17+** database owned by a user allowed to create/drop schemas. Tests need no email provider or production credentials:

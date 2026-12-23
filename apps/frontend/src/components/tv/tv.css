@@ -71,7 +71,7 @@ html.tv-mode { font-size: clamp(16px, 1.25vw, 24px); scroll-padding: 2rem; color
 .tv-mode .tv-detail-content button[data-tv-focus-key^="episode:"] { grid-template-columns: 8rem 1fr; gap: 1rem; padding: .5rem; }
 .tv-mode .tv-detail-content button[data-tv-focus-key^="episode:"] > div:first-child { width: 8rem; height: 4.5rem; }
 /* Portals attach to body, so TV colors must also live above the dedicated shell. */
-html.tv-mode { --background: #101115; --foreground: #f4f4f7; --card: #1b1d24; --card-foreground: #f4f4f7; --popover: #1b1d24; --popover-foreground: #f4f4f7; --muted: #292c35; --muted-foreground: #bfc1ce; --accent: #363b47; --accent-foreground: #fff; --input: #ffffff40; --border: #ffffff26; --secondary: #30343e; --secondary-foreground: #fff; }
+html.tv-mode { --primary-text: #eabf48; --background: #101115; --foreground: #f4f4f7; --card: #1b1d24; --card-foreground: #f4f4f7; --popover: #1b1d24; --popover-foreground: #f4f4f7; --muted: #292c35; --muted-foreground: #bfc1ce; --accent: #363b47; --accent-foreground: #fff; --input: #ffffff40; --border: #ffffff26; --secondary: #30343e; --secondary-foreground: #fff; }
 .tv-reorder { display: flex; gap: .3rem; }
 .tv-reorder button { min-width: 2.6rem; }
 .tv-mode .player-viewport:has([data-tv-player]) { --player-caption-bottom: max(6vh, 28px); }

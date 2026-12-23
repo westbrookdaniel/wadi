@@ -15,7 +15,7 @@ export function authClientIp(req, vercel = Boolean(process.env.VERCEL)) {
   }
   return ip;
 }
-export const limitKey = (kind, value) => `auth:${kind}:${createHash('sha256').update(value).digest('hex')}`;
+export const limitKey = (kind, value, scope = 'auth') => `${scope}:${kind}:${createHash('sha256').update(value).digest('hex')}`;
 export function authThrottle(db, options) {
   const limit = rateLimiter(db, options);
   return (req, res, email, registration = false) => limit(res, [
@@ -24,14 +24,17 @@ export function authThrottle(db, options) {
     ...(registration ? [[limitKey('registration', email.toLowerCase()), 1, 60]] : []),
   ], 'sign-in attempts');
 }
-/** Admits a request only if every [key, count, seconds] limit has room, then counts it against all of them. */
-export function rateLimiter(db, { clock = Date.now, capacity = 10000 } = {}) {
+/**
+ * Admits a request only if every [key, count, seconds] limit has room, then counts it against all of them.
+ * Each scope has its own capacity, so filling one cannot shut another.
+ */
+export function rateLimiter(db, { clock = Date.now, capacity = 10000, scope = 'auth' } = {}) {
   return async (res, limits, what) => {
     const time = clock(), now = new Date(time).toISOString();
     const retry = await db.transaction(async tx => {
       // Shared across warm instances. No hash, email or network operation under this lock.
-      await tx.run("SELECT pg_advisory_xact_lock(hashtext('wadi:auth-throttle'))");
-      await tx.run("DELETE FROM integration_rate_limits WHERE key LIKE 'auth:%' AND expires_at<=?", now);
+      await tx.run('SELECT pg_advisory_xact_lock(hashtext(?))', `wadi:${scope}-throttle`);
+      await tx.run('DELETE FROM integration_rate_limits WHERE key LIKE ? AND expires_at<=?', `${scope}:%`, now);
       const rows = [];
       for (const [id] of limits) rows.push(await tx.get('SELECT count,expires_at FROM integration_rate_limits WHERE key=?', id));
       let retryAfter = 0;
@@ -39,7 +42,7 @@ export function rateLimiter(db, { clock = Date.now, capacity = 10000 } = {}) {
         if (rows[i]?.count >= limits[i][1]) retryAfter = Math.max(retryAfter, Math.ceil((Date.parse(rows[i].expires_at) - time) / 1000));
       }
       // Bound attacker-controlled cardinality; fail closed until space expires.
-      const size = await tx.get("SELECT count(*) AS count FROM integration_rate_limits WHERE key LIKE 'auth:%'");
+      const size = await tx.get('SELECT count(*) AS count FROM integration_rate_limits WHERE key LIKE ?', `${scope}:%`);
       if (Number(size.count) + rows.filter(row => !row).length > capacity) retryAfter = Math.max(retryAfter, 60);
       if (retryAfter) return retryAfter;
       for (const [id, , seconds] of limits) {

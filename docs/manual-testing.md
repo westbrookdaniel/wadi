@@ -6,6 +6,7 @@ The desktop development build and sign-in window were opened, and the web login 
 
 - Apply the schema and create the first account (no invite needed, becomes the admin), then login/logout and reconnect desktop through the browser.
 - As the admin, make an invite and join with it from a private window. Check that a second person is refused once it is used up, that a wrong email is refused on an invite for certain people, and that turning a link off stops someone who has not entered their email code yet. A member must not see **Invite someone**.
+- Choose **Forgot password?** on the login page. Check that the emailed code sets a new password and signs in, that other browsers, the desktop app and connected apps are signed out, and that the "password was changed" email arrives. An email without an account must get the same page and no email.
 - Import a copy of the old SQLite database into an empty Postgres database. Check profiles, addons, lists, settings and resume positions.
 - Confirm different users/profiles cannot access one another's data. Delete/select profiles and reorder addons.
 - Try expired, replayed and incorrect-verifier desktop sign-in codes. Only a fresh matching code should establish a session.

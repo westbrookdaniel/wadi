@@ -133,6 +133,17 @@ CREATE TABLE IF NOT EXISTS email_send_limits (
   expires_at TEXT NOT NULL
 );
 
+-- One row per page that asked to reset a password, so asking elsewhere cannot cancel someone's code.
+-- user_id is NULL when no account has that email: the same work is done, and the code can never be used.
+CREATE TABLE IF NOT EXISTS password_resets (
+  id TEXT PRIMARY KEY,
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets(user_id);
+
 -- Set only by scripts/set-role.mjs, or for the first account of an empty database. No API route changes it.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('member','admin'));
 

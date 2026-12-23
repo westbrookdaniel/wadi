@@ -9,6 +9,7 @@ import { addChannelRoutes } from './channels.js';
 import { addPickRoutes } from './picks.js';
 import { madeForYouSchema } from './made-for-you.js';
 import { emailVerification } from './email-verification.js';
+import { passwordReset } from './password.js';
 import { addInvites } from './invites.js';
 import { fetchAddonJson } from './addon-fetch.js';
 import { createDatabase } from './database.js';
@@ -40,7 +41,7 @@ const subtitleStyleSchema = z.object({
 const digest = value => createHash('sha256').update(value).digest('hex');
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const now = () => new Date().toISOString();
-export function createApp({ database = process.env.DATABASE_URL, sessionDays = 30, allowPrivateAddons = false, publicOrigin = process.env.WADI_PUBLIC_ORIGIN || 'https://watchwadi.com', sendVerificationEmail, passwordHashers = { hash, verify } } = {}) {
+export function createApp({ database = process.env.DATABASE_URL, sessionDays = 30, allowPrivateAddons = false, publicOrigin = process.env.WADI_PUBLIC_ORIGIN || 'https://watchwadi.com', sendVerificationEmail, sendResetCode, sendPasswordChanged, passwordHashers = { hash, verify } } = {}) {
     const db = createDatabase(database);
     const { get, all, run } = db;
     const app = express();
@@ -73,13 +74,16 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         }
         (await ensureList(user.id, profile.id));
         const token = randomBytes(32).toString('base64url');
-        (await run('INSERT INTO sessions(id,user_id,profile_id,token_hash,expires_at) VALUES(?,?,?,?,?)', randomUUID(), user.id, profile.id, digest(token), new Date(Date.now() + sessionDays * 86400000).toISOString()));
+        // Waits for a password change under way, then only goes ahead if this is still the password that was checked.
+        if (!await get('INSERT INTO sessions(id,user_id,profile_id,token_hash,expires_at) SELECT ?,id,?,?,? FROM users WHERE id=? AND password_hash=? FOR SHARE RETURNING id', randomUUID(), profile.id, digest(token), new Date(Date.now() + sessionDays * 86400000).toISOString(), user.id, user.password_hash))
+            fail(401, 'Invalid email or password');
         res.status(status).json({ token, user: { id: user.id, email: user.email, created_at: user.created_at }, active_profile_id: profile.id });
     };
     addDesktopAuth(app, { db, sessionDays });
     const throttleAuth = authThrottle(db);
     const invites = addInvites(app, { db, publicOrigin });
     const verification = emailVerification({ app, db, session, invites, sendEmail: sendVerificationEmail });
+    passwordReset({ app, db, session, hash: passwordHashers.hash, sendCode: sendResetCode, sendChanged: sendPasswordChanged });
     app.post('/api/auth/register', async (req, res) => {
         const body = credentials.parse(req.body);
         // Before the sign-in limits, so a mistyped invite can be corrected at once.
