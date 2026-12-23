@@ -7,6 +7,8 @@ import { useSkipPrompt } from '@/features/media/detail/player/use-skip-prompt'
 import { skipLabels, type SkipSegment } from '@/features/media/detail/player/skip-segments'
 import { useEffect, useRef, useState } from 'react'
 import { nearestTarget } from '@/components/tv-spatial'
+import { formatTimestamp } from '@/features/media/detail/player/format-timestamp'
+import { languageName } from '@/features/media/detail/player/subtitle-utils'
 import { canControlPlayback, type PlayerState } from '@/features/media/detail/player/state'
 import { TvPicker } from './tv-picker'
 
@@ -21,7 +23,7 @@ type Props = Partial<SubtitleAppearance> & {
   mediaName: string; state: PlayerState; warning: string | null; hasEpisodeSwapper: boolean
   onBack: () => void; onTogglePlay: () => void; onSeek: (value: number) => void; onOpenEpisodeSwapper: () => void
   streamLink?: string | null
-  subtitleTracks: { id: string; language: string; source: string }[]; selectedSubtitleId: string | null
+  subtitleTracks: { id: string; language: string; source: string }[]; pictureSubtitles?: string[]; selectedSubtitleId: string | null
   onSelectSubtitle: (id: string | null) => void; onSelectAudioTrack: (id: string | null) => void
   playbackSpeed: number; onPlaybackSpeedChange: (value: number) => void
   subtitleDelay: number; onSubtitleDelayChange: (value: number) => void
@@ -85,7 +87,7 @@ export function TvPlayerChrome(props: Props) {
       }
       if (!controlsVisible && !skipVisible) {
         setVisible(true)
-        if (horizontal && canControlPlayback(current.state)) setSeek(Math.max(0, Math.min(current.state.duration, current.state.currentTime + (event.key === 'ArrowLeft' ? -10 : 10))))
+        if (horizontal && current.state.duration > 0 && canControlPlayback(current.state)) setSeek(Math.max(0, Math.min(current.state.duration, current.state.currentTime + (event.key === 'ArrowLeft' ? -10 : 10))))
         return
       }
       if (event.key === 'Enter') {
@@ -113,12 +115,12 @@ export function TvPlayerChrome(props: Props) {
       <header><button type="button" onClick={props.onBack}>← Back</button><h1>{props.mediaName}</h1></header>
       <div className="tv-player-bottom">
         {props.warning ? <p role="status">{props.warning}</p> : null}
-        <button type="button" ref={timeline} className="tv-timeline" aria-label="Seek" disabled={disabled}
+        <button type="button" ref={timeline} className="tv-timeline" aria-label="Seek" disabled={disabled || state.duration <= 0}
           onClick={() => setSeek(state.currentTime)}>
           <span className="tv-timeline-track"><span style={{ width: `${state.duration ? position / state.duration * 100 : 0}%` }} /></span>
-          <span>{timestamp(position)} / {timestamp(state.duration)}</span>
+          <span>{state.live ? 'Live' : `${formatTimestamp(position)}${state.duration > 0 ? ` / ${formatTimestamp(state.duration)}` : ''}`}</span>
         </button>
-        {seek !== null ? <div className="tv-seeking" role="status"><strong>{timestamp(seek)}</strong><p>← / → seek 10 seconds · OK applies · Back cancels</p>
+        {seek !== null ? <div className="tv-seeking" role="status"><strong>{formatTimestamp(seek)}</strong><p>← / → seek 10 seconds · OK applies · Back cancels</p>
           <div><button type="button" onClick={() => setSeek(Math.max(0, seek - 10))}>−10 seconds</button><button type="button" onClick={() => { props.onSeek(seek); setSeek(null) }}>Apply seek</button><button type="button" onClick={() => setSeek(Math.min(state.duration, seek + 10))}>+10 seconds</button><button type="button" onClick={() => setSeek(null)}>Cancel</button></div>
         </div> : <div className="tv-player-actions">
           <button ref={play} type="button" data-tv-default className="tv-primary" disabled={disabled} onClick={props.onTogglePlay}>{state.playing ? 'Pause' : 'Play'}</button>
@@ -126,7 +128,7 @@ export function TvPlayerChrome(props: Props) {
           {props.hasEpisodeSwapper ? <button type="button" onClick={props.onOpenEpisodeSwapper}>Episodes</button> : null}
           <CopyStreamLink url={props.streamLink} />
           {!props.castConnected ? <TvPicker label="Audio" value={state.selectedAudioTrackId ?? ''} disabled={!state.audioTracks.length} options={state.audioTracks.map(track => ({ value: track.id, label: track.label || track.language }))} onChange={props.onSelectAudioTrack} /> : null}
-          <TvPicker label="Subtitles" value={props.selectedSubtitleId ?? '__off'} options={[{ value: '__off', label: 'Subtitles off' }, ...props.subtitleTracks.map(track => ({ value: track.id, label: `${track.language} · ${track.source}` }))]} onChange={value => props.onSelectSubtitle(value === '__off' ? null : value)} />
+          <TvPicker label="Subtitles" value={props.selectedSubtitleId ?? '__off'} options={[{ value: '__off', label: 'Subtitles off' }, ...props.subtitleTracks.map(track => ({ value: track.id, label: `${languageName(track.language)} · ${track.source}` })), ...(props.pictureSubtitles ?? []).map(name => ({ value: `picture-${name}`, label: `${name} · Pictures, can't be shown here`, disabled: true }))]} onChange={value => props.onSelectSubtitle(value === '__off' ? null : value)} />
           {!props.castConnected ? <TvPicker label="Playback speed" value={String(props.playbackSpeed)} options={[0.5, 0.75, 1, 1.25, 1.5, 2].map(value => ({ value: String(value), label: `${value}× speed` }))} onChange={value => props.onPlaybackSpeedChange(Number(value))} /> : null}
           <TvPicker label="Subtitle size" value={String(props.subtitleSize)} options={[0.75, 1, 1.15, 1.25, 1.5, 2].map(value => ({ value: String(value), label: `${value}× subtitles` }))} onChange={value => props.onSubtitleSizeChange(Number(value))} />
           {props.onUseDefaults ? <button type="button" onClick={() => setSubtitleSettingsOpen(true)}>Subtitle settings</button> : null}
@@ -145,8 +147,4 @@ export function TvPlayerChrome(props: Props) {
       </DialogContent>
     </Dialog>
   </div>
-}
-function timestamp(value: number) {
-  const seconds = Math.max(0, Math.floor(Number.isFinite(value) ? value : 0))
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }

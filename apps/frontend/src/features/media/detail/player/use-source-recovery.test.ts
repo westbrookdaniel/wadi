@@ -110,3 +110,25 @@ it('starts clean when a source that recovery once chose is picked by hand', () =
   at(1, 'loading')
   expect(hook.result.current).toMatchObject({ exhausted: false, notice: null, switching: null })
 })
+
+it('starts over from the first source with every attempt available again', () => {
+  const input = { ...base(), attempts: 1 }
+  const hook = renderHook(props => useSourceRecovery(props), { initialProps: input })
+  const at = (index: number, status: 'loading' | 'error') => hook.rerender({ ...input, source: sources[index], state: { ...input.state, sourceUrl: sources[index].url, status, duration: 0 } })
+  at(0, 'error'); at(1, 'loading'); at(1, 'error')
+  expect(hook.result.current.exhausted).toBe(true)
+  act(() => { expect(hook.result.current.startOver()).toBe(true) })
+  expect(input.onSwitch).toHaveBeenLastCalledWith(sources[0], 42, true)
+  expect(hook.result.current).toMatchObject({ exhausted: false, failures: [] })
+  at(0, 'loading'); at(0, 'error')
+  expect(input.onSwitch).toHaveBeenLastCalledWith(sources[1], 42, true)
+})
+
+it('does not go through every source for a problem on this computer', () => {
+  const input = base()
+  const hook = renderHook(props => useSourceRecovery(props), { initialProps: input })
+  hook.rerender({ ...input, state: { ...input.state, status: 'error', error: 'This computer is offline.' } })
+  expect(input.onSwitch).not.toHaveBeenCalled()
+  expect(input.onFailure).not.toHaveBeenCalled()
+  expect(hook.result.current.exhausted).toBe(true)
+})

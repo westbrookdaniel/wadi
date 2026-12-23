@@ -185,7 +185,7 @@ it('says which source failed and why while it opens the next one', async () => {
   await waitFor(() => expect(screen.getByRole('status', { name: 'Loading stream' })).toHaveTextContent("MediaFusion didn't respond, so we're trying Comet"))
   expect(opening()).toBe(first)
   expect(screen.getByRole('button', { name: /4K HDR10 from Comet, Change source/ })).toBeInTheDocument()
-  expect(screen.queryByText('Unable to play this stream')).toBeNull()
+  expect(screen.queryByRole('heading', { name: /start|stopped/ })).toBeNull()
   await act(async () => second.resolve())
   await screen.findByRole('button', { name: 'Pause' })
   // Whatever the failed source left behind must not cover the new video.
@@ -198,7 +198,7 @@ it('clears the frozen frame when playback fails for good', async () => {
   const view = await play()
   mocks.start = () => Promise.reject(new Error('Local media service disconnected'))
   fireEvent.keyDown(window, { code: 'ArrowRight' })
-  await screen.findByText('Unable to play this stream')
+  await screen.findByRole('heading', { name: "Wadi's video player stopped" })
   expect(frozen()).not.toBeVisible()
   expect(opening()).toBeNull()
   view.close()

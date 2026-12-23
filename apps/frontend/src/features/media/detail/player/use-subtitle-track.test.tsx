@@ -28,3 +28,15 @@ it('exposes load failures without exposing private URLs', async () => {
   await waitFor(() => expect(view.result.current.error).toContain('Could not load subtitles'))
   expect(view.result.current.error).not.toContain('token')
 })
+it('keeps reading subtitles that are still arriving from the video, without an error while there are none', async () => {
+  vi.useFakeTimers()
+  const answers = ['WEBVTT\n\n', 'WEBVTT\n\n00:01.000 --> 00:02.000\nOne\n', 'WEBVTT\n\n00:01.000 --> 00:02.000\nOne\n\n00:03.000 --> 00:04.000\nTwo\n']
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, text: async () => answers.length > 1 ? answers.shift() : answers[0] })))
+  const view = renderHook(() => useSubtitleTrack('http://127.0.0.1/subtitle3.vtt', true))
+  await act(() => vi.advanceTimersByTimeAsync(100))
+  expect(view.result.current).toMatchObject({ cues: [], error: null })
+  await act(() => vi.advanceTimersByTimeAsync(4000))
+  expect(view.result.current.cues.map(cue => cue.text)).toEqual(['One', 'Two'])
+  view.unmount()
+  vi.useRealTimers()
+})
