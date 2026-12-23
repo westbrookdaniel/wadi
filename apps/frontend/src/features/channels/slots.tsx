@@ -10,7 +10,7 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
 
 import { AddTitles } from './add-titles'
-import { clockTime, localTimeZone, numberColour, sourceKey, type ChannelInput, type Preview, type Slot } from './channels'
+import { clockTime, localTimeZone, numberColour, sourceKey, type ChannelInput, type ChannelTitle, type Preview, type Slot } from './channels'
 import { orders } from './order-options'
 
 const HOUR_HEIGHT = 110, MAX_SLOTS = 20
@@ -22,7 +22,7 @@ const hourName = (hour: number) => new Intl.DateTimeFormat(undefined, { hour: 'n
 const days = [0, 1, 2, 3, 4, 5, 6]
 const todayIn = (timeZone: string) => (new Date(new Date().toLocaleString('en-US', { timeZone })).getDay() + 6) % 7
 const titleOf = (slot: Slot) => slot.sources.length ? slot.sources.length === 1 ? slot.sources[0].name : `${slot.sources[0].name} and ${slot.sources.length - 1} more` : 'Choose shows'
-const artOf = (slot: Slot) => slot.sources.map(source => 'list' in source ? undefined : source.background ?? source.poster).find(Boolean)
+const artOf = (slot: Slot) => slot.sources.find((source): source is ChannelTitle => !('list' in source) && Boolean(source.background || source.poster))
 
 /** The week, with the slots that interrupt the usual mix. Nothing is saved until the channel is. */
 export function SlotsView({ draft, preview, onChange, onBack }: { draft: ChannelInput; preview?: Preview; onChange: (slots: Slot[]) => void; onBack: () => void }) {
@@ -30,6 +30,10 @@ export function SlotsView({ draft, preview, onChange, onBack }: { draft: Channel
   const [adding, setAdding] = useState(false)
   // A slot joins the channel once it has something to play.
   const [fresh, setFresh] = useState<Slot | null>(null)
+  // The panel keeps its place until the shows on top of it are put away, or turning the screen would open it over them.
+  const narrow = useMediaQuery('(max-width: 1100px)')
+  const [sheet, setSheet] = useState(narrow)
+  if (!adding && sheet !== narrow) setSheet(narrow)
   const scroller = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = Math.max(0, Math.min(18, ...draft.slots.map(slot => minutesOf(slot.start) / 60)) * HOUR_HEIGHT - 12) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const slots = fresh ? [...draft.slots, fresh] : draft.slots
@@ -70,7 +74,7 @@ export function SlotsView({ draft, preview, onChange, onBack }: { draft: Channel
               {slots.filter(slot => slot.days.includes(day)).map(slot => <button key={slot.id} type="button" onClick={() => { setFresh(current => current?.id === slot.id ? current : null); setOpenId(slot.id) }} aria-current={slot.id === openId ? 'true' : undefined}
                 aria-label={`${titleOf(slot)}, ${dayName(day, 'long')} at ${slot.start}`} className={cn('absolute inset-x-0 flex flex-col overflow-hidden rounded-xl bg-secondary text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring', slot.id === openId && 'after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:ring-2 after:ring-primary after:ring-inset')}
                 style={{ top: minutesOf(slot.start) / 60 * HOUR_HEIGHT, height: Math.max(48, minutesLong(slot) / 60 * HOUR_HEIGHT) }}>
-                {minutesLong(slot) >= 45 && artOf(slot) ? <Artwork src={artOf(slot)} className="h-[min(38%,64px)] w-full shrink-0" /> : null}
+                {minutesLong(slot) >= 45 && artOf(slot) ? <Artwork src={artOf(slot)?.background} fallback={artOf(slot)?.poster} className="h-[min(38%,64px)] w-full shrink-0" /> : null}
                 <span className="block px-3 pt-2 text-sm font-medium"><span className="line-clamp-2">{titleOf(slot)}</span><span className="mt-0.5 block truncate text-[13px] font-normal text-muted-foreground">{slot.sources.some(source => 'list' in source) ? 'From a list' : playsText(slot)}</span></span>
               </button>)}
             </div>)}
@@ -79,7 +83,7 @@ export function SlotsView({ draft, preview, onChange, onBack }: { draft: Channel
       </div>
       {!slots.length ? <p className="pointer-events-none sticky bottom-0 -mt-16 py-5 text-center text-sm text-muted-foreground">Choose a time in the week to put something on then. The rest plays the usual mix.</p> : null}
     </div>
-    {shown ? <SlotPanel key={shown.id} open={Boolean(open)} slot={shown} timeZone={draft.timeZone} times={times(shown)} settled={preview?.pending === 0 && preview.slots.some(item => item.id === shown.id)} onChange={change} onPick={() => setAdding(true)} onClose={close} onHide={() => setOpenId(null)} onRemove={() => { if (fresh?.id !== shown.id) onChange(draft.slots.filter(slot => slot.id !== shown.id)); close() }} /> : null}
+    {shown ? <SlotPanel key={shown.id} sheet={sheet} open={Boolean(open)} slot={shown} timeZone={draft.timeZone} times={times(shown)} settled={preview?.pending === 0 && preview.slots.some(item => item.id === shown.id)} onChange={change} onPick={() => setAdding(true)} onClose={close} onHide={() => setOpenId(null)} onRemove={() => { if (fresh?.id !== shown.id) onChange(draft.slots.filter(slot => slot.id !== shown.id)); close() }} /> : null}
     {open ? <AddTitles open={adding} onOpenChange={setAdding} chosen={open.sources} limit={10} onToggle={source => {
       const has = open.sources.some(item => sourceKey(item) === sourceKey(source))
       change({ ...open, sources: has ? open.sources.filter(item => sourceKey(item) !== sourceKey(source)) : [...open.sources, source] })
@@ -89,16 +93,15 @@ export function SlotsView({ draft, preview, onChange, onBack }: { draft: Channel
 
 const playsText = (slot: Slot) => slot.sources.length && slot.sources.every(source => !('list' in source) && source.type === 'movie') ? `${slot.count} film${slot.count === 1 ? '' : 's'}` : `${slot.count} episode${slot.count === 1 ? '' : 's'}`
 
-function SlotPanel({ open, slot, timeZone, times, settled, onChange, onPick, onClose, onHide, onRemove }: { open: boolean; slot: Slot; timeZone: string; times: Preview['slots'][number]['times']; settled: boolean; onChange: (slot: Slot) => void; onPick: () => void; onClose: () => void;
+function SlotPanel({ sheet, open, slot, timeZone, times, settled, onChange, onPick, onClose, onHide, onRemove }: { sheet: boolean; open: boolean; slot: Slot; timeZone: string; times: Preview['slots'][number]['times']; settled: boolean; onChange: (slot: Slot) => void; onPick: () => void; onClose: () => void;
   /** Put away with a swipe or a press outside, which keeps a slot that has no shows yet. */
   onHide: () => void; onRemove: () => void }) {
-  const sheet = useMediaQuery('(max-width: 1100px)')
   const [next] = times
   const unit = playsText(slot).split(' ')[1].replace(/s$/, '')
   const contents = <>
-    <header className="flex items-center justify-between">{sheet ? <DialogTitle className="text-xl">Time slot</DialogTitle> : <h2 className="text-xl font-medium">Time slot</h2>}<Button type="button" variant="ghost" size="icon-lg" aria-label="Close" onClick={onClose}><X aria-hidden="true" /></Button></header>
+    <header className="flex items-center justify-between">{sheet ? <DialogTitle className="text-xl">Time slot</DialogTitle> : <h2 className="text-xl font-medium">Time slot</h2>}<Button type="button" variant="ghost" size="icon-lg" aria-label={slot.sources.length ? 'Close' : 'Close without adding'} onClick={onClose}><X aria-hidden="true" /></Button></header>
     <div className="flex items-center gap-[18px]">
-      {artOf(slot) || !slot.sources.some(source => 'list' in source) ? <Artwork src={artOf(slot)} className="h-[74px] w-[130px] shrink-0 rounded-lg" /> : <span className="grid h-[74px] w-[130px] shrink-0 place-items-center rounded-lg bg-foreground/5 text-muted-foreground"><List className="size-6" aria-hidden="true" /></span>}
+      {artOf(slot) || !slot.sources.some(source => 'list' in source) ? <Artwork src={artOf(slot)?.background} fallback={artOf(slot)?.poster} className="h-[74px] w-[130px] shrink-0 rounded-lg" /> : <span className="grid h-[74px] w-[130px] shrink-0 place-items-center rounded-lg bg-foreground/5 text-muted-foreground"><List className="size-6" aria-hidden="true" /></span>}
       <div className="min-w-0"><p className="line-clamp-2 text-lg font-medium">{titleOf(slot)}</p><button type="button" onClick={onPick} className="mt-1 rounded text-[15px] text-amber-700 hover:underline focus-visible:outline-2 focus-visible:outline-ring dark:text-primary">Change or add shows</button></div>
     </div>
     <fieldset><legend className="mb-3 text-[17px] font-medium">Days</legend><div className="grid grid-cols-7 gap-1.5">{days.map(day => { const on = slot.days.includes(day); return <button key={day} type="button" aria-label={dayName(day, 'long')} aria-pressed={on} disabled={on && slot.days.length === 1} onClick={() => onChange({ ...slot, days: on ? slot.days.filter(item => item !== day) : [...slot.days, day].sort((a, b) => a - b) })} className={cn('h-[50px] rounded-lg text-[15px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring', on ? 'bg-foreground text-background' : 'bg-foreground/5 text-muted-foreground hover:bg-foreground/10')}>{dayName(day, 'narrow')}</button> })}</div></fieldset>

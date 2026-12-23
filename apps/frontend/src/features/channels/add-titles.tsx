@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { catalogQuery, catalogsQuery, listItemsQuery, listsQuery } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 import { Artwork } from '@/components/artwork'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogDescription, DialogTitle, ReturnFocusDialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { rankMediaByQuery } from '@/features/catalog/fuzzy-search'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
@@ -40,7 +40,7 @@ export function AddTitles({ open, onOpenChange, chosen, onToggle, limit }: { ope
     </button></li>
   }
   return <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="grid-rows-[auto_auto_minmax(0,1fr)] h-[min(640px,calc(100dvh-2rem))] gap-4 overflow-hidden sm:max-w-lg">
+    <ReturnFocusDialogContent className="grid-rows-[auto_auto_minmax(0,1fr)] h-[min(640px,calc(100dvh-2rem))] gap-4 overflow-hidden sm:max-w-lg">
       <div><DialogTitle>Add shows and films</DialogTitle><DialogDescription className="mt-1 text-xs">{full ? `That is the most a channel can hold (${limit}).` : 'Search your addons, or pick from your lists.'}</DialogDescription></div>
       <div className="flex items-center gap-2 rounded-lg border border-input bg-background px-3"><Search className="size-4 text-muted-foreground" aria-hidden="true" /><Input type="search" autoFocus aria-label="Search shows and films" placeholder="Search" maxLength={120} value={query} onChange={event => setQuery(event.target.value)} className="border-0 bg-transparent px-0 focus-visible:ring-0" /></div>
       <div className="-mx-2 min-h-0 overflow-y-auto">
@@ -49,6 +49,6 @@ export function AddTitles({ open, onOpenChange, chosen, onToggle, limit }: { ope
           <ul>{titles.map(title => row(title, [title.type === 'series' ? 'Series' : 'Film', title.releaseInfo].filter(Boolean).join(', '), <Artwork src={title.background} fallback={title.poster} className="h-12 w-[72px] shrink-0 rounded-md" />))}</ul></section> : null}
         {searching && !titles.length ? <p role="status" className="px-2 py-8 text-center text-muted-foreground">{found.some(result => result.isLoading) ? 'Searching…' : searchable.length ? 'No results found' : 'None of your addons can search. Pick from your lists instead.'}</p> : null}
       </div>
-    </DialogContent>
+    </ReturnFocusDialogContent>
   </Dialog>
 }

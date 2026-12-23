@@ -164,13 +164,15 @@ describe('editor', () => {
   })
   it('opens a time slot in a sheet on a phone, and putting that away keeps what was set', async () => {
     phone = true
-    const slot = { id: 's1', days: [0], start: '20:30', count: 2, order: 'inOrder', sources: [{ type: 'series', id: 'orchard', name: 'Orchard' }] }
+    const slot = { id: 's1', days: [0], start: '20:30', count: 2, order: 'inOrder', sources: [{ type: 'series', id: 'orchard', name: 'Orchard', background: '/broken.jpg', poster: '/poster.jpg' }] }
     api.mockImplementation((base => async (path: string, options?: { method?: string }) => path === '/api/channels/c3' && !options?.method ? { ...channels[2], sources: slot.sources, timeZone: 'UTC', slots: [slot] } : base(path, options))(api.getMockImplementation()!))
     mount(<ChannelEditor id="c3" slots onView={() => {}} onDone={() => {}} />)
     const sheet = () => screen.findByRole('dialog', { name: 'Time slot' })
     const away = async () => { fireEvent.click((await sheet()).querySelector('[data-slot="dialog-handle"]')!); await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull()) }
     await userEvent.click(await screen.findByRole('button', { name: /^Orchard, Monday/ }))
     expect(await sheet()).toHaveAttribute('data-sheet')
+    fireEvent.error((await sheet()).querySelector('img')!)
+    expect((await sheet()).querySelector('img')).toHaveAttribute('src', '/poster.jpg')
     await userEvent.click(screen.getByRole('button', { name: 'Friday' }))
     await away()
     expect(screen.getByRole('button', { name: /^Orchard, Friday/ })).toBeInTheDocument()
@@ -182,6 +184,22 @@ describe('editor', () => {
     await away()
     await userEvent.click(screen.getByRole('button', { name: /^Choose shows, .* at 07:15/ }))
     expect(within(await sheet()).getByLabelText('Starts')).toHaveValue('07:15')
+  })
+  it('keeps the show picker in front when the screen turns under it, and returns focus after it', async () => {
+    const turned = new Set<() => void>()
+    vi.stubGlobal('matchMedia', () => ({ matches: phone, addEventListener: (_: string, changed: () => void) => turned.add(changed), removeEventListener: (_: string, changed: () => void) => turned.delete(changed) }))
+    mount(<ChannelEditor slots onView={() => {}} onDone={() => {}} />)
+    await userEvent.click(await screen.findByRole('button', { name: /Add slot/ }))
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search shows and films' }), 'sal')
+    act(() => { phone = true; turned.forEach(changed => changed()) })
+    expect(screen.getByRole('dialog', { name: 'Add shows and films' })).toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: 'Search shows and films' })).toHaveValue('sal')
+    expect(screen.queryByRole('dialog', { name: 'Time slot' })).toBeNull()
+    await userEvent.keyboard('{Escape}')
+    expect(await screen.findByRole('dialog', { name: 'Time slot' })).toHaveAttribute('data-sheet')
+    await userEvent.click(screen.getByRole('button', { name: 'Change or add shows' }))
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Change or add shows' })).toHaveFocus())
   })
   it('says when a time slot has nothing to play', async () => {
     const slot = { id: 's1', days: [0], start: '20:30', count: 2, order: 'inOrder', sources: [{ list: 'l1', name: 'Empty list' }] }
