@@ -420,6 +420,8 @@ select {
 @media (prefers-reduced-motion: reduce) { .player-waiting svg { animation-duration: 6s; } }
 
 .player-viewport:has(.player-chrome[data-visible="true"]), .player-viewport:has(:focus-visible) { --player-caption-bottom: var(--player-controls-height); }
+/* On a phone they also clear a channel's own buttons. */
+@media (pointer: coarse) { .player-viewport:has(.channel-over[data-visible="true"]) { --player-caption-bottom: calc(var(--player-controls-height) + 52px); } }
 .player-chrome:has(:focus-visible) { opacity: 1; transform: none; }
 .player-chrome:has(:focus-visible) * { pointer-events: auto !important; }
 
@@ -472,8 +474,8 @@ select {
 /* A channel that plays in another app. On a phone what is on sits over the channels, otherwise beside them. */
 .channel-screen { position: relative; isolation: isolate; display: grid; grid-template-rows: auto minmax(14rem, 1fr); height: 100dvh; overflow-y: auto; background: var(--background); }
 .channel-art { position: absolute; inset: 0 0 auto; z-index: -1; height: min(45dvh, 26rem); background: none; }
-.channel-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, var(--background), transparent 70%), linear-gradient(#0006, transparent 40%); }
-:root:not(.dark) .channel-art::after { background: linear-gradient(0deg, var(--background) 30%, color-mix(in oklab, var(--background) 80%, transparent) 52%, transparent 80%); }
+/* The words start a little over halfway up, and have to be readable on any picture. */
+.channel-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, var(--background) 30%, color-mix(in oklab, var(--background) 88%, transparent) 56%, transparent 90%); }
 .channel-top { position: absolute; inset: 0 0 auto; display: flex; justify-content: space-between; background: none; }
 .channel-now { display: grid; grid-auto-rows: max-content; align-content: end; padding: calc(max(1rem, env(safe-area-inset-top)) + clamp(5rem, 21dvh, 12rem)) max(1.25rem, env(safe-area-inset-right)) 1.5rem max(1.25rem, env(safe-area-inset-left)); min-width: 0; }
 .channel-now h1 { margin: .25rem 0 .375rem; font-size: 1.8125rem; font-weight: 600; letter-spacing: -.03em; line-height: 1.08; overflow-wrap: anywhere; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
@@ -496,8 +498,7 @@ select {
 @media (min-width: 801px), (orientation: landscape) and (max-height: 500px) {
   .channel-screen { grid-template: minmax(0, 1fr) / minmax(0, 1fr) clamp(19rem, 34vw, 26rem); }
   .channel-art { right: clamp(19rem, 34vw, 26rem); height: 100%; }
-  .channel-screen .channel-art::after { background: linear-gradient(0deg, var(--background) 4%, transparent 75%), linear-gradient(90deg, color-mix(in oklab, var(--background) 70%, transparent), transparent 70%); }
-  :root:not(.dark) .channel-screen .channel-art::after { background: linear-gradient(90deg, var(--background), color-mix(in oklab, var(--background) 80%, transparent) 50%, transparent 90%), linear-gradient(0deg, var(--background) 2%, transparent 60%); }
+  .channel-art::after { background: linear-gradient(90deg, var(--background), color-mix(in oklab, var(--background) 92%, transparent) 66%, transparent 98%), linear-gradient(0deg, var(--background) 2%, transparent 60%); }
   .channel-top { right: clamp(19rem, 34vw, 26rem); }
   .channel-now { overflow-y: auto; align-content: safe end; padding: 5rem clamp(1.25rem, 4vw, 3.5rem) clamp(1rem, 6dvh, 3.5rem) max(clamp(1.25rem, 4vw, 3.5rem), env(safe-area-inset-left)); }
   .channel-now > * { max-width: 34rem; }
@@ -507,7 +508,7 @@ select {
 }
 @media (orientation: landscape) and (max-height: 500px) {
   /* The words reach all the way up the picture here. */
-  .channel-screen .channel-art::after, :root:not(.dark) .channel-screen .channel-art::after { background: color-mix(in oklab, var(--background) 78%, transparent); }
+  .channel-art::after { background: color-mix(in oklab, var(--background) 94%, transparent); }
   .channel-now { padding-top: 4rem; }
   .channel-now h1 { font-size: 1.5rem; -webkit-line-clamp: 2; }
   .channel-actions > button { height: 44px; }
@@ -655,7 +656,7 @@ section:not(:has(.source-fold)) + section > .source-fold { margin-top: 1.25rem; 
 @media (max-width: 340px) { .player-bottom-controls { padding-inline: .25rem; } }
 @media (max-width: 800px) and (orientation: portrait) {
   /* Leaves the player's controls room on a short phone. */
-  :root { --source-sheet: min(66dvh, 100dvh - 276px); }
+  :root { --source-sheet: min(66dvh, 100dvh - 290px); }
   .source-drawer { top: auto; bottom: 0; right: 0; left: 0; width: 100%; height: var(--source-sheet); border-width: 1px 0 0; border-radius: 18px 18px 0 0; --tw-enter-translate-x: 0; --tw-exit-translate-x: 0; --tw-enter-translate-y: 100%; --tw-exit-translate-y: 100%; }
   .source-drawer { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0; scroll-padding-top: 88px; }
   .source-drawer > [data-slot="dialog-handle"] { top: 0; z-index: 2; height: 24px; min-height: 0; margin: 0 -1.25rem; background: inherit; }

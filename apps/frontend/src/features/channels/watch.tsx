@@ -37,16 +37,22 @@ type Props = { id: string; startOver: boolean; onTuned: (id: string) => void; on
 export function WatchPage(props: Props) {
   const { guide, error, refresh } = useGuide()
   const saved = useQuery(playbackPreferencesQuery)
-  // Settled once, so a change made on another device doesn't stop what is playing.
-  const [preferences, setPreferences] = useState(saved.data)
-  if (!preferences && saved.data) setPreferences(saved.data)
-  const [asked] = useState(() => takeAsk(props.id))
-  useEffect(forgetAsk, [])
+  // Settled once, so a change made on another device doesn't stop what is playing. Neither does an answer that comes after a failure.
+  const [preferences, setPreferences] = useState(saved.data && normalizePlaybackPreferences(saved.data))
+  if (!preferences && !saved.isPending) setPreferences(normalizePlaybackPreferences(saved.data))
+  const [asked, setAsked] = useState(() => takeAsk(props.id))
+  useEffect(() => {
+    forgetAsk()
+    // Whoever looks away before any of this has loaded has not asked for another app to open later.
+    const onHide = () => { if (document.hidden) setAsked(false) }
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
+  }, [])
   /** Chosen on that screen: this programme plays in Wadi after all. */
   const [here, setHere] = useState<Showing | null>(null)
   if (error && !guide) return <div className="grid min-h-dvh content-center gap-4 p-6"><ErrorState error={error} onRetry={() => void refresh()} /><Button variant="secondary" className="justify-self-start" onClick={props.onBack}>Back to the guide</Button></div>
-  if (!preferences && saved.isPending) return <Screen><Cover title="Opening the guide…" onBack={props.onBack} /></Screen>
-  if (!here && normalizePlaybackPreferences(preferences).stream_action !== 'internal') return <ExternalChannel {...props} asked={asked} preferences={normalizePlaybackPreferences(preferences)} onPlayHere={setHere} />
+  if (!preferences) return <Screen><Cover title="Opening the guide…" onBack={props.onBack} /></Screen>
+  if (!here && preferences.stream_action !== 'internal') return <ExternalChannel {...props} asked={asked} preferences={preferences} onPlayHere={setHere} />
   return <PlayedHere {...props} first={here} />
 }
 
@@ -200,17 +206,20 @@ function Overlay({ player, tuned, channel, startAt, finishRemaining, send, onNot
   return <>
     {!begun ? <Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} /> : null}
     <ChannelList {...shared} open={shared.surfing.listOpen} />
-    {ready ? <div data-visible={controlsVisible} className="pointer-events-none absolute inset-x-6 bottom-[calc(var(--player-above-controls)+16px)] z-[6] flex items-end justify-between gap-4 opacity-0 transition-opacity duration-200 data-[visible=false]:invisible data-[visible=true]:opacity-100 max-[620px]:inset-x-4">
+    {ready ? <div data-visible={controlsVisible} className="channel-over pointer-events-none absolute inset-x-6 bottom-[calc(var(--player-above-controls)+16px)] z-[6] flex items-end justify-between gap-4 opacity-0 transition-opacity duration-200 data-[visible=false]:invisible data-[visible=true]:opacity-100 max-[620px]:inset-x-4">
       <div className={cn('pointer-events-auto flex flex-wrap items-center gap-2', shared.surfing.listOpen && 'invisible')}>
         <span className="channel-clock mr-1 text-sm font-medium text-white/85 tabular-nums max-[620px]:hidden">{clockTime(now, { period: true })}</span>
-        <Button className="bg-white/15 text-white hover:bg-white/25 pointer-coarse:h-11" onClick={shared.surfing.openList}><Tv aria-hidden="true" /> Channels</Button>
-        {position > 20 ? <Button className="bg-white/15 text-white hover:bg-white/25 pointer-coarse:h-11" onClick={() => seek(0)}><RotateCcw aria-hidden="true" /> Start over</Button> : null}
-        {behind ? <Button className="bg-white/15 text-white hover:bg-white/25 pointer-coarse:h-11" onClick={() => now < item.end ? seek(Math.min(now - item.start, duration - 1)) : shared.onLive()}><Radio aria-hidden="true" /> Back to live</Button> : null}
+        <Button className={overVideo} onClick={shared.surfing.openList}><Tv aria-hidden="true" /> Channels</Button>
+        {position > 20 ? <Button className={overVideo} onClick={() => seek(0)}><RotateCcw aria-hidden="true" /> Start over</Button> : null}
+        {behind ? <Button className={overVideo} onClick={() => now < item.end ? seek(Math.min(now - item.start, duration - 1)) : shared.onLive()}><Radio aria-hidden="true" /> Back to live</Button> : null}
       </div>
       {next ? <div className="channel-next flex min-w-0 items-center gap-4 text-right max-[620px]:hidden"><div className="min-w-0"><p className="text-sm text-white/65">{channel.mode === 'waits' || behind ? 'Next' : `Next at ${clockTime(next.start)}`}</p><p className="truncate font-medium">{next.media.name}</p></div><Artwork src={next.art} fallback={next.media.poster} className="h-[70px] w-[124px] shrink-0 rounded-lg" /></div> : null}
     </div> : null}
   </>
 }
+
+/** On a phone these can sit on the video itself, which may be white. */
+const overVideo = 'bg-white/15 text-white hover:bg-white/25 pointer-coarse:h-11 pointer-coarse:bg-[#2a2c30]/85'
 
 const Screen = ({ children }: { children: React.ReactNode }) => <div className="dark relative h-dvh overflow-hidden bg-black text-white">{children}</div>
 

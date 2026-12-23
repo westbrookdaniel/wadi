@@ -49,6 +49,12 @@ describe('where another player starts', () => {
   })
 })
 
+it('never repeats the private link when it can’t be opened', async () => {
+  const refuse = (url: string) => { throw new Error(`Invalid URL ${url}`) }
+  vi.stubGlobal('window', { location: { assign: refuse } }); await expect(openExternalPlayback(source, preferences('mpv'))).rejects.toThrow(/^Could not open that player\./)
+  vi.stubGlobal('window', { wadiDesktop: { openExternal: async (url: string) => refuse(url) } }); await expect(openExternalPlayback(source, preferences('mpv'))).rejects.toThrow(/^Could not open that player\./)
+})
+
 it('names a player only when it knows which one opens', () => {
   expect(['vlc', 'iina', 'choose', 'custom', 'm3u'].map(id => externalPlayerName(preferences(id)))).toEqual(['VLC', 'IINA', null, null, null])
 })

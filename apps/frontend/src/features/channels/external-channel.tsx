@@ -1,6 +1,6 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { onlineManager, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Copy, Download, ExternalLink, Layers, LoaderCircle, Play, RotateCcw, RotateCw, SkipForward } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 
 import { queryKeys } from '@/api/queries'
 import type { PlaybackPreferences } from '@/api/types'
@@ -30,10 +30,11 @@ import { markWatched } from './use-programme-reports'
 const unixTime = () => Date.now() / 1000
 /** How long another app has to cover this page before it looks as if none did. */
 const COVER_MS = 2500
+const DOUBLE_TAP_MS = 600
 /** What was asked for last. It stays until the player has been given it. */
 type Wanted = Showing & { stream?: PlayableStream; again?: boolean }
 /** `finding` opens the player as soon as there is a source. Nothing else does that without a press. */
-type Phase = 'idle' | 'moving' | 'finding' | 'opening' | 'nothing' | 'stuck'
+type Phase = 'idle' | 'moving' | 'finding' | 'opening' | 'nothing' | 'offline' | 'stuck'
 
 /** A channel whose videos play in another app. It opens that app, and is what the viewer comes back to. */
 export function ExternalChannel({ id, startOver, asked, preferences, onTuned, onBack, onPlayHere }: {
@@ -76,7 +77,7 @@ export function ExternalChannel({ id, startOver, asked, preferences, onTuned, on
   const target = item && toTarget(item)
   const streams = useStreams(target?.mediaType ?? '', target?.videoId ?? target?.mediaId ?? '', ready && Boolean(target) && (phase === 'finding' || sourcesOpen))
   const { pick } = useSourcePick(streams, target)
-  const missing = phase === 'nothing' && Boolean(pending)
+  const missing = (phase === 'nothing' || phase === 'offline') && Boolean(pending)
 
   /** Hands a source to the player. Pressing something else before it answers wins. */
   const turn = useRef(0)
@@ -98,28 +99,33 @@ export function ExternalChannel({ id, startOver, asked, preferences, onTuned, on
       } finally { if (mine === turn.current) setPhase('idle') }
     })
   }
-  /** Only ever called for a press. */
-  const begin = (what: Wanted) => {
+  /** Only ever called for a press. `stayed` is false when the viewer has looked away since. */
+  const begin = (what: Wanted, stayed = true) => {
     ++turn.current
     dismiss(); setCovering(false); setUncovered(false); setSourcesOpen(false); setArriving(false)
     if (what.stream) handOver(what, what.stream)
-    else { setWanted(what); setPhase(document.hidden ? 'idle' : 'finding') }
+    else { setWanted(what); setPhase(stayed && !document.hidden ? 'finding' : 'idle') }
   }
 
-  if (arriving && current) { setArriving(false); setWanted({ channel: tunedId, item: current, live: !startOver }); setPhase('finding') }
+  if (arriving && guide) {
+    setArriving(false)
+    if (current) { setWanted({ channel: tunedId, item: current, live: !startOver }); setPhase('finding') }
+  }
   const searched = ready && !streams.isFetching && (streams.isSuccess || streams.isError)
   // Sources that turn up later wait for a press as well.
   if (phase === 'finding' && searched && !pick) setPhase('nothing')
-  const found = phase === 'finding' ? pick?.stream : undefined, handed = useRef<Wanted | null>(null)
-  useEffect(() => {
-    // The clock can draw this again before the phase has changed, and that must not open the player twice.
-    if (!found || !wanted || handed.current === wanted) return
-    handed.current = wanted
-    handOver(wanted, found)
-  })
+  // Without a connection the search would wait for one, and open the player whenever that came back.
+  const online = useSyncExternalStore(changed => onlineManager.subscribe(changed), () => onlineManager.isOnline())
+  if (phase === 'finding' && !online && !pick) setPhase('offline')
+  if (phase === 'offline' && online) setPhase('idle')
+  const found = phase === 'finding' ? pick?.stream : undefined
+  // Handing over ends the phase, and React draws that before anything else can run this again.
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- Opening another app is the effect, and what is shown follows from it.
+  useEffect(() => { if (found && wanted) handOver(wanted, found) })
   // Whoever looks away while a source is being found gets a button when they come back, not another app.
+  const timesAway = useRef(0)
   useEffect(() => {
-    const onHide = () => { if (document.hidden) { setArriving(false); setPhase(value => value === 'finding' ? 'idle' : value) } }
+    const onHide = () => { if (document.hidden) { ++timesAway.current; setArriving(false); setPhase(value => value === 'finding' ? 'idle' : value) } }
     document.addEventListener('visibilitychange', onHide)
     return () => document.removeEventListener('visibilitychange', onHide)
   }, [])
@@ -131,12 +137,22 @@ export function ExternalChannel({ id, startOver, asked, preferences, onTuned, on
     return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', onHide) }
   }, [covering])
 
+  /** The second tap of a double tap is not another press, whatever it lands on by then. */
+  const tapped = useRef({ on: '', at: 0 })
+  useEffect(() => { if (asked) tapped.current = { on: 'guide', at: performance.now() } }, [asked])
+  const doubled = (on: string) => {
+    const at = performance.now(), last = tapped.current
+    if (at - last.at < DOUBLE_TAP_MS && (last.on === on || last.on === 'guide')) return true
+    tapped.current = { on, at }
+    return false
+  }
   const play = () => {
     if (busy || !showing) return
     if (missing) void client.resetQueries({ queryKey: queryKeys.streams(target!.mediaType, target!.videoId ?? target!.mediaId) })
     begin(again ? { ...again, again: true } : { ...showing, stream: pending?.stream, again: pending?.again })
   }
   const tune = (next: string) => {
+    if (doubled(next)) return
     if (next === tunedId) { play(); return }
     const to = channels.find(entry => entry.id === next), on = to && (to.mode === 'waits' ? to.items[0] : onNow(to, unixTime()))
     setTunedId(next); onTuned(next)
@@ -155,25 +171,28 @@ export function ExternalChannel({ id, startOver, asked, preferences, onTuned, on
   const following = !channel || !item ? undefined : waits ? channel.items[1] ?? channel.items[0] : lineup(channel, now).find(entry => entry.id > item.id)
   const next = async () => {
     if (!channel || !item || !following || phase === 'moving') return
-    if (channel.items.length < 5) void refresh()
+    const fill = (items: Programme[]) => { if (items.length < 5) void refresh() }
     // It joined partway or skipped ahead, so a live channel says nothing about what was watched.
-    if (!waits) { begin({ channel: channel.id, item: following, live: false }); return }
-    const mine = ++turn.current
+    if (!waits) { fill(channel.items); begin({ channel: channel.id, item: following, live: false }); return }
+    const mine = ++turn.current, away = timesAway.current
     dismiss(); setPhase('moving')
     const moved = await moveOn(client, channel, item)
-    if (moved) markWatched(client, item)
+    // What never opened in the other app can't have been watched there.
+    if (moved && record?.item.id === item.id) markWatched(client, item)
+    // Only now, or an answer from before it moved on could put this programme back.
+    if (moved) fill(moved.items)
     if (mine !== turn.current) return
     if (!moved) { setPhase('stuck'); return }
-    if (moved.items[0]) begin({ channel: channel.id, item: moved.items[0], live: false })
+    if (moved.items[0]) begin({ channel: channel.id, item: moved.items[0], live: false }, away === timesAway.current)
     else { setWanted(null); setPhase('idle') }
   }
 
   const link = useCopyLink(copying && again ? getStreamUrl(again.stream) : null)
-  const failed = !busy && (failure?.message || uncovered && `${sentence(playerName)} didn’t open. Check that it’s installed.`)
+  const failed = !busy && (failure?.message || uncovered && `${sentence(playerName)} doesn’t seem to have opened. Try again, or check that it’s installed.`)
   const problem = phase === 'stuck' ? 'Wadi couldn’t save that. Check your connection and try again.'
-    : missing ? noSource(streams, item) : failed || null
+    : missing ? phase === 'offline' ? offline : noSource(streams, item) : failed || null
   const opening = copying ? 'Getting the link' : playlist ? 'Getting the playlist' : `Opening ${playerName}`
-  const main = busy ? { icon: <LoaderCircle className="animate-spin motion-reduce:[animation-duration:5s]" />, label: opening, onClick: () => {} }
+  const main = busy ? { icon: <LoaderCircle className="animate-spin motion-reduce:[animation-duration:5s]" />, label: opening, onClick: play }
     : asking ? { icon: <SkipForward />, label: following ? `Yes, play ${nextName(following, item!)}` : 'Yes', onClick: () => void next() }
     : missing || failed ? { icon: <RotateCw />, label: 'Try again', onClick: play }
     : copying ? again ? { icon: <Copy />, label: link.status === 'copied' ? 'Link copied' : 'Copy link', onClick: () => void link.copy() } : { icon: <Copy />, label: 'Get the link', onClick: play }
@@ -182,8 +201,8 @@ export function ExternalChannel({ id, startOver, asked, preferences, onTuned, on
 
   const openSources = () => { if (phase === 'finding') setPhase('idle'); setArriving(false); setSourcesOpen(true) }
   const place = channel && showing && !asking ? timetabled(showing) ? Math.max(0, now - item!.start) : showing.live ? joinAt(channel, item!, true) : 0 : 0
-  const startAgain = item && !copying ? <Choice key="over" icon={<RotateCcw />} label="Start over" disabled={phase === 'moving'} onClick={() => begin({ channel: tunedId, item, live: false, stream: again?.stream ?? pending?.stream })} /> : null
-  const goNext = <Choice key="next" icon={<SkipForward />} label="Play next" disabled={phase === 'moving' || !following} onClick={() => void next()} />
+  const startAgain = item && !copying ? <Choice key="over" icon={<RotateCcw />} label="Start over" disabled={phase === 'moving'} onClick={() => { if (!doubled('over')) begin({ channel: tunedId, item, live: false, stream: again?.stream ?? pending?.stream }) }} /> : null
+  const goNext = <Choice key="next" icon={<SkipForward />} label="Play next" disabled={phase === 'moving' || !following} onClick={() => { if (!doubled('next')) void next() }} />
   const choose = <Choice key="source" icon={<Layers />} label="Choose a source" onClick={openSources} />
 
   return <div ref={root} className="channel-screen" onKeyDown={event => { if (event.key === 'Enter' && event.repeat) event.preventDefault() }}>
@@ -201,9 +220,9 @@ export function ExternalChannel({ id, startOver, asked, preferences, onTuned, on
         {!problem && !copying && place >= 60 && !startsPartway(preferences) ? <p className="channel-note">Skip to <strong className="tabular-nums">{formatTimestamp(place)}</strong> in {playerName}.</p> : null}
         {problem ? <p role="alert" className="channel-note">{problem}</p> : null}
         <div className="channel-actions">
-          <Button className="channel-main" aria-disabled={busy || undefined} onClick={main.onClick}>{main.icon}<span className="truncate">{main.label}</span></Button>
+          <Button className="channel-main" aria-disabled={busy || undefined} onClick={() => { if (!busy && !doubled('main')) main.onClick() }}>{main.icon}<span className="truncate">{main.label}</span></Button>
           {missing ? <>{choose}{goNext}</> : failed ? <>{choose}<Choice icon={<Play />} label="Play in Wadi" onClick={() => onPlayHere({ channel: showing.channel, item, live: showing.live })} /></>
-            : asking ? <><Choice icon={copying ? <Copy /> : <ExternalLink />} label={copying ? 'Copy link' : playlist ? 'Playlist' : `Back to ${playerName}`} disabled={phase === 'moving'} onClick={copying ? () => void link.copy() : play} />{startAgain}</>
+            : asking ? <><Choice icon={copying ? <Copy /> : <ExternalLink />} label={copying ? 'Copy link' : playlist ? 'Playlist' : `Back to ${playerName}`} disabled={phase === 'moving'} onClick={copying ? () => void link.copy() : () => { if (!doubled('back')) play() }} />{startAgain}</>
             : <>{startAgain}{goNext}</>}
         </div>
         {link.status === 'fallback' ? <CopyByHand url={getStreamUrl(again!.stream)} onClose={link.reset} /> : null}
@@ -268,10 +287,11 @@ const RoundButton = ({ label, onClick, children }: { label: string; onClick: () 
 const Choice = ({ icon, label, disabled, onClick }: { icon: ReactNode; label: string; disabled?: boolean; onClick: () => void }) =>
   <Button type="button" variant="secondary" aria-disabled={disabled || undefined} className="aria-disabled:opacity-50" onClick={disabled ? undefined : onClick}>{icon}<span className="truncate">{label}</span></Button>
 
+const offline = 'You’re offline. Connect, then try again.'
 const sentence = (text: string) => text[0].toUpperCase() + text.slice(1)
 const nextName = (next: Programme, item: Programme) => next.video && next.label && next.media.id === item.media.id ? next.label : next.media.name
 function noSource(streams: ReturnType<typeof useStreams>, item?: Programme) {
-  if (!navigator.onLine) return 'You’re offline. Connect, then try again.'
+  if (!navigator.onLine) return offline
   if (streams.data.length) return 'There is nothing here for Wadi to pick. Choose a source yourself.'
   if (streams.error || streams.addons.length && streams.addons.every(addon => addon.state === 'failed')) return 'None of your addons answered.'
   return `None of your addons has a source for ${item?.video && item.label || item?.media.name}.`

@@ -769,14 +769,15 @@ export function MediaPlayerPage({
             skipSegment={introDbEnabled && effectiveState.status === 'ready' ? activeSegment(segments.data ?? [], effectiveState.currentTime, effectiveState.duration) : undefined}
             mediaName={media.name}
             state={effectiveState}
-            warning={effectiveState.warning}
+            // While casting, the TV plays the sound and the picture.
+            warning={castConnected && codecProblem(effectiveState.warning ?? '') ? null : effectiveState.warning}
             wayOut={elsewhere && activeStream.url ? {
               label: elsewhere.external_player_preset === 'm3u' ? 'Download playlist' : `Open in ${externalPlayerName(elsewhere) ?? 'your player'}`,
               onClick: () => {
                 if (player.state.playing) onTogglePlay()
                 void openExternalPlayback(activeStream.url!, elsewhere, player.state.currentTime).catch(error => toast({ title: error instanceof Error ? error.message : 'Could not open that player.' }))
               },
-            } : castConnected ? undefined : { label: 'Choose another source', onClick: () => setSourceSheetOpen(true) }}
+            } : { label: 'Choose another source', onClick: () => setSourceSheetOpen(true) }}
             channelLine={channel?.line}
             episodeContext={activeTarget.episodeContext ?? null}
             hasEpisodeSwapper={Boolean(activeTarget.seriesEpisodes?.length)}

@@ -40,7 +40,8 @@ export function useChannelSurfing(channels: Channel[], tunedId: string, onTune: 
       const at = channels.findIndex(channel => channel.id === (target ?? tunedId))
       const step = { ArrowUp: -1, PageUp: -1, ArrowDown: 1, PageDown: 1 }[event.key]
       if (step) point(channels[(at + step + channels.length) % channels.length].id)
-      else if (event.key === 'Enter' && target) settle(target)
+      // The highlighted channel has the focus there, so Enter on any other button is for that button.
+      else if (event.key === 'Enter' && target && !(byHand && event.target instanceof Element && event.target.closest('button:not([data-highlighted])'))) settle(target)
       else if (event.key === 'Escape' && (byHand ? target : listOpen)) { setListOpen(false); setTarget(null) }
       else if (/^\d$/.test(event.key)) {
         digits.current = { text: (event.timeStamp - digits.current.at < 1200 ? digits.current.text : '') + event.key, at: event.timeStamp }

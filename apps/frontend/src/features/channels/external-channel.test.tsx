@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode, useEffect, useState } from 'react'
@@ -25,7 +25,7 @@ const live = () => channel(2, 'Drama', [show(1, 'Harbour', -10, 50), show(2, 'Gl
 const waiting = () => channel(3, 'Rainy Days', [show(6, 'Orchard', 0, 40), show(7, 'Orchard', 40, 40)], { mode: 'waits', position: 0 })
 const source = (name: string) => ({ url: `https://media.example/${name}.mp4`, name: `${name} 1080p`, title: `${name} 1080p` })
 
-let channels: Channel[], streams: unknown[], settings: Record<string, unknown>, playing: () => Promise<unknown>, answer: () => Promise<unknown>
+let channels: Channel[], streams: unknown[], settings: Record<string, unknown>, preferences: () => Promise<unknown>, playing: () => Promise<unknown>, answer: () => Promise<unknown>
 let client: QueryClient, go: (to: { path: string; channel?: string; start?: boolean }) => void
 const sent = (part: string) => api.mock.calls.filter(([path, options]) => `${options?.method ?? 'GET'} ${path}`.includes(part))
 function Address({ first }: { first: { path: string; channel?: string; start?: boolean } }) {
@@ -44,11 +44,13 @@ const load = (first: Parameters<typeof Address>[0]['first']) => {
   return render(<StrictMode><QueryClientProvider client={client}><ToastProvider><Address first={first} /></ToastProvider></QueryClientProvider></StrictMode>)
 }
 const button = (name: string | RegExp) => screen.findByRole('button', { name })
-const press = async (name: string | RegExp) => userEvent.click(await button(name))
+/** A press of its own: long enough after the last one not to be the second half of a double tap. */
+let skipped = 0
+const press = async (name: string | RegExp) => { const found = await button(name); skipped += 1000; await userEvent.click(found) }
 const wait = (ms = 60) => act(() => new Promise(resolve => setTimeout(resolve, ms)))
 const key = (name: string, more = {}) => fireEvent.keyDown(document.activeElement ?? document.body, { key: name, ...more })
 /** Taps a channel in the guide. */
-const tap = async (name: string) => { load(guide); await press(new RegExp(`^${name},.*on now`)); if (screen.queryByRole('region', { name: 'Selected programme' })) await press(/^(Join now|Watch|Resume)$/) }
+const tap = async (name: string, first = guide) => { load(first); await press(new RegExp(`^${name},.*on now`)); if (screen.queryByRole('region', { name: 'Selected programme' })) await press(/^(Join now|Watch|Resume)$/); skipped += 1000 }
 const opened = (times = 1) => waitFor(() => expect(open).toHaveBeenCalledTimes(times))
 const hide = (hidden: boolean) => { vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden); act(() => { document.dispatchEvent(new Event('visibilitychange')) }) }
 const later = (minutes: number) => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime((now + minutes * 60) * 1000) }
@@ -57,21 +59,24 @@ beforeEach(() => {
   channels = [live(), waiting(), channel(4, 'Late Films', [show(9, 'Night Ferry', -5, 90, { video: null, label: '1 h 30 min', title: undefined, media: { type: 'movie', id: 'ferry', name: 'Night Ferry' } })])]
   streams = [source('first'), source('second')]
   settings = { stream_action: 'external', external_player_preset: 'iina', external_player_template: '' }
-  playing = async () => ({ ...channels[1], items: channels[1].items.slice(1) })
+  preferences = async () => settings
+  playing = async () => channels[1] = { ...channels[1], items: channels[1].items.slice(1) }
   answer = async () => ({ streams, responses: [{ addon_id: 'a', response: { streams } }] })
   open.mockResolvedValue(undefined)
+  const clock = performance.now.bind(performance); vi.spyOn(performance, 'now').mockImplementation(() => clock() + skipped)
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   api.mockImplementation(async (path: string) => {
     if (path === '/api/channels' || path === '/api/channels/refresh') return { now, ready: true, pending: 0, channels }
     if (path.endsWith('/playing')) return playing()
     if (path === '/api/addons') return { items: [{ id: 'a', manifest: { id: 'a', name: 'Example', types: ['series', 'movie'], resources: ['stream'] } }] }
     if (path.startsWith('/api/stream')) return answer()
+    if (path === '/api/settings/playback') return preferences()
     if (path.includes('playback')) return settings
     if (path.startsWith('/api/settings')) return {}
     return { items: [] }
   })
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); api.mockReset(); open.mockReset(); sessionStorage.clear(); localStorage.clear() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); api.mockReset(); open.mockReset(); sessionStorage.clear(); localStorage.clear(); onlineManager.setOnline(true) })
 
 describe('opening the other player', () => {
   it('happens once for a channel chosen in the guide, where the channel is, and leaves a way back', async () => {
@@ -117,6 +122,46 @@ describe('opening the other player', () => {
     found = []; await press(/^2 ?Harbour/); await press('Back to the guide'); found.forEach(done => done()); await wait(200)
     expect(open).toHaveBeenCalledTimes(1)
   })
+  it('counts a double tap as one press, on every button', async () => {
+    const twice = async (name: string | RegExp) => { const found = await button(name); skipped += 1000; fireEvent.click(found); await wait(150); fireEvent.click(found.isConnected ? found : await button(name)); await wait(150) }
+    await tap('Harbour'); await opened(); await button('Back to IINA')
+    await twice('Back to IINA'); expect(open).toHaveBeenCalledTimes(2)
+    await twice('Start over'); expect(open).toHaveBeenCalledTimes(3)
+    await twice('Play next'); expect(open).toHaveBeenCalledTimes(4); expect(screen.getByRole('heading', { name: 'Glass Hill' })).toBeInTheDocument()
+    await twice(/^4 ?Night Ferry/); expect(open).toHaveBeenCalledTimes(5)
+    await twice(/^3 ?Orchard/); expect(open).toHaveBeenCalledTimes(6); await twice('Play next')
+    expect(open).toHaveBeenCalledTimes(7); expect(sent('/playing')).toHaveLength(1); expect(sent('/watch-state')).toHaveLength(1)
+  })
+  it('ignores the second tap in the guide where it lands on another channel', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
+    load(guide); fireEvent.click(await button(/Harbour/)); fireEvent.click(await button(/^4 ?Night Ferry/)); await opened(); await wait(200)
+    expect(open).toHaveBeenCalledTimes(1); expect(screen.getByRole('heading', { name: 'Harbour' })).toBeInTheDocument()
+  })
+  it('happens once when the clock redraws the screen at that very moment', async () => {
+    const every = vi.spyOn(globalThis, 'setInterval'), ticks: (() => void)[] = []
+    every.mockImplementation(((run: () => void) => { ticks.push(run); return 0 }) as never)
+    let minutes = 0
+    open.mockImplementation(async () => { if (minutes < 3) { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime((now + ++minutes * 60) * 1000); ticks.forEach(run => run()) } })
+    await tap('Harbour'); await opened(); await wait(200)
+    expect(ticks.length).toBeGreaterThan(0); expect(open).toHaveBeenCalledTimes(1)
+  })
+  it('is called off when the viewer looks away before Wadi knows where channels play', async () => {
+    let known = () => {}; preferences = () => new Promise(resolve => { known = () => resolve(settings) })
+    await tap('Harbour'); await screen.findByText('Opening the guide…'); hide(true); hide(false); await act(async () => known())
+    expect(await button('Play in IINA')).toBeInTheDocument(); await wait(200); expect(open).not.toHaveBeenCalled()
+  })
+  it('never interrupts what plays in Wadi when that is only learned later', async () => {
+    preferences = async () => { throw new Error('down') }
+    await tap('Harbour'); expect(await screen.findByTestId('player')).toBeInTheDocument()
+    preferences = async () => settings; await act(() => client.invalidateQueries()); await wait(200)
+    expect(screen.getByTestId('player')).toBeInTheDocument(); expect(open).not.toHaveBeenCalled()
+  })
+  it('does not wait for a connection to come back', async () => {
+    await tap('Harbour'); await opened(); act(() => onlineManager.setOnline(false))
+    await press(/^4 ?Night Ferry/); expect(await screen.findByRole('alert')).toHaveTextContent('You’re offline.'); expect(await button('Try again')).toBeInTheDocument()
+    act(() => onlineManager.setOnline(true)); await wait(200); expect(open).toHaveBeenCalledTimes(1); expect(screen.queryByRole('alert')).toBeNull()
+    await press('Play in IINA'); await opened(2)
+  })
   it('goes back to the same source without looking again', async () => {
     await tap('Harbour'); await opened(); const asked = sent('/api/stream').length
     load(address('c2')); await press('Back to IINA'); await opened(2)
@@ -147,6 +192,11 @@ describe('keys', () => {
     key('ArrowDown'); key('PageDown'); await wait(1300)
     expect(open).toHaveBeenCalledTimes(1); expect(sent('/api/stream')).toHaveLength(asked); expect(screen.getByRole('button', { name: /^4 ?Night Ferry/ })).toHaveFocus()
     key('Enter'); await opened(2); expect(await screen.findByRole('heading', { name: 'Night Ferry' })).toBeInTheDocument()
+  })
+  it('Enter on another button presses that button, not the highlighted channel', async () => {
+    await tap('Harbour'); await opened(); await button('Back to IINA'); key('ArrowDown')
+    act(() => screen.getByRole('button', { name: 'Start over' }).focus()); skipped += 1000; await userEvent.keyboard('{Enter}'); await opened(2)
+    expect(open.mock.calls[1][2]).toBe(0); expect(screen.getByRole('heading', { name: 'Harbour' })).toBeInTheDocument()
   })
   it('Escape first puts the highlight back, then leaves', async () => {
     await tap('Harbour'); await opened(); await button('Back to IINA')
@@ -183,6 +233,19 @@ describe('when the programme ended while the viewer was away', () => {
     await press('Back to IINA'); await opened(2); expect(open.mock.calls[1][2]).toBeUndefined()
     await press('Start over'); await opened(3); expect(open.mock.calls[2][2]).toBe(0)
     expect([sent('/playing'), sent('/watch-state')]).toEqual([[], []])
+  })
+  it('goes past a programme that never opened without calling it watched', async () => {
+    streams = []; await tap('Orchard'); await screen.findByRole('alert'); streams = [source('late')]; const looked = sent('refresh').length
+    await press('Play next'); await waitFor(() => expect(sent('/playing')).toHaveLength(1)); expect(await screen.findByText('S1 E7, Part 7')).toBeInTheDocument(); await wait()
+    expect(sent('/watch-state')).toHaveLength(0)
+    // Asking for more before the server has moved on could bring the old programme back.
+    const order = api.mock.calls.map(([path]) => path as string).filter(path => /refresh$|playing$/.test(path)); expect(order.slice(looked)).toEqual(['/api/channels/c3/playing', '/api/channels/refresh'])
+  })
+  it('does not open the next one if the viewer looked away while it was being saved', async () => {
+    let saved = () => {}; const base = playing; playing = () => new Promise(resolve => { saved = () => resolve(base()) })
+    await tap('Orchard'); await opened(); later(41); load(address('c3')); await press('Yes, play S1 E7'); await waitFor(() => expect(sent('/playing')).toHaveLength(1))
+    hide(true); hide(false); await act(async () => saved()); await wait(200)
+    expect(open).toHaveBeenCalledTimes(1); await waitFor(() => expect(sent('/watch-state')).toHaveLength(1)); await press('Play in IINA'); await opened(2)
   })
   it('stays put and marks nothing when that could not be saved', async () => {
     playing = async () => { throw new Error('offline') }
@@ -221,7 +284,7 @@ describe('when it does not work', () => {
   })
   it('notices on a phone that nothing covered Wadi', async () => {
     phone(); await tap('Harbour'); await opened()
-    expect(await screen.findByRole('alert', {}, { timeout: 4000 })).toHaveTextContent('IINA didn’t open.'); expect(await button('Play in Wadi')).toBeInTheDocument()
+    expect(await screen.findByRole('alert', {}, { timeout: 4000 })).toHaveTextContent('IINA doesn’t seem to have opened.'); expect(await button('Play in Wadi')).toBeInTheDocument()
   })
   it('does not think so when the other app did, or on a computer, where both stay in view', async () => {
     phone(); await tap('Harbour'); await opened(); await button('Back to IINA'); hide(true); hide(false); await wait(2700); expect(screen.queryByRole('alert')).toBeNull()
