@@ -49,6 +49,7 @@ export function WatchlistAddButton({ media, loadDetails = () => Promise.resolve(
         return
       }
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['lists', 'episode-library'] }),
         queryClient.invalidateQueries({ queryKey: queryKeys.lists }),
         queryClient.invalidateQueries({ queryKey: queryKeys.listItems(listId) }),
       ])

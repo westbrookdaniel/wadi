@@ -1,4 +1,4 @@
-import { useState, type SetStateAction } from 'react'
+import type { SetStateAction } from 'react'
 import { create } from 'zustand'
 import { useAppStore } from '@/store/app-store'
 import { useDeviceStore } from '@/store/device-store'
@@ -10,17 +10,15 @@ const useBrowseMemory = create<{ values: Record<string, unknown>; save: (key: st
 }))
 
 export function useTvPageState<T>(name: string, initial: T): [T, (next: SetStateAction<T>) => void] {
-  const tvMode = useDeviceStore(state => state.tvMode)
   const profile = useAppStore(state => state.activeProfileId)
-  const key = `${profile ?? 'guest'}:${name}`
+  const tvMode = useDeviceStore(state => state.tvMode)
+  // Each mode keeps its own place.
+  const key = `${tvMode ? 'tv' : 'page'}:${profile ?? 'guest'}:${name}`
   const remembered = useBrowseMemory(state => state.values[key]) as T | undefined
-  const [local, setLocal] = useState(initial)
-  const value = tvMode ? remembered ?? initial : local
+  const value = remembered ?? initial
   return [value, next => {
-    if (tvMode) {
-      const previous = (useBrowseMemory.getState().values[key] as T | undefined) ?? initial
-      const result = typeof next === 'function' ? (next as (previous: T) => T)(previous) : next
-      useBrowseMemory.getState().save(key, result)
-    } else setLocal(next)
+    const previous = (useBrowseMemory.getState().values[key] as T | undefined) ?? initial
+    const result = typeof next === 'function' ? (next as (previous: T) => T)(previous) : next
+    useBrowseMemory.getState().save(key, result)
   }]
 }
