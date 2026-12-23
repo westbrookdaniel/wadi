@@ -1225,7 +1225,7 @@ function DesktopPlayerChrome({
                     aria-label="Audio track"
                   >
                     <Languages aria-hidden="true" className="size-3.5 shrink-0" />
-                    <span className="max-w-[90px] truncate text-[11px]">{audioLabel}</span>
+                    <span className="max-w-[90px] truncate @max-[380px]:hidden text-[11px]">{audioLabel}</span>
                   </Button>
                 </TooltipButton>
                 {audioMenuOpen ? (

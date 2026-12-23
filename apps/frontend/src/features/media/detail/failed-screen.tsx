@@ -10,7 +10,7 @@ import { streamAddon } from './addon-name'
 import { externalPlayers, openExternalPlayback } from './external-players'
 import { Backdrop } from './opening-screen'
 import { failureDetail, localFailure, needsConversion } from './provider-status'
-import { sourceFacts } from './source-facts'
+import { sourceFacts, tellApart } from './source-facts'
 import { SourceRow } from './source-row'
 import type { PlayableStream } from './types'
 
@@ -41,6 +41,7 @@ export function FailedScreen({ media, tried, untried, loadingSources, stopped, e
   const player = externalPlayers.find(item => item.id === external?.preferences.external_player_preset)
   const playerName = player && !['choose', 'custom', 'm3u'].includes(player.id) ? player.label : 'another player'
   const conversion = onEnableConversion && tried.some(item => needsConversion(item.reason))
+  const hints = tellApart(untried)
   const avatar = (stream: PlayableStream) => {
     const { addon, name } = streamAddon(addons.data, stream)
     return <AddonAvatar manifest={addon?.manifest} sourceUrl={addon?.source_url} fallback={name ?? 'S'} />
@@ -81,7 +82,7 @@ export function FailedScreen({ media, tried, untried, loadingSources, stopped, e
         {local ? null : (
           <div className="failed-sources">
             <h2>{untried.length ? "Haven't tried yet" : loadingSources ? 'Looking for other sources' : 'No other matching sources'}</h2>
-            {untried.map((stream, index) => <SourceRow key={index} stream={stream} addon={streamAddon(addons.data, stream).addon} onPlay={onSelect} />)}
+            {untried.map((stream, index) => <SourceRow key={index} stream={stream} addon={streamAddon(addons.data, stream).addon} hint={hints.get(stream)} onPlay={onSelect} />)}
             <button type="button" className="failed-all" onClick={onAllSources}>All sources<ChevronRight aria-hidden="true" /></button>
           </div>
         )}

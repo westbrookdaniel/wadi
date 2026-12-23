@@ -8,7 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 import type { RankedSource } from './auto-pick'
 import { HoldStill } from './hold-still'
-import { sourceFacts, tellApart } from './source-facts'
+import { tellApart } from './source-facts'
 import { SourceRow } from './source-row'
 import { parseStreamMetadata, resolutionLabel } from './stream-metadata'
 import type { PlaybackTarget, PlayableStream } from './types'
@@ -57,7 +57,7 @@ export function SourceList({ sources, target, best = true, without = [], onPlay 
     }
     return {
       groups: [...groups].sort(([a], [b]) => b - a), download, hidden,
-      hints: tellApart(rows.map(row => row.stream), stream => JSON.stringify([stream.addon_id, parseStreamMetadata(stream).resolution.value, sourceFacts(stream, undefined, false)])),
+      hints: tellApart(rows.map(row => row.stream)),
     }
   }, [ranked, settings.enabled, addon, lifted, hiddenLinks])
 

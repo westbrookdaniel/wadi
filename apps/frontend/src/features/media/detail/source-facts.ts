@@ -41,10 +41,10 @@ export function ownTitle(stream: PlayableStream, addonName = '') {
 }
 
 /** Something extra for each source whose row would otherwise read just like another's: who released it, where it is from, or its number. */
-export function tellApart(streams: PlayableStream[], reads: (stream: PlayableStream) => string) {
+export function tellApart(streams: PlayableStream[]) {
   const alike = new Map<string, PlayableStream[]>()
   for (const stream of streams) {
-    const words = reads(stream), same = alike.get(words)
+    const words = JSON.stringify([stream.addon_id, parseStreamMetadata(stream).resolution.value, sourceFacts(stream, undefined, false)]), same = alike.get(words)
     if (same) same.push(stream)
     else alike.set(words, [stream])
   }

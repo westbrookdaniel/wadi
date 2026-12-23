@@ -68,3 +68,9 @@ it('says where playback stopped, and leaves other apps out on a TV', () => {
   expect(screen.getByRole('heading', { name: 'Playback stopped at 42:10' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Open in/ })).toBeNull()
 })
+
+it('tells sources apart that otherwise read the same', () => {
+  show({ untried: [stream('Film.2024.1080p.WEB-DL.x264-OAK'), stream('Film.2024.1080p.WEB-DL.x264-FERN')] })
+  expect(screen.getByText('OAK')).toBeInTheDocument()
+  expect(screen.getByText('FERN')).toBeInTheDocument()
+})
