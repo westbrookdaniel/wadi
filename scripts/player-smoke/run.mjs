@@ -279,7 +279,7 @@ try {
       await expect.poll(async()=> (await state()).pending).toContain(path);await expect(page.getByRole('status',{name:'Loading sources',exact:true})).toBeVisible();await expect(anySeek).toBeHidden();
       await control({rules:{[path]:{}},release:path});await expect(page.getByRole('group',{name:'Show sources from',exact:true})).toBeVisible();
       await control({rules:{[path]:{empty:true}}});await page.reload();await expect(page.getByText('No sources found',{exact:true})).toBeVisible();await expect(page.getByText('Your addons have nothing for this yet.',{exact:true})).toBeVisible();await expect(anySeek).toBeHidden();
-      await control({rules:{[path]:{unavailable:true}}});await page.reload();await expect(anySeek).toBeHidden();await expect(page.getByRole('button',{name:/Unavailable synthetic stream/})).toBeDisabled();await expect(anySeek).toBeHidden();
+      await control({rules:{[path]:{unavailable:true}}});await page.reload();await expect(anySeek).toBeHidden();await expect(page.getByRole('button',{name:/^Unavailable synthetic stream/})).toBeDisabled();await expect(anySeek).toBeHidden();
       await control({rules:{[path]:{status:503}}});await page.reload();const error=page.getByRole('alert').filter({hasText:'Synthetic QA:'});await expect(error).toBeVisible();await expect(anySeek).toBeHidden();
       await control({rules:{[path]:{}}});await button('Retry Synthetic QA').click();await expect(error).toBeHidden();await expect(page.getByRole('group',{name:'Show sources from',exact:true})).toBeVisible();
     });

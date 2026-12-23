@@ -517,7 +517,7 @@ select {
 .source-main { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: .75rem; align-items: center; width: 100%; min-height: 56px; padding: .5rem 44px .5rem .75rem; border-radius: 10px; text-align: left; }
 button.source-main { cursor: pointer; }
 button.source-main:disabled { cursor: default; opacity: .55; }
-.source-row:hover, .source-row[data-open] { background: var(--muted); }
+.source-row[data-open] { background: var(--muted); }
 .source-main:focus-visible, .source-more:focus-visible, .source-fold:focus-visible, .source-fixes button:focus-visible, .source-chips > button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .source-logo { width: 32px; height: 32px; border-radius: 8px; font-size: 14px; }
 .source-words { display: grid; gap: 2px; min-width: 0; }
@@ -548,7 +548,7 @@ button.source-main:disabled { cursor: default; opacity: .55; }
 .source-play svg { width: 18px; height: 18px; fill: currentColor; }
 .source-reason { display: flex; grid-column: 1 / -1; align-items: center; gap: 8px; min-width: 0; margin-top: .75rem; padding: .75rem 2rem 0 0; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted-foreground); }
 .source-reason .source-logo { width: 20px; height: 20px; border-radius: 5px; font-size: 10px; }
-.source-row[data-best] .source-more { top: auto; right: 6px; }
+.source-row[data-best] .source-more { inset: auto 6px 4px auto; }
 .source-row[data-best] .source-details { padding: 0 1rem 1rem; }
 
 .source-message { display: grid; align-content: center; gap: 4px; padding: 1rem; border-radius: 14px; line-height: 1.5; color: var(--muted-foreground); }
@@ -563,6 +563,7 @@ section:not(:has(.source-fold)) + section > .source-fold { margin-top: 1.25rem; 
 .source-problem { padding: .5rem .75rem; font-size: 13px; color: var(--muted-foreground); overflow-wrap: anywhere; }
 @media (pointer: coarse) { .source-chips { height: 52px; } }
 @media (hover: hover) {
+  .source-row:hover { background: var(--muted); }
   /* Several hundred of these at once would only be noise. */
   .source-more { opacity: 0; }
   .source-row:is(:hover, [data-open], [data-best], [data-playing]) .source-more, .source-more:focus-visible, .source-main:focus-visible + .source-more { opacity: 1; }
