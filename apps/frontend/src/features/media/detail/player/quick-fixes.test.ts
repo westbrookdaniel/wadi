@@ -15,6 +15,7 @@ it('offers nothing when no source is known to be different in the right way', ()
   expect(fixes([])).toEqual({})
   expect(fixes([source('2160p.WEB-DL.English.French-ALPHA\n17 GB')])).toEqual({})
   expect(fixes([{ title: 'Something', url: 'https://example.invalid/x' }])).toEqual({})
+  expect(fixes([source('2160p.WEB-DL.English.French-Alpha\n17 GB')])).toEqual({})
 })
 it('says what each one would change to', () => {
   expect(fixes([source('2160p.BluRay.English-BRAVO\n30 GB'), source('1080p.WEB-DL.English.French-ALPHA\n4.1 GB')])).toEqual({

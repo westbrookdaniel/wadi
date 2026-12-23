@@ -561,7 +561,7 @@ button.source-main:disabled { cursor: default; opacity: .55; }
 .source-row[data-open] { background: var(--muted); }
 .source-main:focus-visible, .source-more:focus-visible, .source-fold:focus-visible, .source-fixes button:focus-visible, .source-chips > button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .source-logo { width: 32px; height: 32px; border-radius: 8px; font-size: 14px; }
-.source-words { display: grid; gap: 2px; min-width: 0; }
+.source-words { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
 .source-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-weight: 500; line-height: 1.35; }
 .source-title > span { font-weight: 400; color: var(--muted-foreground); }
 .source-facts { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 13px; line-height: 1.4; color: var(--muted-foreground); }

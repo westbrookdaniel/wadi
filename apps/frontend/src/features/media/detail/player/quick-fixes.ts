@@ -25,7 +25,7 @@ export function quickFixes(ranked: RankedSource[], playing: PlayableStream, lang
     : speaking.find(({ metadata }) => only(metadata.languages.value)) ?? speaking[0]
 
   const differs = ({ metadata }: typeof others[number]) => (['releaseGroup', 'sourceQuality', 'bingeGroup'] as const)
-    .some(key => now[key].value && metadata[key].value && now[key].value !== metadata[key].value)
+    .some(key => now[key].value && metadata[key].value && now[key].value.toLowerCase() !== metadata[key].value.toLowerCase())
   const release = others.find(other => differs(other) && other.metadata.resolution.value === resolution) ?? others.find(differs)
 
   const label = (stream: PlayableStream, ...rest: Array<string | null | undefined>) => {

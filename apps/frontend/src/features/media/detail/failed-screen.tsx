@@ -38,7 +38,7 @@ export function FailedScreen({ media, tried, untried, loadingSources, stopped, e
   const local = localFailure(tried.at(-1)?.reason ?? '')
   const title = local?.title ?? (stopped ?? (tried.length > 1 ? 'None of these would start' : "This source wouldn't start"))
   const conversion = onEnableConversion && tried.some(item => needsConversion(item.reason))
-  const hints = tellApart(untried)
+  const hints = tellApart(untried, () => true)
   const avatar = (stream: PlayableStream) => {
     const { addon, name } = streamAddon(addons.data, stream)
     return <AddonAvatar manifest={addon?.manifest} sourceUrl={addon?.source_url} fallback={name ?? 'S'} />
