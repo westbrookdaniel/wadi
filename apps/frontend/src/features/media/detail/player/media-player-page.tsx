@@ -28,6 +28,7 @@ import { nextReleasedEpisode, rankStreams } from '../auto-pick'
 import { NextEpisodePrompt } from './next-episode-prompt'
 import { addonsQuery, episodesQuery } from '@/api/queries'
 import { useDesktopPlayer } from './use-desktop-player'
+import { ChannelPlaybackContext } from './channel-playback'
 import { desktopBridge } from '@/lib/desktop'
 import { DesktopDownload } from '@/components/desktop-download'
 import { openExternalPlayback } from '../external-players'
@@ -56,6 +57,7 @@ import {
 import {
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -115,7 +117,8 @@ export function MediaPlayerPage({
 }) {
   const { settings: autoSettings, ready: defaultsReady } = usePlaybackDefaults()
   const profileId = useAppStore(state => state.activeProfileId)
-  const releaseCatalog = useQuery({ ...episodesQuery(target.mediaId, profileId), enabled: target.mediaType === "series" && Boolean(profileId) })
+  const releaseCatalog = useQuery({ ...episodesQuery(target.mediaId, profileId), enabled: !target.channel && target.mediaType === "series" && Boolean(profileId) })
+  const channel = useContext(ChannelPlaybackContext)
   const [upNext, setUpNext] = useState<Episode | null>(null)
   const tvMode = useDeviceStore(state => state.tvMode)
   const queryClient = useQueryClient()
@@ -170,6 +173,7 @@ export function MediaPlayerPage({
       context: subtitleQueryContext,
     }),
   )
+  const channelSubtitlesLoading = Boolean(channel) && subtitleTracks.isLoading
   const overrideMediaId = activeTarget.overrideMediaId ?? activeTarget.mediaId
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
@@ -181,8 +185,9 @@ export function MediaPlayerPage({
   const [castConnected, setCastConnected] = useState(false)
   const [castReady, setCastReady] = useState(false)
   const [castUnavailableReason, setCastUnavailableReason] = useState<string | null>(null)
-  const castStartPosition = useRef(0)
+  const castStartPosition = useRef(channel?.startAt ?? 0)
   const [castState, setCastState] = useState<CastStateData>({})
+  const [castUrl, setCastUrl] = useState<string>()
   const [episodeSheetOpen, setEpisodeSheetOpen] = useState(false)
   const [selectedSwapSeason, setSelectedSwapSeason] = useState<number | null>(activeTarget.episodeContext?.season ?? null)
   const [pendingEpisode, setPendingEpisode] = useState<Episode | null>(null)
@@ -257,6 +262,7 @@ export function MediaPlayerPage({
   }, [progress.mutate])
 
   const saveProgress = useCallback((position: number, duration: number) => {
+    if (activeTarget.channel) return
     if (profileId !== useAppStore.getState().activeProfileId) return
     if (!Number.isFinite(position) || !Number.isFinite(duration) || duration <= 0) {
       return
@@ -378,7 +384,7 @@ export function MediaPlayerPage({
     leadSeconds: autoSettings.nextEpisodeLeadSeconds,
     onPrompt: promptNextEpisode,
   })
-  useEffect(() => { endedRef.current = triggerNextEpisode }, [triggerNextEpisode])
+  useEffect(() => { endedRef.current = channel?.onEnded ?? triggerNextEpisode }, [channel, triggerNextEpisode])
 
   const [controlsVisible, setControlsVisible] = useState(true)
   const hideControlsTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -460,7 +466,8 @@ export function MediaPlayerPage({
   }, [castTransport])
 
   useEffect(() => {
-    if (!castConnected || !activeStream.url) {
+    // The next programme on a channel opens with the TV already connected. Without its subtitles it would be sent twice.
+    if (!castConnected || !activeStream.url || channelSubtitlesLoading) {
       return
     }
     const tracks = streamSubtitleList.map((track) => ({
@@ -479,7 +486,11 @@ export function MediaPlayerPage({
         autoplay: true,
         time: castStartPosition.current,
       },
-    }).then(() => pauseLocal()).catch((error: unknown) => {
+    }).then(() => {
+      // Until now the TV was still talking about the programme before.
+      if (activeTarget.channel) { setCastState({}); setCastUrl(activeStream.url) }
+      pauseLocal()
+    }).catch((error: unknown) => {
       setCastUnavailableReason(error instanceof Error ? error.message : "Unable to cast this stream")
       castTransport.endCurrentSession()
     })
@@ -496,7 +507,7 @@ export function MediaPlayerPage({
     propsToObserve.forEach((propName) => {
       void castTransport.sendMessage({ type: "observeProp", propName })
     })
-  }, [activeStream.url, castConnected, castTransport, pauseLocal, streamSubtitleList])
+  }, [activeStream.url, activeTarget.channel, castConnected, castTransport, channelSubtitlesLoading, pauseLocal, streamSubtitleList])
 
   useEffect(() => {
     if (!castConnected) return
@@ -821,6 +832,7 @@ export function MediaPlayerPage({
             onTryAnother={() => { recovery.tryAnother() }} keepFamily={keepFamily} onKeepFamily={keep => { setFamilyChoice(profileId, activeTarget, keep); if (keep) rememberFamily(profileId, activeTarget, activeStream) }} />
           {recovery.exhausted && !failed && !opening ? <div className="absolute inset-x-4 top-24 z-[6] rounded bg-black/80 p-3 text-sm" role="status">{recovery.notice}<Button className="ml-3" onClick={() => setSourceSheetOpen(true)}>Choose source</Button></div> : null}
           {upNext && autoSettings.autoplayNext && (tvMode || externalPreferences.data?.stream_action === 'internal') ? <NextEpisodePrompt key={upNext.id} episode={upNext} seconds={autoSettings.countdownSeconds} paused={autoSettings.nextEpisodeLeadSeconds > 0 && player.state.currentTime < player.state.duration - 2 && (!player.state.playing || player.state.status !== 'ready')} onCancel={() => setUpNext(null)} onContinue={() => { setPendingEpisode(upNext); setUpNext(null); setEpisodeSheetOpen(true) }} /> : null}
+          {channel?.render({ state: castConnected && castUrl !== activeStream.url ? { ...player.state, duration: 0 } : effectiveState, seek: onSeek, controlsVisible: controlsVisible || !player.state.playing, failed: recovery.exhausted || Boolean(player.state.error) && !autoSettings.autoRecover, casting: castConnected })}
           <Dialog open={episodeSheetOpen} onOpenChange={open => { setEpisodeSheetOpen(open); if (!open) setPendingEpisode(null) }}>
             <DialogContent
               showCloseButton

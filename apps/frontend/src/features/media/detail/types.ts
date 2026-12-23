@@ -6,6 +6,8 @@ export type PlaybackTarget = {
   mediaType: string
   mediaId: string
   videoId: string | null
+  /** Playing on a channel, which keeps its own place. Nothing is written to the saved position. */
+  channel?: boolean
   overrideMediaId?: string
   seriesEpisodes?: Episode[]
   episodeContext?: {

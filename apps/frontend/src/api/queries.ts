@@ -20,6 +20,7 @@ import type {
   ListItem,
   MediaPreview,
   NewInvite,
+  Picks,
   PlaybackPreferences,
   Profile,
   StreamInfo,
@@ -29,11 +30,17 @@ import type {
   WatchState,
   WatchStateRequest,
 } from '@/api/types'
+import { libraryChangedAt, markLibraryChanged, setKnownTitle } from './known-titles'
 
 export function scopedKey<const T extends readonly unknown[]>(key: T) {
   const { authRevision, activeProfileId } = useAppStore.getState()
   return [...key, { authRevision, profileId: activeProfileId }] as const
 }
+
+/** For requests that watch, save or dismiss something: the next page asks for picks again. */
+const libraryChanged = <T>(request: Promise<T>, title?: { type: string; id: string }, known = true) => request
+  .then(result => { if (title) setKnownTitle(title, known); return result })
+  .finally(markLibraryChanged)
 
 export const queryKeys = {
   playerDefaults: ['player-defaults'] as const,
@@ -54,6 +61,7 @@ export const queryKeys = {
   openedMedia: (type: string, id: string) => scopedKey(['opened-media', type, id]),
   episodeLibrary: (listId: string) => scopedKey(['lists', 'episode-library', listId]),
   get browseLayout() { return scopedKey(['browse-layout']) },
+  get picks() { return scopedKey(['picks']) },
   get profiles() { return scopedKey(['profiles']) },
   get invites() { return scopedKey(['invites']) },
   playbackPreferences: ['playback-preferences'] as const,
@@ -206,6 +214,31 @@ export const browseLayoutQuery = () => queryOptions({
   queryFn: ({ signal }) => apiRequest<BrowseLayout>('/api/settings/browse-layout', { signal }),
 })
 
+/** The viewer's own date, not the server's. */
+export function localDay(date = new Date()) {
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')
+}
+
+export const picksQuery = () => queryOptions({
+  queryKey: queryKeys.picks,
+  queryFn: ({ signal }) => apiRequest<Picks>(`/api/picks?day=${localDay()}`, { signal }),
+  staleTime: ({ state }) => state.data?.day === localDay() && state.dataUpdatedAt > libraryChangedAt() ? 5 * 60_000 : 0,
+  // Kept as long as the page is open, so the copy for the next visit always has them.
+  gcTime: Infinity,
+  retry: false,
+})
+
+export const refreshPicksQuery = () => queryOptions({
+  queryKey: ['refresh', ...queryKeys.picks] as const,
+  queryFn: () => apiRequest<Picks>('/api/picks/refresh', { method: 'POST', body: { day: localDay() } }),
+  staleTime: 0,
+  retry: false,
+})
+
+const dismissalPath = (media: MediaPreview) => `/api/picks/dismissals/${encodeURIComponent(media.type)}/${encodeURIComponent(media.id)}`
+export const dismissPick = (media: MediaPreview) => libraryChanged(apiRequest<null>(dismissalPath(media), { method: 'PUT' }), media)
+export const restorePick = (media: MediaPreview) => libraryChanged(apiRequest<null>(dismissalPath(media), { method: 'DELETE' }), media, false)
+
 export const profilesQuery = () => queryOptions({
   queryKey: queryKeys.profiles,
   queryFn: async ({ signal }) => {
@@ -329,7 +362,7 @@ export function deleteList(listId: string) {
 }
 
 export function addListItem(listId: string, media: MediaPreview) {
-  return apiRequest<ListItem>(`/api/lists/${listId}/items`, {
+  return libraryChanged(apiRequest<ListItem>(`/api/lists/${listId}/items`, {
     method: 'POST',
     body: {
       media_type: media.type,
@@ -339,11 +372,11 @@ export function addListItem(listId: string, media: MediaPreview) {
       release_info: media.releaseInfo ?? null,
       meta: media.raw,
     },
-  })
+  }), media)
 }
 
 export function deleteListItem(listId: string, itemId: string) {
-  return apiRequest<null>(`/api/lists/${listId}/items/${itemId}`, { method: 'DELETE' })
+  return libraryChanged(apiRequest<null>(`/api/lists/${listId}/items/${itemId}`, { method: 'DELETE' }))
 }
 
 export function updateBrowseLayout(layout: BrowseLayout) {
@@ -358,10 +391,10 @@ export function setContinueDismissed(payload: Omit<WatchStateRequest, 'watched' 
 }
 
 export function setWatchState(payload: WatchStateRequest) {
-  return apiRequest<WatchState>('/api/watch-state', {
+  return libraryChanged(apiRequest<WatchState>('/api/watch-state', {
     method: 'PUT',
     body: payload,
-  })
+  }), payload.watched || payload.position_seconds ? { type: payload.media_type, id: payload.media_id } : undefined)
 }
 
 export function updatePlaybackPreferences(payload: PlaybackPreferences) {
@@ -488,10 +521,10 @@ export function updatePlayerOverride(mediaType: string, mediaId: string, payload
 }
 
 export function updateWatchProgress(payload: WatchProgressRequest) {
-  return apiRequest<WatchState>('/api/watch-progress', {
+  return libraryChanged(apiRequest<WatchState>('/api/watch-progress', {
     method: 'PUT',
     body: payload,
-  })
+  }), { type: payload.media_type, id: payload.media_id })
 }
 
 

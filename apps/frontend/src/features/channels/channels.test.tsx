@@ -1,0 +1,309 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useContext } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { ToastProvider } from '@/components/ui/toast'
+import { createDefaultBrowseLayout } from '@/features/catalog/browse-layout'
+import { ChannelPlaybackContext, type ChannelPlayer } from '@/features/media/detail/player/channel-playback'
+import type { PlayableStream, PlaybackTarget } from '@/features/media/detail/types'
+import { useDeviceStore } from '@/store/device-store'
+
+import type { Channel, Programme } from './channels'
+import { ChannelsArea } from './channels-area'
+import { ChannelEditor } from './editor'
+import { GuidePage } from './guide'
+import { WatchPage } from './watch'
+
+const api = vi.fn(), navigate = vi.fn()
+vi.mock('@tanstack/react-router', async original => ({ ...await original<object>(), useNavigate: () => navigate }))
+vi.mock('@/api/client', () => ({ apiRequest: (...args: unknown[]) => api(...args), ApiError: class ApiError extends Error {} }))
+
+// Stands in for the player: it shows what it was asked to do and lets a test drive playback.
+let drive: (next: Partial<ChannelPlayer['state']> & { failed?: boolean; casting?: boolean }) => void = () => {}
+let endProgramme = () => {}
+const seek = vi.fn()
+vi.mock('@/features/media/detail/player', async () => {
+  const { useState } = await import('react')
+  return { MediaPlayerPage: ({ target, stream }: { target: PlaybackTarget; stream: PlayableStream }) => {
+    const channel = useContext(ChannelPlaybackContext)
+    const [{ failed = false, casting = false, ...state }, setState] = useState<Partial<ChannelPlayer['state']> & { failed?: boolean; casting?: boolean }>({ status: 'loading', currentTime: 0, duration: 0 })
+    drive = next => setState(current => ({ ...current, ...next })); endProgramme = () => channel?.onEnded()
+    return <div data-testid="player" data-channel={String(target.channel)} data-video={target.videoId ?? target.mediaId} data-start={Math.round(channel?.startAt ?? -1)} data-url={stream.url}>{channel?.render({ state: state as ChannelPlayer['state'], seek, controlsVisible: true, failed, casting })}</div>
+  } }
+})
+
+const now = Math.floor(Date.now() / 1000)
+let nextId = 1
+const show = (name: string, from: number, minutes: number, more: Partial<Programme> = {}): Programme => {
+  const id = nextId++
+  return { id, video: `${name}:1:${id}`, start: now + from * 60, end: now + (from + minutes) * 60, label: `S1 E${id}`, title: `Part ${id}`, media: { type: 'series', id: name.toLowerCase(), name }, ...more }
+}
+const channel = (number: number, name: string, items: Programme[], more: Partial<Channel> = {}): Channel => ({ id: `c${number}`, kind: 'own', forYou: false, number, name, colour: 'blue', mode: 'going', order: 'shuffle', position: null, items, pending: null, ...more })
+const film = (name: string): Programme['media'] => ({ type: 'movie', id: name, name, description: 'A quiet film.' })
+const line = () => [
+  channel(1, 'For You', [show('Lantern', -20, 60, { reason: 'Because you finished Salt Road' }), show('Low Water', 40, 30)], { id: 'foryou', kind: 'ready', forYou: true, mode: 'waits', position: 0 }),
+  channel(2, 'Drama', [show('Harbour', -10, 50), show('Glass Hill', 40, 50)], { kind: 'ready' }),
+  channel(3, 'Rainy Days', [show('Orchard', -30, 45), show('Signal', 15, 45), show('Tides', 60, 45)]),
+  channel(4, 'Late Films', [show('Night Ferry', -5, 90, { video: null, label: '1 h 30 min', title: undefined, media: film('Night Ferry') })]),
+]
+let channels: Channel[]
+let streams: unknown[]
+let layout = createDefaultBrowseLayout()
+const sent = (part: string) => api.mock.calls.filter(([path, options]) => `${options?.method ?? 'GET'} ${path}`.includes(part))
+function serve() {
+  api.mockImplementation(async (path: string, options?: { method?: string; body?: Record<string, unknown> }) => {
+    const guide = () => ({ now, ready: layout.madeForYou?.channels !== false, pending: 0, channels })
+    if (path === '/api/channels' && options?.method !== 'POST' || path === '/api/channels/refresh') return guide()
+    if (path === '/api/channels/preview') return { now, pending: 0, slots: [], titles: [{ key: 'series:orchard', seasons: [1, 2], missing: false }], items: [show('Orchard', 0, 45), show('Signal', 45, 45)] }
+    if (path.endsWith('/playing')) return channels.find(item => path.includes(`/${item.id}/`))
+    if (path.endsWith('/keep')) return { ...channels[1], kind: 'own' }
+    if (path.endsWith('/something-else')) return { ...channels[0], items: [show('Second Pick', 0, 50)] }
+    if (path === '/api/channels') return channel(9, String(options?.body?.name), [show('Orchard', 0, 45)])
+    if (path === '/api/settings/browse-layout') { if (options?.method === 'PUT') layout = options.body as never; return layout }
+    if (path === '/api/addons') return { items: [{ id: 'a', manifest: { id: 'a', name: 'Example', types: ['series', 'movie'], resources: ['stream'] } }] }
+    if (path.startsWith('/api/stream')) return { streams, responses: [{ addon_id: 'a', response: { streams } }] }
+    if (path.startsWith('/api/settings') || path.includes('playback')) return {}
+    return { items: [] }
+  })
+}
+let phone = false
+let client: QueryClient
+const mount = (page: React.ReactNode) => render(<QueryClientProvider client={client}><ToastProvider>{page}</ToastProvider></QueryClientProvider>)
+const handlers = () => ({ onWatch: vi.fn(), onEdit: vi.fn(), onOpenMedia: vi.fn() })
+
+beforeEach(() => {
+  phone = false; nextId = 1; channels = line(); layout = createDefaultBrowseLayout()
+  streams = [{ url: 'https://media.example/clip.mp4', name: 'Example 1080p', title: 'Clip 1080p' }]
+  vi.stubGlobal('matchMedia', () => ({ matches: phone, addEventListener() {}, removeEventListener() {} }))
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); serve()
+})
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); api.mockReset(); seek.mockReset() })
+
+describe('guide', () => {
+  it('opens on the first channel and names the two groups', async () => {
+    const on = handlers(); mount(<GuidePage {...on} />)
+    expect(await screen.findByRole('heading', { name: 'Lantern' })).toBeInTheDocument()
+    expect(screen.getByText(/Because you finished Salt Road/)).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Made for you' })).getAllByRole('group')).toHaveLength(2)
+    expect(within(screen.getByRole('region', { name: 'Your channels' })).getAllByRole('group')).toHaveLength(2)
+    await userEvent.click(screen.getByRole('button', { name: 'Watch' }))
+    expect(on.onWatch).toHaveBeenCalledWith('foryou')
+  })
+  it('selects first, then joins, and offers the beginning', async () => {
+    const on = handlers(); mount(<GuidePage {...on} />)
+    const cell = await screen.findByRole('button', { name: /^Orchard,.*on now/ })
+    await userEvent.click(cell)
+    expect(screen.getByRole('heading', { name: 'Orchard' })).toBeInTheDocument()
+    expect(on.onWatch).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Start over' }))
+    expect(on.onWatch).toHaveBeenCalledWith('c3', true)
+    await userEvent.click(cell)
+    expect(on.onWatch).toHaveBeenLastCalledWith('c3')
+  })
+  it('does not offer to join something that is on later', async () => {
+    mount(<GuidePage {...handlers()} />)
+    await userEvent.click(await screen.findByRole('button', { name: /^Signal,/ }))
+    expect(screen.queryByRole('button', { name: 'Join now' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Details' })).toBeInTheDocument()
+  })
+  it('moves with the arrow keys and tunes in with Enter', async () => {
+    const on = handlers(); mount(<GuidePage {...on} />)
+    const harbour = await screen.findByRole('button', { name: /^Harbour,/ }); act(() => harbour.focus()); await userEvent.keyboard('{ArrowDown}')
+    expect(screen.getByRole('button', { name: /^Orchard,/ })).toHaveFocus()
+    await userEvent.keyboard('{ArrowRight}'); expect(screen.getByRole('button', { name: /^Signal,/ })).toHaveFocus()
+    await userEvent.keyboard('{ArrowLeft}{Enter}'); expect(on.onWatch).toHaveBeenCalledWith('c3')
+  })
+  it('swaps the pick and keeps a ready-made channel', async () => {
+    mount(<GuidePage {...handlers()} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Something else' }))
+    expect(await screen.findByRole('heading', { name: 'Second Pick' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^Harbour,/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Keep this channel' }))
+    expect(await screen.findByText('Drama is now one of your channels')).toBeInTheDocument()
+  })
+  it('is a list of what is on for phones', async () => {
+    phone = true; const on = handlers(); mount(<GuidePage {...on} />)
+    expect(await screen.findByRole('heading', { name: 'On now' })).toBeInTheDocument()
+    expect(screen.getByText(/, then Signal$/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Rainy Days.*Orchard/ }))
+    expect(on.onWatch).toHaveBeenCalledWith('c3')
+  })
+  it('with ready-made channels off and none made, offers both ways forward', async () => {
+    channels = []; layout = { ...createDefaultBrowseLayout(), madeForYou: { search: true, channels: false } }
+    mount(<GuidePage {...handlers()} />)
+    expect(await screen.findByText('No channels yet')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on ready-made channels' }))
+    await waitFor(() => expect(sent('PUT /api/settings/browse-layout')[0][1].body).toMatchObject({ madeForYou: { search: true, channels: true } }))
+    await waitFor(() => expect(sent('/channels/refresh')).toHaveLength(2))
+  })
+  it('never asks for a stream', async () => {
+    mount(<GuidePage {...handlers()} />); await screen.findByRole('heading', { name: 'Lantern' })
+    expect(sent('/api/stream')).toHaveLength(0)
+  })
+})
+
+describe('editor', () => {
+  it('needs a name and something to play, then saves', async () => {
+    const done = vi.fn()
+    api.mockImplementation((base => async (path: string, options?: never) => path === '/api/channels/c3' && !(options as { method?: string } | undefined)?.method
+      ? { ...channels[2], sources: [{ type: 'series', id: 'orchard', name: 'Orchard' }], timeZone: 'UTC', slots: [] } : base(path, options))(api.getMockImplementation()!))
+    mount(<ChannelEditor id="c3" slots={false} onView={() => {}} onDone={done} />)
+    const name = await screen.findByRole('textbox', { name: 'Channel name' })
+    expect(await screen.findByText('Signal')).toBeInTheDocument()
+    await userEvent.clear(name); expect(screen.getByRole('button', { name: /^Save/ })).toBeDisabled()
+    await userEvent.type(name, 'Slow Sundays'); await userEvent.click(screen.getByRole('radio', { name: 'In order' }))
+    await userEvent.click(screen.getByRole('radio', { name: /Waits for you/ }))
+    expect(screen.getByText('Only on channels that keep going')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^Save/ }))
+    await waitFor(() => expect(sent('PUT /api/channels/c3')[0]?.[1].body).toMatchObject({ name: 'Slow Sundays', number: 3, order: 'inOrder', mode: 'waits', sources: [{ id: 'orchard' }] }))
+  })
+  it('says when a time slot has nothing to play', async () => {
+    const slot = { id: 's1', days: [0], start: '20:30', count: 2, order: 'inOrder', sources: [{ list: 'l1', name: 'Empty list' }] }
+    api.mockImplementation((base => async (path: string, options?: { method?: string }) => path === '/api/channels/c3' && !options?.method ? { ...channels[2], sources: [{ type: 'series', id: 'orchard', name: 'Orchard' }], timeZone: 'UTC', slots: [slot] }
+      : path === '/api/channels/preview' ? { now, pending: 0, slots: [{ id: 's1', times: [] }], titles: [], items: [show('Orchard', 0, 45)] } : base(path, options))(api.getMockImplementation()!))
+    mount(<ChannelEditor id="c3" slots onView={() => {}} onDone={() => {}} />)
+    await userEvent.click(await screen.findByRole('button', { name: /^Empty list, Monday/ }))
+    expect(await screen.findByText('Nothing here to play yet. Change or add shows.')).toBeInTheDocument()
+  })
+  it('starts a new channel on a free number after the ready-made ones', async () => {
+    mount(<ChannelEditor slots={false} onView={() => {}} onDone={() => {}} />)
+    expect(await screen.findByRole('textbox', { name: 'Channel number' })).toHaveValue('5')
+    expect(screen.getByText('Add a show or film to see what would be on.')).toBeInTheDocument()
+    expect(sent('/preview')).toHaveLength(0)
+  })
+})
+
+describe('watching', () => {
+  const watch = (id = 'c3', more = {}) => { const on = { onTuned: vi.fn(), onBack: vi.fn() }; mount(<WatchPage id={id} startOver={false} {...on} {...more} />); return on }
+  const player = () => screen.findByTestId('player')
+  const key = (name: string) => fireEvent.keyDown(window, { key: name })
+  const wait = (ms: number) => act(() => new Promise(resolve => setTimeout(resolve, ms)))
+
+  it('joins partway in and marks the playback as a channel', async () => {
+    watch(); const video = await player()
+    expect(Number(video.dataset.start)).toBeGreaterThanOrEqual(1800); expect(Number(video.dataset.start)).toBeLessThan(1815)
+    expect(video.dataset.channel).toBe('true')
+  })
+  it('starts over from the beginning', async () => { watch('c3', { startOver: true }); expect((await player()).dataset.start).toBe('0') })
+  it('resumes a channel that waits, and saves its place', async () => {
+    channels[0].position = 600; watch('foryou'); expect((await player()).dataset.start).toBe('600')
+    act(() => drive({ status: 'ready', duration: 3600, currentTime: 600 })); act(() => drive({ currentTime: 620 }))
+    await waitFor(() => expect(sent('/playing').at(-1)?.[1].body).toEqual({ item: channels[0].items[0].id, position: 620 }))
+  })
+  it('asks for streams only on the channel the viewer stops on', async () => {
+    const on = watch('c2'); await player()
+    const before = sent('/api/stream').length
+    key('ArrowDown'); key('ArrowDown')
+    expect(screen.getByRole('button', { name: /Night Ferry/ })).toHaveAttribute('aria-current', 'true')
+    await wait(500); expect(on.onTuned).not.toHaveBeenCalled(); expect(sent('/api/stream')).toHaveLength(before)
+    await waitFor(() => expect(on.onTuned).toHaveBeenCalledWith('c4'), { timeout: 1500 })
+    await waitFor(() => expect(screen.getByTestId('player').dataset.video).toBe('Night Ferry'))
+    expect(on.onTuned).toHaveBeenCalledTimes(1)
+    expect(sent('/api/stream').some(([path]) => /orchard/i.test(path))).toBe(false)
+  })
+  it('keeps playing when the viewer comes back to the same channel', async () => {
+    const on = watch(); await player(); key('ArrowUp'); key('ArrowDown'); await wait(1200)
+    expect(on.onTuned).not.toHaveBeenCalled()
+  })
+  it('reports the real length and goes on when the programme had already ended', async () => {
+    watch(); const first = (await player()).dataset.video
+    act(() => drive({ status: 'ready', duration: 1500, currentTime: 1499 }))
+    await waitFor(() => expect(screen.getByTestId('player').dataset.video).not.toBe(first))
+    expect(sent('/playing')[0][1].body).toMatchObject({ duration: 1500 }); expect(screen.getByTestId('player').dataset.start).toBe('0')
+  })
+  it('plays the next programme from its beginning', async () => {
+    watch(); await player(); act(() => drive({ status: 'ready', duration: 2700, currentTime: 1800 })); act(() => endProgramme())
+    await waitFor(() => expect(screen.getByTestId('player').dataset.video).toMatch(/^Signal/)); expect(screen.getByTestId('player').dataset.start).toBe('0')
+  })
+  it('goes on even when a report is never answered', async () => {
+    const limit = new AbortController(); vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal)
+    api.mockImplementation((base => (path: string, options?: { signal?: AbortSignal }) => path.endsWith('/playing')
+      ? new Promise((_, reject) => { options?.signal?.addEventListener('abort', () => reject(new Error('Too slow')), { once: true }) }) : base(path, options))(api.getMockImplementation()!))
+    watch(); await player(); act(() => drive({ status: 'ready', duration: 2700, currentTime: 2690 })); act(() => endProgramme())
+    await waitFor(() => expect(sent('/playing')).toHaveLength(1)); await wait(50); act(() => limit.abort())
+    await waitFor(() => expect(screen.getByTestId('player').dataset.video).toMatch(/^Signal/)); vi.restoreAllMocks()
+  })
+  it('marks an episode watched at the end only when at least half was seen', async () => {
+    channels[2].items[0] = show('Orchard', 0, 1)
+    watch('c3', { startOver: true }); await player()
+    act(() => drive({ status: 'ready', duration: 40, currentTime: 0 }))
+    for (let time = 2; time <= 38; time += 2) act(() => drive({ currentTime: time }))
+    await waitFor(() => expect(sent('watch').some(([, options]) => options?.method && options.body.watched)).toBe(true))
+  })
+  it('does not mark it watched after joining for the last minutes', async () => {
+    watch(); await player(); act(() => drive({ status: 'ready', duration: 1840, currentTime: 1800 }))
+    for (let time = 1802; time <= 1838; time += 2) act(() => drive({ currentTime: time }))
+    await wait(50); expect(sent('watch').some(([, options]) => options?.body?.watched)).toBe(false)
+  })
+  it('stops at a short notice from a provider instead of running through the channel, and keeps nothing from it', async () => {
+    watch('foryou', { startOver: true }); await player()
+    act(() => drive({ status: 'ready', duration: 62, currentTime: 0 }))
+    for (let time = 2; time <= 60; time += 2) act(() => drive({ currentTime: time }))
+    act(() => endProgramme())
+    expect(await screen.findByText('Lantern can’t be played right now')).toBeInTheDocument()
+    expect(sent('/playing')).toHaveLength(0); expect(sent('watch').some(([, options]) => options?.body?.watched)).toBe(false)
+    expect(sent('/api/stream').some(([path]) => /low/i.test(path))).toBe(false)
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' })); expect((await player()).dataset.video).toMatch(/^Lantern/)
+  })
+  it('says plainly when no source works, and offers what is next or another channel', async () => {
+    streams = []; watch()
+    expect(await screen.findByText('Orchard can’t be played right now')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Another channel' }))
+    expect(screen.getByRole('navigation', { name: 'Channels' })).toBeInTheDocument()
+    streams = [{ url: 'https://media.example/clip.mp4', name: 'Example 1080p' }]
+    await userEvent.click(screen.getByRole('button', { name: 'Play Signal instead' }))
+    await waitFor(() => expect(screen.getByTestId('player').dataset.video).toMatch(/^Signal/))
+  })
+  it('shows the same choices when playback itself fails', async () => {
+    watch(); await player(); act(() => drive({ failed: true }))
+    expect(screen.getByText('Orchard can’t be played right now')).toBeInTheDocument()
+  })
+  it('keeps the picture while the source changes, once the programme has begun', async () => {
+    watch(); await player()
+    expect(screen.getByText('Tuning in…')).toBeInTheDocument()
+    act(() => drive({ status: 'ready', duration: 2700, currentTime: 1800 }))
+    expect(screen.queryByText('Tuning in…')).not.toBeInTheDocument()
+    act(() => drive({ status: 'loading', duration: 0, currentTime: 1800 }))
+    expect(screen.queryByText('Tuning in…')).not.toBeInTheDocument()
+  })
+  it('goes on by itself on a TV, which reports where it is but never that it ended', async () => {
+    watch(); await player()
+    act(() => drive({ status: 'ready', duration: 2700, currentTime: 1800 }))
+    // The TV knows neither position nor length until it has loaded the programme.
+    act(() => drive({ casting: true, duration: 0, currentTime: 0 })); act(() => drive({ duration: 2700, currentTime: 1801 }))
+    expect(screen.getByTestId('player').dataset.video).toMatch(/^Orchard/)
+    act(() => drive({ currentTime: 2699 }))
+    await waitFor(() => expect(screen.getByTestId('player').dataset.video).toMatch(/^Signal/)); expect(screen.getByTestId('player').dataset.start).toBe('0')
+  })
+  it('does not lose the place of a channel that waits while a TV is still loading', async () => {
+    channels[0].position = 600; watch('foryou'); await player()
+    act(() => drive({ status: 'ready', duration: 3600, currentTime: 620 }))
+    act(() => drive({ casting: true, duration: 0, currentTime: 0 })); act(() => drive({ duration: 3600, currentTime: 640 }))
+    await waitFor(() => expect(sent('/playing').at(-1)?.[1].body).toMatchObject({ position: 640 }))
+    expect(sent('/playing').some(([, options]) => options?.body?.position === 0)).toBe(false)
+  })
+  it('starts over and gets back to live', async () => {
+    watch(); await player(); act(() => drive({ status: 'ready', duration: 2700, currentTime: 1800 }))
+    await userEvent.click(screen.getByRole('button', { name: 'Start over' })); expect(seek).toHaveBeenCalledWith(0)
+    act(() => drive({ currentTime: 1 })); await userEvent.click(screen.getByRole('button', { name: 'Back to live' }))
+    expect(seek.mock.calls.at(-1)?.[0]).toBeGreaterThan(1790)
+  })
+})
+
+describe('addresses', () => {
+  it('keep the same path while a draft or a channel is open, because the page is rebuilt when the path changes', async () => {
+    mount(<ChannelsArea onOpenMedia={() => {}} path="new" />)
+    await userEvent.click(await screen.findByRole('button', { name: /Time slots/ }))
+    expect(navigate).toHaveBeenLastCalledWith({ to: '/channels/$', params: { _splat: 'new' }, search: { slots: true }, replace: false })
+    cleanup(); mount(<ChannelsArea onOpenMedia={() => {}} path="watch" channel="c2" />); await screen.findByTestId('player')
+    fireEvent.keyDown(window, { key: 'ArrowDown' }); fireEvent.keyDown(window, { key: 'Enter' })
+    expect(navigate).toHaveBeenLastCalledWith({ to: '/channels/$', params: { _splat: 'watch' }, search: { channel: 'c3' }, replace: true })
+  })
+  it('say plainly that TV mode has no channels, and load nothing', () => {
+    useDeviceStore.setState({ tvMode: true }); mount(<ChannelsArea onOpenMedia={() => {}} path="" />)
+    expect(screen.getByText('Channels are not in TV mode yet')).toBeInTheDocument(); expect(api).not.toHaveBeenCalled()
+    useDeviceStore.setState({ tvMode: false })
+  })
+})

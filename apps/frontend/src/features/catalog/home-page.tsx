@@ -9,6 +9,8 @@ import { pageStack } from '@/lib/styles'
 
 import { ContinuePanel } from './continue-panel'
 import { FeaturedFilm, FeaturedTitles } from './featured-film'
+import { readMadeForYou } from '@/features/for-you/preferences'
+import { usePicks } from '@/features/for-you/use-picks'
 import { BrowseSections } from './browse-sections'
 import { buildBrowseRowCandidates, createDefaultBrowseLayout, normalizeBrowseLayout, resolveVisibleBrowseRows } from './browse-layout'
 
@@ -37,11 +39,13 @@ export function HomePage({
   const layout = normalizeBrowseLayout(browseLayout.data ?? createDefaultBrowseLayout())
   const rows = resolveVisibleBrowseRows(candidates, layout.pages.home)
 
+  const forYou = usePicks(!tvMode && Boolean(browseLayout.data) && readMadeForYou(layout).topOfHome === 'auto')
+  const picks = forYou.picks.filter(item => item.background || item.poster)
   const heroRow = candidates.find(row => row.key === layout.hero?.source)
   const heroEntry = heroRow?.catalogEntry ?? catalogs.data?.[0]
   const heroList = heroRow?.list ? listItemsByListId[heroRow.list.id] ?? [] : null
   const heroItems: MediaPreview[] = (heroList ?? []).map(item => ({ id: item.media_id, type: item.media_type, name: item.title, poster: item.poster ?? undefined, raw: item.meta ?? {} }))
-  const showHero = !layout.hero?.hidden && Boolean(heroList ? heroItems.length : heroEntry)
+  const showHero = !layout.hero?.hidden && Boolean(forYou.isLoading || picks.length || (heroList ? heroItems.length : heroEntry))
   const continueItems = continueWatching.data ?? []
   const hasCatalogs = Boolean(catalogs.data?.length)
   const hasContinueWatching = Boolean(continueItems.length)
@@ -86,7 +90,7 @@ export function HomePage({
       ) : null}
 
       {!isLoading && !showSetup ? <div className={showContinueWatching && showHero ? 'home-top' : undefined}>
-        {showHero ? heroList ? <FeaturedTitles items={heroItems} rotate={layout.hero?.rotate} onOpen={onOpenMedia} /> : heroEntry ? <FeaturedFilm key={layout.hero?.source ?? 'auto'} entry={heroEntry} rotate={layout.hero?.rotate} onOpen={onOpenMedia} /> : null : null}
+        {showHero ? forYou.isLoading || picks.length ? <FeaturedTitles key="picks" picks items={picks} loading={forYou.isLoading} rotate={layout.hero?.rotate} onOpen={onOpenMedia} /> : heroList ? <FeaturedTitles items={heroItems} rotate={layout.hero?.rotate} onOpen={onOpenMedia} /> : heroEntry ? <FeaturedFilm key={layout.hero?.source ?? 'auto'} entry={heroEntry} rotate={layout.hero?.rotate} onOpen={onOpenMedia} /> : null : null}
         {showContinueWatching ? <ContinuePanel items={continueItems} onOpen={onOpenMedia} /> : null}
       </div> : null}
       {!isLoading && !showSetup ? (

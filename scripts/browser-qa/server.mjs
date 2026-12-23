@@ -44,7 +44,7 @@ const server = createServer(async (req, res) => {
     }
     if (path === '/qa/control' && req.method === 'POST') { if (Number.isFinite(body.position)) { watch = { ...watch, position_seconds: body.position, updated_at: body.updated_at || new Date().toISOString() }; watches.set(watchKey(watch),watch); } delayWatchMs = Math.max(0, Math.min(5000, Number(body.delayWatchMs) || 0)); if (body.clearWrites) writes = []; return json(res, state()); }
     if (path.startsWith('/api/')) {
-      const method = path === '/api/watch-progress' ? 'PUT' : path === '/api/profiles/select' || ['/api/auth/login','/api/auth/register'].includes(path) ? 'POST' : 'GET';
+      const method = path === '/api/watch-progress' ? 'PUT' : path === '/api/profiles/select' || ['/api/auth/login','/api/auth/register','/api/picks/refresh','/api/channels/refresh'].includes(path) ? 'POST' : 'GET';
       const progressTarget = body.media_type === 'movie' && ['qa-film','qa-film-b'].includes(body.media_id) && body.video_id == null || body.media_type === 'series' && body.media_id === 'qa-show' && episodes.some(episode=>episode.id===body.video_id);
       const progressValid = path !== '/api/watch-progress' || (progressTarget && Number.isFinite(body.position_seconds) && body.position_seconds >= 0 && body.position_seconds <= 121 && (body.duration_seconds === undefined || body.duration_seconds === null || Number.isFinite(body.duration_seconds)));
       const allowedMethods = path === '/api/profiles/qa-profile/playback-settings' ? ['GET','PUT','DELETE'] : [method];
@@ -93,6 +93,8 @@ const server = createServer(async (req, res) => {
     if (path.startsWith('/api/subtitles/') && streamTargets[path.slice('/api/subtitles/'.length)]) return json(res,{responses:[]});
     if (path.startsWith('/api/streams/') && streamTargets[path.slice('/api/streams/'.length)]) return json(res,{responses:[{addon_id:'qa-addon',response:{streams:rule.empty?[]:rule.unavailable?[{name:'Unavailable synthetic stream',url:''}]:streamTargets[path.slice('/api/streams/'.length)].map(source=>({name:`QA ${source}`,url:`http://127.0.0.1:${port}/multitrack.webm?token=synthetic-only&source=${source}`,subtitles:[['qa-en','eng','english.srt'],['qa-fr','fra','french.srt'],['qa-en-alt','eng','english-alternate.srt']].map(([id,lang,file])=>({id,lang,url:`http://127.0.0.1:${port}/${file}`}))}))}}]});
     if (path === '/api/addons' && req.method === 'GET') return json(res, {items:[{id:'qa-addon',manifest:{name:'Synthetic QA',resources:['stream'],types:['movie','series']}}]});
+    if (path === '/api/picks' || path === '/api/picks/refresh') return json(res, {day:'2030-01-01',stale:false,items:[]});
+    if (path === '/api/channels' || path === '/api/channels/refresh') return json(res, {now:Math.floor(Date.now()/1000),ready:true,pending:0,channels:[]});
     if (['/api/catalogs','/api/lists'].includes(path) && req.method === 'GET') return json(res, {items:[]});
     if (path.startsWith('/api/')) { unexpected.push({path,method:req.method}); return json(res, {error:`Unexpected fixture API: ${req.method} ${path}`}, 501); }
     let file = path.startsWith('/_next/static/') ? join(root, 'static', path.slice('/_next/static/'.length)) : join(root, path.slice(1));

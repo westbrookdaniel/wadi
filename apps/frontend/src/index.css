@@ -273,7 +273,7 @@ select {
 .featured-film-art, .featured-film-shade { position: absolute; inset: 0; width: 100%; height: 100%; }
 .featured-film-art img { object-position: center 35%; }
 .featured-film-shade { background: linear-gradient(90deg, rgb(8 12 18 / 80%), rgb(8 12 18 / 10%)), linear-gradient(0deg, #0c0e12 0%, transparent 100%); }
-.featured-film-copy { position: absolute; inset: auto 28px 60px; }
+.featured-film-copy { position: absolute; inset: auto 28px 28px; }
 /* Short landscape screens have no room under the main links; phones hide these extras too. */
 @media (max-height: 600px) { .app-navigation > :not(nav) { display: none; } }
 @media (max-width: 1000px) { .home-top { grid-template-columns: minmax(0, 1fr); } .continue-panel { height: auto; max-height: 370px; } }
@@ -283,6 +283,7 @@ select {
 .media-card-item h3 { font-weight: 500; }
 @media (max-width: 640px) {
   .featured-film { min-height: 400px; }
+  .featured-film-copy { bottom: 60px; }
   .featured-film-shade { background: linear-gradient(0deg, #0c0e12 0%, rgb(8 12 18 / 55%) 70%, rgb(8 12 18 / 15%)); }
 
 }

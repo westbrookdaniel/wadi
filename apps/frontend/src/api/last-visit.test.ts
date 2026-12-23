@@ -2,9 +2,11 @@ import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { LAST_VISIT_KEY, useAppStore } from '@/store/app-store'
+import { setKnownTitle } from './known-titles'
 import { keepLastVisit, restoreLastVisit } from './last-visit'
 import { openScope } from './query-scope'
 import { queryKeys } from './queries'
+import type { Picks } from './types'
 
 const DAY = 24 * 60 * 60 * 1000
 const stored = () => localStorage.getItem(LAST_VISIT_KEY)
@@ -68,6 +70,47 @@ describe('last visit', () => {
     const next = openScope(useAppStore.getState().authRevision, 'bob')
     expect(next.restoredFrom).toBeNull()
     expect(next.client.getQueryCache().getAll()).toHaveLength(0)
+  })
+  describe('picks', () => {
+    const title = (id: string) => ({ wildcard: false, reason: { kind: 'finished', text: `Because you finished ${id} before` }, facts: { id, type: 'movie' as const, name: id, genres: ['drama'], directors: [], cast: ['PRIVATE-CAST'], runtime: 104 } })
+    const layout = (hero: object) => ({ pages: { home: { order: [], hidden: [] } }, hero })
+    function pickVisit(hero: object = { hidden: false, source: 'auto' }) {
+      const first = client(), stop = keepLastVisit(first, null)
+      fillHome(first)
+      first.setQueryData(queryKeys.browseLayout, layout(hero))
+      first.setQueryData(queryKeys.picks, { day: '2030-01-01', stale: false, items: Array.from({ length: 18 }, (_, index) => title(`pick-${index}`)) })
+      first.setQueryData(queryKeys.me, { id: 'user' })
+      vi.advanceTimersByTime(2500)
+      return { first, stop }
+    }
+    const restored = () => { const next = client(); restoreLastVisit(next); return next.getQueryData<Picks>(queryKeys.picks)?.items.map(item => item.facts.id) }
+
+    it('come back with their reasons, for that profile only', () => {
+      pickVisit().stop()
+      expect(stored()).not.toMatch(/PRIVATE/)
+      expect(restored()).toHaveLength(12)
+      useAppStore.getState().setActiveProfileId('bob')
+      expect(restored()).toBeUndefined()
+    })
+    it.each([{ hidden: true, source: 'auto' }, { hidden: false, source: 'first' }])('are left out when the top of Home shows something else', hero => {
+      pickVisit(hero).stop()
+      expect(stored()).not.toBeNull()
+      expect(stored()).not.toMatch(/pick-0|Because/)
+    })
+    it('leave the copy as soon as they are turned off, even when the rest of Home is forgotten', () => {
+      const { first, stop } = pickVisit()
+      first.removeQueries({ queryKey: ['catalogs'] })
+      first.setQueryData(queryKeys.browseLayout, layout({ hidden: true, source: 'auto' })); stop()
+      expect(stored()).not.toMatch(/pick-0|Because/)
+    })
+    it('lose a title as soon as it is started, and keep it out of the next copy', () => {
+      const { first, stop } = pickVisit()
+      setKnownTitle({ type: 'movie', id: 'pick-1' })
+      expect(restored()?.slice(0, 2)).toEqual(['pick-0', 'pick-2'])
+      first.setQueryData(queryKeys.lists, [{ id: 'saved', name: 'Saved', is_default: true }]); vi.advanceTimersByTime(2500); stop()
+      expect(restored()?.slice(0, 2)).toEqual(['pick-0', 'pick-2'])
+      setKnownTitle({ type: 'movie', id: 'pick-1' }, false)
+    })
   })
   it('is removed on sign-out, an expired session and a new sign-in', () => {
     for (const token of [null, 'session-two']) {

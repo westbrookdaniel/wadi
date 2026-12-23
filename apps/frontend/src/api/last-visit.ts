@@ -3,7 +3,9 @@ import { z } from 'zod'
 
 import { desktopBridge } from '@/lib/desktop'
 import { LAST_VISIT_KEY, storedToken, useAppStore } from '@/store/app-store'
+import { isKnownTitle, onKnownTitles } from './known-titles'
 import { queryKeys, scopedKey } from './queries'
+import type { BrowseLayout, Picks } from './types'
 
 // The last home page this device showed, so a returning viewer starts from it instead of a loader.
 // It belongs to one session and one profile, and every restored query is refetched at once.
@@ -18,6 +20,11 @@ const card = z.object({ id: text, type: text, name: text, poster: text.optional(
 // The opening screen of a stream shows the logo, or the name when there is none. Without it here the name would show first and then be replaced.
 const details = card.extend({ logo: text.optional().catch(undefined) })
 const episode = z.object({ id: text, title: text, season: z.number().nullable(), episode: z.number().nullable(), videoIds: z.array(text) }).loose()
+
+const pick = z.object({
+  wildcard: z.boolean(), reason: z.object({ kind: text, text }).nullable(),
+  facts: card.extend({ runtime: z.number().optional(), rating: z.number().optional(), genres: z.array(text), directors: z.array(text), cast: z.array(text) }),
+})
 
 // Only what the home page draws is kept. Account details, addon URLs and stream links never are.
 const parts: Record<string, { shape: z.ZodType; keep?: (data: never) => unknown; restore?: (data: never) => unknown }> = {
@@ -44,9 +51,13 @@ const parts: Record<string, { shape: z.ZodType; keep?: (data: never) => unknown;
     // The detail page checks this: the episodes and the rest of the metadata are still to come.
     restore: (data: object) => ({ ...data, partial: true }),
   },
+  picks: {
+    shape: z.object({ day: text, stale: z.boolean(), items: z.array(pick) }),
+    keep: (data: Picks) => ({ ...data, items: data.items.filter(item => !isKnownTitle(item.facts)).slice(0, ROW_ITEMS).map(item => pick.parse({ ...item, facts: { ...item.facts, cast: [], description: item.facts.description?.slice(0, 300) } })) }),
+  },
   'episode-library': { shape: z.object({ items: z.array(z.object({ media_id: text, title: text, poster: text.nullable(), fresh: z.boolean(), episodes: z.array(episode) })), truncated: z.boolean() }) },
 }
-const order = ['profiles', 'browse-layout', 'catalogs', 'lists', 'continue-watching', 'list-items', 'episode-library', 'meta', 'catalog']
+const order = ['profiles', 'browse-layout', 'catalogs', 'lists', 'continue-watching', 'picks', 'list-items', 'episode-library', 'meta', 'catalog']
 const required = ['profiles', 'browse-layout', 'catalogs', 'lists', 'continue-watching']
 const partName = (head: readonly unknown[]) => String(head[0] === 'lists' && head.length > 1 ? head[1] : head[0])
 
@@ -93,6 +104,21 @@ export function restoreLastVisit(client: QueryClient, now = Date.now()): string 
   } catch { clearLastVisit(); return null }
 }
 
+const showsPicks = ({ hero }: BrowseLayout) => !hero?.hidden && (hero?.source ?? 'auto') === 'auto'
+
+/** Takes picks out of the copy at once. The page may close, or have forgotten the rest of Home, before it is next saved. */
+function dropPicks(profileId: string, keep: (item: Picks['items'][number]) => boolean) {
+  try {
+    const visit = visitSchema.parse(JSON.parse(localStorage.getItem(LAST_VISIT_KEY) ?? ''))
+    const entry = visit.entries.find(([head]) => head[0] === 'picks')
+    if (!entry || visit.profileId !== profileId || useAppStore.getState().activeProfileId !== profileId) return
+    const picks = entry[2] as Picks, items = picks.items.filter(keep)
+    if (items.length === picks.items.length) return
+    entry[2] = { ...picks, items }
+    localStorage.setItem(LAST_VISIT_KEY, JSON.stringify(visit))
+  } catch { /* No copy, or one that is refused when it is read. */ }
+}
+
 function saveLastVisit(client: QueryClient, userId: string, profileId: string) {
   const { token, activeProfileId } = useAppStore.getState()
   // Another tab may have signed out or changed account since this one loaded.
@@ -107,9 +133,11 @@ function saveLastVisit(client: QueryClient, userId: string, profileId: string) {
   })
   if (!required.every(name => found.some(entry => entry.name === name))) return
   const watching = found.find(entry => entry.name === 'continue-watching')?.data as { media_type: string; media_id: string }[]
+  const layout = found.find(entry => entry.name === 'browse-layout')?.data as BrowseLayout
   const entries: unknown[] = []
   let size = 0
   for (const { head, name, at, data, part } of found.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name))) {
+    if (name === 'picks' && !showsPicks(layout)) continue
     if (name === 'meta' && !watching.some(item => item.media_type === head[1] && item.media_id === head[2])) continue
     const entry = [head, at, part.keep ? part.keep(data as never) : data]
     const length = JSON.stringify(entry).length
@@ -148,8 +176,10 @@ export function keepLastVisit(client: QueryClient, restoredFrom: string | null) 
       clearTimeout(timer); timer = undefined; clearLastVisit()
       return
     }
+    if (event.query.queryKey[0] === 'browse-layout' && !showsPicks(event.query.state.data as BrowseLayout)) dropPicks(profileId, () => false)
     timer ??= setTimeout(save, 2000)
   })
+  const stopWatching = onKnownTitles(() => dropPicks(profileId, item => !isKnownTitle(item.facts)))
   document.addEventListener('visibilitychange', onHide)
-  return () => { clearTimeout(timer); unsubscribe(); document.removeEventListener('visibilitychange', onHide) }
+  return () => { clearTimeout(timer); unsubscribe(); stopWatching(); document.removeEventListener('visibilitychange', onHide) }
 }
