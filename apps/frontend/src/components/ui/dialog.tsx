@@ -56,7 +56,7 @@ function dragOrScroll(sheet: HTMLDivElement | null) {
   const size = new ResizeObserver(check), contents = new MutationObserver(check)
   size.observe(sheet)
   contents.observe(sheet, { childList: true, subtree: true })
-  return () => { size.disconnect(); contents.disconnect() }
+  return () => { size.disconnect(); contents.disconnect(); sheet.style.touchAction = '' }
 }
 
 function DialogContent({

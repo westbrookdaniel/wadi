@@ -62,3 +62,12 @@ it('stays when something opened from it, elsewhere on the page, is dragged', asy
   drag(await screen.findByText('Choices'), 0, 160)
   expect(screen.getByRole('dialog').style.translate).toBe('')
 })
+
+it('scrolls again once it is no longer on the bottom edge, as after turning the phone', async () => {
+  const page = (sheet: boolean) => <Dialog open><DialogContent sheet={sheet}><DialogTitle>Menu</DialogTitle><DialogDescription>Pick</DialogDescription></DialogContent></Dialog>
+  const view = render(page(true)), dialog = await screen.findByRole('dialog')
+  dialog.append(document.createElement('p'))
+  await waitFor(() => expect(dialog.style.touchAction).toBe('none'))
+  view.rerender(page(false))
+  expect(dialog.style.touchAction).toBe('')
+})
