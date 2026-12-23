@@ -179,6 +179,23 @@ describe('with Wadi picking', () => {
   })
 })
 
+it('keeps every source in the list when it is filtered where nothing is put first, as beside the video', async () => {
+  useAutoPlayback.getState().update({ enabled: true })
+  list(sourcesOf([source('1080p WEB-DL'), source('720p WEB-DL')]), { best: false })
+  await userEvent.click(screen.getByRole('button', { name: 'Aurora, 2 sources' }))
+  expect(rowNames()).toHaveLength(2)
+})
+
+it('puts the first choice back in the list when a late answer rules it out', () => {
+  useAutoPlayback.getState().update({ enabled: true, cachedMode: 'only' })
+  const quiet = source('1080p WEB-DL'), view = list(sourcesOf([quiet]))
+  expect(rowNames()).toHaveLength(1)
+  // The addon turns out to say which ones are ready, so this one isn't known to be.
+  view.show(sourcesOf([quiet, source('720p WEB-DL', { name: '[RD+]' })]))
+  expect(rowNames()[0]).toMatch(/^720p WEB-DL/)
+  expect(screen.getByRole('button', { name: /^Hidden by your rules/ })).toHaveTextContent('1')
+})
+
 it('moves between rows with the arrow keys, Home and End', async () => {
   list(sourcesOf([source('1080p WEB-DL'), source('720p WEB-DL'), source('480p WEB-DL')]))
   const rows = [...document.querySelectorAll<HTMLElement>('[data-source]')]

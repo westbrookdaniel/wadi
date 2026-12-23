@@ -42,10 +42,12 @@ export function SourceList({ sources, target, best = true, without = [], onPlay 
   }, [pickKey, any])
 
   const hiddenLinks = without.join('\n')
+  // Only while it is shown up there. Anything else keeps its row in the list.
+  const top = lifted === pickKey ? lifted : undefined
   const { groups, download, hidden, hints } = useMemo(() => {
     const skip = new Set(hiddenLinks.split('\n'))
     const rows = (settings.enabled ? ranked : [...ranked].sort((a, b) => a.index - b.index))
-      .filter(row => (!addon || row.stream.addon_id === addon) && row.key !== lifted && !(row.stream.url && skip.has(row.stream.url)))
+      .filter(row => (!addon || row.stream.addon_id === addon) && row.key !== top && !(row.stream.url && skip.has(row.stream.url)))
     // Rules only ever guide what Wadi picks, so without that there is nothing they hide.
     const hidden = settings.enabled ? rows.filter(row => row.hidden) : []
     const download = rows.filter(row => row.start === 'download' && !hidden.includes(row))
@@ -59,7 +61,7 @@ export function SourceList({ sources, target, best = true, without = [], onPlay 
       groups: [...groups].sort(([a], [b]) => b - a), download, hidden,
       hints: tellApart(rows.map(row => row.stream)),
     }
-  }, [ranked, settings.enabled, addon, lifted, hiddenLinks])
+  }, [ranked, settings.enabled, addon, top, hiddenLinks])
 
   const latest = useRef(onPlay)
   useEffect(() => { latest.current = onPlay })
