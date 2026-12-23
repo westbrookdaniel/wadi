@@ -54,15 +54,15 @@ export function WatchPage({ id, startOver, onTuned, onBack }: { id: string; star
       current = await reportPlaying(tuned.channel, { item: tuned.item.id, position: 0, ended: true }).catch(() => undefined)
       if (current) updateGuide(client, current)
     }
+    const items = current ? lineup(current, unixTime()) : []
+    if (items.length < 4) refresh()
     // The viewer may have changed channel, or left, while the server was answering.
     if (showing.current !== tuned.attempt) return
     const change = (to: Partial<Tuned>) => setTuned(now => now?.attempt === tuned.attempt ? { ...now, ...to } : now)
-    const items = current ? lineup(current, unixTime()) : []
     const following = channel?.mode === 'waits' ? items[0] : items.find(item => item.id > tuned.item.id)
     if (following && finished && shouldAsk(settings)) change({ over: true })
     else if (following) change({ item: following, live: false, attempt: tuned.attempt + 1 })
     else if (finished) onBack()
-    if (items.length < 4) refresh()
   }, [channel, client, onBack, refresh, settings, tuned])
 
   if (error && !guide) return <div className="grid min-h-dvh content-center gap-4 p-6"><ErrorState error={error} onRetry={() => void refresh()} /><Button variant="secondary" className="justify-self-start" onClick={onBack}>Back to the guide</Button></div>

@@ -315,6 +315,11 @@ describe('watching', () => {
       const { answer } = await ending(id); await switchToDrama(); await answer()
       expect(screen.getByTestId('player').dataset.video).toMatch(/^Harbour/)
     })
+    it('still fills the old channel up when it is running out', async () => {
+      const { answer } = await ending('foryou'); await switchToDrama()
+      const before = sent('/refresh').length; await answer()
+      expect(sent('/refresh').length).toBeGreaterThan(before)
+    })
     it('does not ask on the new channel whether they are still watching', async () => {
       const { answer } = await ending('foryou'); await switchToDrama()
       vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 5 * 3_600_000 }); await answer()
@@ -338,6 +343,14 @@ describe('watching', () => {
   it('stays fullscreen after the player when it was so before', async () => {
     fakeFullscreen(); await toggleAppFullscreen(); watch(); await player()
     await toggleAppFullscreen(); await toggleAppFullscreen(); cleanup(); await wait(20)
+    expect(document.fullscreenElement).not.toBeNull()
+  })
+  it('stays fullscreen after the player when it was opened on the way in', async () => {
+    fakeFullscreen()
+    const enter = document.documentElement.requestFullscreen, ready = Promise.withResolvers<void>()
+    vi.spyOn(Element.prototype, 'requestFullscreen').mockImplementation(async function (this: Element) { await ready.promise; await enter.call(this) })
+    const entered = toggleAppFullscreen(); watch(); await player()
+    ready.resolve(); await entered; cleanup(); await wait(20)
     expect(document.fullscreenElement).not.toBeNull()
   })
   it('starts over and gets back to live', async () => {
