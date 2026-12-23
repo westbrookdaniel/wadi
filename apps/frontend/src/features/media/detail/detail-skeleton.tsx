@@ -5,9 +5,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { pagePadding } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 
+import { SourceRowsSkeleton } from "./source-list";
+
 export function DetailShellSkeleton({ onBack }: { onBack: () => void }) {
   return (
-    <div className="grid gap-7" data-tv-loading aria-label="Loading media details" role="status">
+    <div className="grid gap-7" aria-label="Loading media details" role="status">
       <div className="grid grid-cols-[minmax(0,1fr)_clamp(320px,30vw,460px)] items-stretch gap-0 max-[800px]:grid-cols-1">
         <div className={cn("relative isolate flex min-h-svh min-w-0 flex-col gap-8 overflow-hidden max-[800px]:min-h-[65svh]", pagePadding)}>
           <div>
@@ -45,31 +47,10 @@ export function DetailShellSkeleton({ onBack }: { onBack: () => void }) {
           aria-label="Loading detail sidebar"
         >
           <Skeleton className="h-5 w-24 rounded-full" />
-          <StreamListSkeleton />
+          <div className="flex h-9 shrink-0 gap-2"><Skeleton className="w-16 rounded-[10px]" /><Skeleton className="w-18 rounded-[10px]" /></div>
+          <SourceRowsSkeleton />
         </aside>
       </div>
     </div>
   );
-}
-
-export function StreamListSkeleton({ count = 5 }: { count?: number }) {
-  return (
-    <div
-      className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden"
-      role="status"
-      data-tv-loading aria-label="Loading streams"
-    >
-      <Skeleton className="h-10 w-full shrink-0 rounded-lg" />
-      <Skeleton className="h-4 w-40 shrink-0 rounded-full" />
-      <div className="grid gap-2 pr-1">
-      {Array.from({ length: count }).map((_, index) => (
-        <div className="grid h-[92px] content-center gap-2.5 rounded-lg border border-border bg-card/70 p-2.5" key={index}>
-          <Skeleton className="h-4 w-[62%] rounded-full" />
-          <Skeleton className="h-4 w-full rounded-full" />
-          <Skeleton className="h-3 w-[46%] rounded-full" />
-        </div>
-      ))}
-      </div>
-    </div>
-  )
 }

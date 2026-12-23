@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils";
 import { useAppStore } from '@/store/app-store'
 import { readLastSeason, saveLastSeason, formatEpisodeReleaseDate } from './series-url-state'
 import { DetailShell } from "./detail-shell";
-import { DetailStreamControls } from "./detail-stream-controls";
+import { SourceList, SourcesHeading } from "./source-list";
 import type { Episode, PlaybackTarget, PlayableStream } from "./types";
 
 type SeriesStep = "episodes" | "streams";
@@ -128,13 +128,12 @@ export function SeriesDetailPage({
       detailsLoading={detailsLoading}
       onBack={onBack}
       sideLabel={
-        step === "streams" ? "Available streams" : "Available episodes"
+        step === "streams" ? "Available sources" : "Available episodes"
       }
       sideTitle={
         step === "streams" && selectedEpisode ? (
-          <span className="flex items-center gap-3">
+          <SourcesHeading sources={streams}><span className="flex items-center gap-3">
             <Button
-              data-tv-back
               aria-label="Back"
               className="w-fit"
               type="button"
@@ -150,20 +149,15 @@ export function SeriesDetailPage({
               Back
             </Button>
             <span className="min-w-0">{selectedEpisode.title}</span>
-          </span>
+          </span></SourcesHeading>
         ) : "Episodes"
       }
       sideContent={
         step === "streams" && selectedEpisode ? (
-          <div className="flex min-h-0 flex-1 flex-col gap-3">
-            <DetailStreamControls
+            <SourceList
               key={`${media.id}:${selectedEpisodeId ?? selectedEpisode.id}`}
               target={{ mediaType: media.type, mediaId: media.id, videoId: selectedEpisode.id, episodeContext: selectedEpisode }}
-              error={streams.error}
-          failures={streams.failures}
-              onRetry={() => void streams.refetch()}
-              streams={streams.data ?? []}
-              isLoading={streams.isFetching}
+              sources={streams}
               onPlay={(stream) =>
                 onPlay(stream, {
                   mediaType: media.type,
@@ -179,7 +173,6 @@ export function SeriesDetailPage({
                 })
               }
             />
-          </div>
         ) : !episodes.length && (episodeCatalog.isLoading || detailsLoading) ? (
           <EpisodeListSkeleton />
         ) : (
@@ -310,7 +303,7 @@ function EpisodeSelector({
 
 function EpisodeListSkeleton() {
   return (
-    <div role="status" data-tv-loading aria-label="Loading episodes" className="grid gap-3">
+    <div role="status" aria-label="Loading episodes" className="grid gap-3">
       <Skeleton className="mx-11 h-10 rounded-lg" />
       <div className="grid gap-2 pr-1">
         {Array.from({ length: 7 }).map((_, index) => (
@@ -346,7 +339,6 @@ function EpisodeButton({
       <button
         className="grid flex-1 min-w-0 cursor-pointer grid-cols-[80px_1fr] gap-2 text-left"
         type="button"
-        data-tv-focus-key={`episode:${episode.id}`}
         onClick={onClick}
       >
         <Artwork src={episode.thumbnail} className="h-16 w-20 rounded-l-[calc(var(--radius)-1px)]" />

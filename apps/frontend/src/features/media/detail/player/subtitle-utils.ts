@@ -155,10 +155,12 @@ export function normalizeLanguage(language: string) {
   const code = language.trim().toLowerCase().replace('_', '-')
   return languageAliases[code] ?? code
 }
+// Making one of these takes far longer than using it.
+const languageNames = new Intl.DisplayNames(['en'], { type: 'language' })
 export function languageName(language: string) {
   const code = normalizeLanguage(language)
   if (!code || code === 'und') return 'Unknown language'
-  try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? 'Unknown language' } catch { return 'Unknown language' }
+  try { return languageNames.of(code) ?? 'Unknown language' } catch { return 'Unknown language' }
 }
 export function defaultSubtitleForAudio(language: string, tracks: Array<{ id: string; language: string }>, intent: { enabled: boolean; language: string | null } = { enabled: true, language: null }) {
   if (!intent.enabled) return null

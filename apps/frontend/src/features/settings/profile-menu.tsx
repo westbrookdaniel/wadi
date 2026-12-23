@@ -27,15 +27,15 @@ const InviteDialog = lazyPage(() => import('../invites/invite-dialog').then(modu
 type Action = { label: string; icon: LucideIcon; onSelect: () => void; quiet?: boolean }
 const name = 'Profile and settings'
 
-/** Everything behind the profile picture: a menu with a pointer, a sheet on a phone, a dialog on a TV. */
-export function ProfileMenu({ active, tv = false }: { active: boolean; tv?: boolean }) {
+/** Everything behind the profile picture: a menu with a pointer, a sheet on a phone. */
+export function ProfileMenu({ active }: { active: boolean }) {
   const [open, setOpen] = useState(false), [dialog, setDialog] = useState<'profile' | 'invite' | null>(null), { afterClose, onCloseAutoFocus } = useAfterClose()
   const token = useAppStore(state => state.token), activeProfileId = useAppStore(state => state.activeProfileId)
   const profiles = useQuery({ ...profilesQuery(), enabled: Boolean(token) }).data ?? []
-  // The server checks the role again. Typing emails and sharing a link are impractical on a TV.
-  const invites = useQuery(meQuery(Boolean(token))).data?.role === 'admin' && !tv
+  // The server checks the role again.
+  const invites = useQuery(meQuery(Boolean(token))).data?.role === 'admin'
   const current = profiles.find(profile => profile.id === activeProfileId)
-  const navigate = useNavigate(), switchProfile = useSwitchProfile(), signOut = useSignOut(), update = useDesktopUpdate(), phone = useIsPhone() && !tv
+  const navigate = useNavigate(), switchProfile = useSwitchProfile(), signOut = useSignOut(), update = useDesktopUpdate(), phone = useIsPhone()
   const busy = switchProfile.isPending || signOut.isPending
 
   const choose = (profile: Profile) => { if (profile.id !== activeProfileId && !busy) switchProfile.mutate(profile.id, { onError: () => toast({ title: `Couldn’t switch to ${profile.name}. Please try again.`, tone: 'error' }) }) }
@@ -53,18 +53,16 @@ export function ProfileMenu({ active, tv = false }: { active: boolean; tv?: bool
   const run = (action: () => void) => () => { afterClose(action); setOpen(false) }
   const picture = current ? avatar(current, 'size-7 text-sm') : <User aria-hidden="true" />
 
-  const button = tv ? <button type="button" aria-label={name} aria-current={active ? 'page' : undefined}>{current ? avatar(current, 'size-[1.4rem] text-[.7rem]') : <User aria-hidden="true" />}<span className="truncate">{current?.name ?? 'Profile'}</span></button>
-    : <Button variant="ghost" size="icon-lg" type="button" aria-label={name} aria-current={active ? 'page' : undefined} aria-busy={busy || undefined}
-      className={cn(appNavigationItem, 'data-[state=open]:bg-muted', active && 'scale-[1.06] bg-muted text-foreground', busy && 'opacity-60')}>{picture}</Button>
+  const button = <Button variant="ghost" size="icon-lg" type="button" aria-label={name} aria-current={active ? 'page' : undefined} aria-busy={busy || undefined}
+    className={cn(appNavigationItem, 'data-[state=open]:bg-muted', active && 'scale-[1.06] bg-muted text-foreground', busy && 'opacity-60')}>{picture}</Button>
 
-  const menu = tv || phone ? <Dialog open={open} onOpenChange={setOpen}>
+  const menu = phone ? <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild>{button}</DialogTrigger>
-    <DialogContent onCloseAutoFocus={onCloseAutoFocus} sheet={!tv} className={tv ? undefined : 'gap-3'}>
-      <DialogTitle className={tv ? undefined : 'sr-only'}>{name}</DialogTitle><DialogDescription className="sr-only">Switch profile, open settings or sign out.</DialogDescription>
-      {tv ? <div className="grid gap-1">{profiles.map(profile => <button key={profile.id} type="button" aria-label={profile.name} aria-pressed={profile.id === activeProfileId} data-tv-default={profile.id === activeProfileId ? '' : undefined} className={cn(menuItem, 'hover:bg-muted')} onClick={run(() => choose(profile))}>{person(profile)}</button>)}{add ? <button type="button" className={cn(menuItem, 'hover:bg-muted')} onClick={run(add.onSelect)}>{line(add)}</button> : null}</div>
-        : <div className="flex flex-wrap justify-center gap-y-3 pt-2">{profiles.map(profile => <button key={profile.id} type="button" aria-label={profile.name} aria-pressed={profile.id === activeProfileId} onClick={run(() => choose(profile))} className="grid w-1/4 max-w-[92px] justify-items-center gap-2 rounded-xl p-1.5 text-sm font-medium active:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+    <DialogContent onCloseAutoFocus={onCloseAutoFocus} sheet className="gap-3">
+      <DialogTitle className="sr-only">{name}</DialogTitle><DialogDescription className="sr-only">Switch profile, open settings or sign out.</DialogDescription>
+      <div className="flex flex-wrap justify-center gap-y-3 pt-2">{profiles.map(profile => <button key={profile.id} type="button" aria-label={profile.name} aria-pressed={profile.id === activeProfileId} onClick={run(() => choose(profile))} className="grid w-1/4 max-w-[92px] justify-items-center gap-2 rounded-xl p-1.5 text-sm font-medium active:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
           {avatar(profile, cn('size-[60px] text-[26px]', profile.id === activeProfileId && 'ring-2 ring-primary ring-offset-[3px] ring-offset-popover'))}<span className="w-full truncate">{profile.name}</span></button>)}
-          {add ? <button type="button" aria-label="Add profile" onClick={run(add.onSelect)} className="grid w-1/4 max-w-[92px] justify-items-center gap-2 rounded-xl p-1.5 text-sm font-medium text-muted-foreground active:bg-muted focus-visible:outline-2 focus-visible:outline-ring"><span className="grid size-[60px] place-items-center rounded-full bg-muted"><Plus className="size-5" aria-hidden="true" /></span>Add</button> : null}</div>}
+          {add ? <button type="button" aria-label="Add profile" onClick={run(add.onSelect)} className="grid w-1/4 max-w-[92px] justify-items-center gap-2 rounded-xl p-1.5 text-sm font-medium text-muted-foreground active:bg-muted focus-visible:outline-2 focus-visible:outline-ring"><span className="grid size-[60px] place-items-center rounded-full bg-muted"><Plus className="size-5" aria-hidden="true" /></span>Add</button> : null}</div>
       <div className="grid gap-1 border-t border-border pt-3">{actions.map(action => <button key={action.label} type="button" className={cn(menuItem, 'min-h-[54px] hover:bg-muted')} onClick={run(action.onSelect)}>{line(action)}</button>)}</div>
     </DialogContent>
   </Dialog> : <DropdownMenu.Root open={open} onOpenChange={setOpen}>

@@ -1,5 +1,4 @@
 import { useExternalLaunch } from './features/media/detail/use-external-launch'
-import { useDeviceStore } from '@/store/device-store'
 /* eslint-disable react-refresh/only-export-components */
 import {
   Navigate,
@@ -329,13 +328,12 @@ function MediaRoute() {
   const selectedPlaybackTarget = session?.target
   const routeMedia = useQuery(metaQuery(type, id, true))
   const selectedMedia = mediaPreviewFromParams(type, id)
-  const tvMode = useDeviceStore(state => state.tvMode)
-  // Show the card the viewer just opened while its metadata loads. TV mode moves focus once, after loading.
+  // Show the card the viewer just opened while its metadata loads.
   const queryClient = useQueryClient()
   const opened = queryClient.getQueryData<MediaPreview>(queryKeys.openedMedia(type, id))
   const knownMedia = mediaPreviewFromMeta(opened ?? selectedMedia, routeMedia.data) ?? opened
   const displayMedia = knownMedia ?? selectedMedia
-  const isLoadingMediaDetails = routeMedia.isLoading && (tvMode || !opened)
+  const isLoadingMediaDetails = routeMedia.isLoading && !opened
   const detailsLoading = routeMedia.isFetching && (!routeMedia.data || 'partial' in routeMedia.data)
   // Joins the request already under way, so a title saved early is stored with everything the addon says about it.
   const loadDetails = () => queryClient.fetchQuery(metaQuery(type, id)).then(data => mediaPreviewFromMeta(displayMedia, data) ?? displayMedia, () => displayMedia)
@@ -349,9 +347,9 @@ function MediaRoute() {
     if (!playbackPrefs.data) {
       setLaunchFailure({ stream, message: 'Playback preferences are not ready. Choose a player below or try again.' }); return
     }
-    if (!useDeviceStore.getState().tvMode && playbackPrefs.data.stream_action === 'external') {
+    if (playbackPrefs.data.stream_action === 'external') {
       const url = getStreamUrl(stream)
-      if (!url) { setLaunchFailure({ stream, message: 'This stream has no playable link.' }); return }
+      if (!url) { setLaunchFailure({ stream, message: 'This source has no link to play.' }); return }
       externalLaunch.launch(stream, () => openExternalPlayback(url, playbackPrefs.data!))
       return
     }
@@ -389,7 +387,7 @@ function MediaRoute() {
           onNavigate={(path) => navigate({ to: path })}
         >
           <Dialog open={Boolean(launchFailure)} onOpenChange={open => { if (!open) externalLaunch.dismiss() }}>
-            <DialogContent><DialogTitle>Open stream</DialogTitle><DialogDescription>{launchFailure?.message}</DialogDescription>
+            <DialogContent><DialogTitle>Open source</DialogTitle><DialogDescription>{launchFailure?.message}</DialogDescription>
               <SettingsSelect aria-label="External player" value={chosenPlayer} onValueChange={value => { setChosenPlayer(value); externalLaunch.clearMessage() }}>{externalPlayers.filter(player => player.id !== 'custom').map(player => <option key={player.id} value={player.id}>{player.label}</option>)}</SettingsSelect>
               <Button onClick={() => {
                 const url = launchFailure ? getStreamUrl(launchFailure.stream) : null
@@ -403,7 +401,7 @@ function MediaRoute() {
                 try { await navigator.clipboard.writeText(url); setLaunchFailure(current => current ? { ...current, message: 'Link copied.' } : null) }
                 catch { setLaunchFailure(current => current ? { ...current, message: 'Clipboard access is unavailable. Select the link below and copy it manually.' } : null) }
               }}>Copy link</Button>
-              <textarea aria-label="Stream link" readOnly value={launchFailure ? getStreamUrl(launchFailure.stream) ?? "" : ""} className="w-full rounded-lg border p-3 text-sm" onFocus={event => event.currentTarget.select()} />
+              <textarea aria-label="Link" readOnly value={launchFailure ? getStreamUrl(launchFailure.stream) ?? "" : ""} className="w-full rounded-lg border p-3 text-sm" onFocus={event => event.currentTarget.select()} />
             </DialogContent>
           </Dialog>
           {selectedStream && selectedPlaybackTarget ? (

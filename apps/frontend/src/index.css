@@ -403,16 +403,9 @@ select {
 .failed-actions > p { flex-basis: 100%; font-size: 14px; color: #f0a08d; }
 .failed-sources { grid-column: 2; grid-row: 1 / 3; display: grid; padding: .5rem; border-radius: 16px; background: #12151bf2; }
 .failed-body .failed-sources h2 { padding: .75rem .75rem .5rem; font-size: 13px; font-weight: 600; }
-.failed-sources button { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto; gap: .75rem; align-items: center; min-height: 56px; padding: .5rem .75rem; border-radius: 10px; font-size: 14px; text-align: left; cursor: pointer; }
-.failed-sources button:hover { background: #1c2028; }
-.failed-sources button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-.failed-sources strong { display: block; font-weight: 500; }
-.failed-sources em { font-style: normal; font-weight: 400; color: #a3a9b4; }
-.failed-sources small { display: flex; flex-wrap: wrap; gap: 0 .75rem; font-size: 13px; color: #a3a9b4; }
-.failed-sources small span { display: flex; align-items: center; gap: .3rem; }
-.failed-sources small svg { width: 13px; height: 13px; flex: none; }
-.failed-sources button > span:last-child { font-size: 13px; color: #c9cdd5; }
-.failed-sources .failed-all { grid-template-columns: 1fr auto; min-height: 44px; font-size: 13px; color: #a3a9b4; }
+.failed-all { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: .5rem .75rem; border-radius: 10px; font-size: 13px; color: #a3a9b4; cursor: pointer; }
+.failed-all:hover { background: #1c2028; }
+.failed-all:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .failed-all svg { width: 16px; height: 16px; }
 @media (max-width: 900px) {
   .failed-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: 1.5rem; }
@@ -433,9 +426,7 @@ select {
 
 /* Hide the pointer with the controls; pointer activity restores both. */
 .player-viewport:has(.player-chrome[data-visible="false"]):not(:has(.player-chrome :focus-visible)),
-.player-viewport:has(.player-chrome[data-visible="false"]):not(:has(.player-chrome :focus-visible)) *,
-.tv-player:not(:has(.tv-player-controls)),
-.tv-player:not(:has(.tv-player-controls)) * { cursor: none !important; }
+.player-viewport:has(.player-chrome[data-visible="false"]):not(:has(.player-chrome :focus-visible)) * { cursor: none !important; }
 
 /* Shared browsing geometry and quiet motion. */
 .app-page { --page-gutter: clamp(18px, 4vw, 56px); }
@@ -456,7 +447,6 @@ select {
 .artwork { background-image: radial-gradient(ellipse at 50% 35%, rgb(255 255 255 / 5%), transparent 75%); }
 @media (prefers-reduced-motion: reduce) { .image-reveal { transition: none; filter: none; } }
 
-/* TV focus applies to portal menus as well as page content. */
 /* Shared golden accent in either appearance. */
 :root { --artwork-edge: rgb(0 0 0 / 10%); --primary-text: #7d5c06; }
 .dark { --artwork-edge: rgb(255 255 255 / 10%); --primary-text: #eabf48; }
@@ -496,3 +486,129 @@ select {
 [data-boot-shell], [data-boot-home], [data-boot-player] { display: none; }
 [data-boot="app"] [data-boot-shell], [data-boot="home"] [data-boot-shell], [data-boot="home"] [data-boot-home], [data-boot="player"] [data-boot-player] { display: block; }
 [data-boot="home"] [data-boot-path="/home"] { background: var(--muted); color: var(--foreground); scale: 1.06; }
+
+/* An addon's logo, over its first letter until that has loaded. */
+.addon-avatar { position: relative; display: grid; place-items: center; overflow: hidden; background: hsl(var(--addon-hue) 38% 40%); color: #fff; font-size: .75em; font-weight: 600; line-height: 1; text-transform: uppercase; }
+.addon-avatar[data-loaded] { background: none; }
+.addon-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.addon-avatar[data-loaded] img { opacity: 1; }
+
+/* Every source for a video, beside its details and over the player. */
+.source-list { display: flex; flex: 1; flex-direction: column; min-height: 0; margin-inline: -.75rem; gap: .5rem; font-size: 14px; }
+/* A chip that changes from a spinner to a count, or a new one, never makes a second line. */
+.source-chips { display: flex; flex: none; gap: 6px; height: 44px; padding: 4px .75rem; overflow-x: auto; scrollbar-width: none; }
+.source-chips > button { display: flex; flex: none; align-items: center; gap: 8px; min-width: 44px; justify-content: center; padding-inline: 8px 10px; border-radius: 10px; background: var(--muted); color: var(--muted-foreground); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; cursor: pointer; }
+.source-chips > button:first-child { gap: 4px; padding-inline: 12px; }
+.source-chips > button:hover { color: var(--foreground); }
+.source-chips > button[aria-pressed="true"] { background: var(--foreground); color: var(--background); }
+.source-chips > button[aria-disabled] { cursor: default; }
+.source-chips > button[data-empty] { opacity: .6; }
+.source-chips > button[data-failed] { color: var(--source-problem); }
+.source-list, .source-drawer { --source-problem: #b3402a; }
+.dark .source-list, .source-drawer { --source-problem: #f0a08d; }
+.source-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0 clamp(18px, 4vw, 40px); scrollbar-width: thin; }
+.source-heading { display: flex; gap: 8px; padding: 1.25rem .75rem .5rem; font-size: 13px; font-weight: 600; }
+.source-heading span { font-weight: 400; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+
+.source-row { border-radius: 10px; }
+.source-main { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: .75rem; align-items: center; width: 100%; min-height: 56px; padding: .5rem 44px .5rem .75rem; border-radius: 10px; text-align: left; }
+button.source-main { cursor: pointer; }
+button.source-main:disabled { cursor: default; opacity: .55; }
+.source-row[data-open] { background: var(--muted); }
+.source-main:focus-visible, .source-more:focus-visible, .source-fold:focus-visible, .source-fixes button:focus-visible, .source-chips > button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.source-logo { width: 32px; height: 32px; border-radius: 8px; font-size: 14px; }
+.source-words { display: grid; gap: 2px; min-width: 0; }
+.source-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-weight: 500; line-height: 1.35; }
+.source-title > span { font-weight: 400; color: var(--muted-foreground); }
+.source-facts { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 13px; line-height: 1.4; color: var(--muted-foreground); }
+.source-facts:empty { display: none; }
+.source-facts > span { display: flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.source-facts svg { flex: none; width: 13px; height: 13px; }
+.source-facts > .source-hint { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-note { color: var(--source-problem); }
+.source-size { font-size: 13px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.source-more { position: absolute; inset-block: 0; right: 0; display: grid; place-items: center; width: 44px; height: 44px; margin-block: auto; border-radius: 10px; color: var(--muted-foreground); cursor: pointer; }
+.source-more:hover { color: var(--foreground); }
+.source-more svg { width: 16px; height: 16px; }
+.source-details { display: grid; gap: .5rem; padding: 0 .75rem .75rem 3.5rem; font-size: 13px; line-height: 1.5; color: var(--muted-foreground); }
+.source-details > p { white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
+.source-details > div:first-of-type { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; color: var(--foreground); }
+
+/* The one Wadi would start. Its place is the same size whether it is known, being looked for or missing. */
+.source-best-space { min-height: 126px; }
+.source-row[data-best] { border-radius: 14px; background: var(--muted); }
+.source-row[data-best] .source-main { grid-template-columns: minmax(0, 1fr) 48px; gap: 0 1rem; min-height: 126px; align-content: space-between; padding: 1rem; }
+.source-row[data-best] .source-title { font-size: 20px; font-weight: 600; letter-spacing: -.01em; line-height: 1.2; }
+.source-row[data-best] .source-words { gap: 6px; }
+.source-play { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--primary); color: var(--primary-foreground); transition: filter 120ms; }
+.source-row[data-best]:hover .source-play { filter: brightness(1.08); }
+.source-play svg { width: 18px; height: 18px; fill: currentColor; }
+.source-reason { display: flex; grid-column: 1 / -1; align-items: center; gap: 8px; min-width: 0; margin-top: .75rem; padding: .75rem 2rem 0 0; border-top: 1px solid var(--border); font-size: 13px; color: var(--muted-foreground); }
+.source-reason .source-logo { width: 20px; height: 20px; border-radius: 5px; font-size: 10px; }
+.source-row[data-best] .source-more { inset: auto 6px 4px auto; }
+.source-row[data-best] .source-details { padding: 0 1rem 1rem; }
+
+.source-message { display: grid; align-content: center; gap: 4px; padding: 1rem; border-radius: 14px; line-height: 1.5; color: var(--muted-foreground); }
+.source-message.source-best-space { background: var(--muted); }
+.source-message strong { font-weight: 600; color: var(--foreground); }
+.source-message a { color: var(--foreground); text-decoration: underline; text-underline-offset: 3px; }
+.source-fold { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 16px; align-items: center; gap: .75rem; width: 100%; min-height: 44px; padding-inline: .75rem; border-radius: 10px; font-size: 13px; color: var(--muted-foreground); text-align: left; cursor: pointer; }
+section:not(:has(.source-fold)) + section > .source-fold { margin-top: 1.25rem; }
+.source-fold:hover { background: var(--muted); }
+.source-fold svg { width: 16px; height: 16px; }
+.source-fold[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
+.source-problem { padding: .5rem .75rem; font-size: 13px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+@media (pointer: coarse) { .source-chips { height: 52px; } .source-details button { min-height: 44px; } }
+@media (hover: hover) {
+  .source-row:hover { background: var(--muted); }
+  /* Several hundred of these at once would only be noise. */
+  .source-more { opacity: 0; }
+  .source-row:is(:hover, [data-open], [data-best], [data-playing]) .source-more, .source-more:focus-visible, .source-main:focus-visible + .source-more { opacity: 1; }
+}
+
+/* Over the right of the video, or the bottom of a phone, with the player's controls beside it. */
+.source-drawer { scroll-padding-top: 68px; top: 0; right: 0; left: auto; display: block; width: min(420px, 60vw); max-width: none; height: 100dvh; max-height: none; translate: none; overflow-y: auto; padding-top: 0; border-width: 0 0 0 1px; border-radius: 0; background: #11141a; font-size: 14px; scrollbar-width: thin; --tw-enter-opacity: 1; --tw-exit-opacity: 1; --tw-enter-scale: 1; --tw-exit-scale: 1; --tw-enter-translate-x: 100%; --tw-exit-translate-x: 100%; animation-duration: 200ms; }
+.source-drawer .source-scroll { overflow: visible; }
+.source-drawer .source-list { margin-top: 1rem; }
+.source-drawer > :is(section, .source-row, .source-options) { margin-inline: -.75rem; }
+.source-drawer-title { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; margin-inline: -1.25rem; padding: max(.75rem, env(safe-area-inset-top)) .75rem .5rem 1.25rem; background: inherit; }
+.source-drawer-title > :first-child { flex: 1; }
+/* One line, so that a new source keeps everything below where it was. */
+.source-row[data-playing] .source-facts { max-height: 1.4em; overflow: hidden; }
+.source-drawer > .source-row { background: color-mix(in oklab, var(--primary) 14%, transparent); }
+.source-drawer > .source-row .source-note { color: var(--primary); }
+.source-fixes { display: grid; gap: 2px; }
+.source-fixes > button { display: grid; grid-template-columns: 16px auto minmax(0, 1fr) 16px; align-items: center; gap: .75rem; min-height: 48px; padding-inline: 1.25rem .75rem; border-radius: 10px; background: var(--muted); text-align: left; cursor: pointer; }
+.source-fixes > button:hover { background: var(--accent); }
+.source-fixes strong { font-weight: 500; }
+.source-fixes span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: 13px; color: var(--muted-foreground); }
+.source-fixes svg { width: 16px; height: 16px; }
+.source-options { padding: .75rem .75rem 0; }
+.source-options label { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 48px; }
+.source-options input { width: 18px; min-height: 0; height: 18px; accent-color: var(--primary); }
+.player-viewport { --player-side: 0px; }
+.player-viewport[data-sources-open] { --player-side: min(420px, 60vw); }
+.player-viewport > :is(.player-chrome, .player-captions, .player-waiting) { right: var(--player-side); }
+.player-viewport[data-sources-open] > .player-captions { left: 0; }
+/* Skip buttons, the next episode and notices move beside it as well. */
+.player-viewport[data-sources-open] > :not(video, canvas, .player-chrome, .player-captions, .player-waiting, .failed-screen) { max-width: calc(100vw - var(--player-side)); margin-right: var(--player-side); }
+.player-viewport[data-sources-open] > [aria-label="Up next"] { max-width: calc(100vw - var(--player-side) - 3rem); }
+/* The controls take two rows in what is left of a small screen. */
+@media (max-width: 1040px) { .player-viewport[data-sources-open] { --player-controls-height: 155px; } }
+@media (max-width: 800px) and (orientation: portrait) {
+  /* Leaves the player's controls room on a short phone. */
+  :root { --source-sheet: min(66dvh, 100dvh - 264px); }
+  .source-drawer { top: auto; bottom: 0; right: 0; left: 0; width: 100%; height: var(--source-sheet); border-width: 1px 0 0; border-radius: 18px 18px 0 0; --tw-enter-translate-x: 0; --tw-exit-translate-x: 0; --tw-enter-translate-y: 100%; --tw-exit-translate-y: 100%; }
+  .source-drawer { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0; scroll-padding-top: 88px; }
+  .source-drawer > [data-slot="dialog-handle"] { top: 0; z-index: 2; height: 24px; min-height: 0; margin: 0 -1.25rem; background: inherit; }
+  .source-drawer-title { top: 24px; padding-top: 0; touch-action: none; }
+  .player-viewport[data-sources-open] { --player-side: 0px; }
+  .player-viewport[data-sources-open] .player-top-controls { padding-bottom: 0; }
+  .player-viewport[data-sources-open] .player-bottom-controls { padding-top: 0; }
+  .player-viewport[data-sources-open] > :is(video, canvas) { height: calc(100dvh - var(--source-sheet)); margin-block: 0; }
+  .player-viewport[data-sources-open] > :is(.player-chrome, .player-waiting) { bottom: var(--source-sheet); }
+  .player-viewport[data-sources-open] > .player-captions { bottom: calc(var(--source-sheet) + 12px) !important; }
+  .player-viewport[data-sources-open] > :not(video, canvas, .player-chrome, .player-captions, .player-waiting, .failed-screen) { margin-bottom: var(--source-sheet); }
+  .player-viewport[data-sources-open] > [aria-label="Up next"] { bottom: .5rem; }
+}
+@media (prefers-reduced-motion: reduce) { .source-drawer { animation: none; } .source-play { transition: none; } }

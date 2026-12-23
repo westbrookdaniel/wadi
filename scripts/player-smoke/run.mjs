@@ -206,7 +206,7 @@ try {
     await control({rules:{'/french.srt':{}}});await subtitle(/^English.*Stream · 2|^English.*Stream 2/,'ENGLISH QA CAPTION');await expect(subtitleError).toBeHidden();
   });
   await phase('real clipboard pointer and keyboard preserve source query exactly',async()=>{
-    await reveal();await button('Copy stream link').click();await expect(page.getByRole('status').filter({hasText:'Stream link copied.'})).toBeVisible();expect(await clipboard()).toBe(source(1));
+    await reveal();await button('Copy link').click();await expect(page.getByRole('status').filter({hasText:'Link copied.'})).toBeVisible();expect(await clipboard()).toBe(source(1));
     await audio(/^Japanese/,880);
     const reloadWindow={started:Date.now()};(evidence.navigationWindows??=[]).push(reloadWindow);
     await page.reload();await expect(seek).toHaveAttribute('aria-disabled','false');await startPlaying();
@@ -215,7 +215,7 @@ try {
     const sourceWindow={started:Date.now()};evidence.navigationWindows.push(sourceWindow);
     await page.goto(engine==='native'?'wadi://app/media/movie/qa-film?playback=qa-session-b':origin+'/media/movie/qa-film?playback=qa-session-b');
     await expect(seek).toHaveAttribute('aria-disabled','false');await startPlaying();if(engine==='native')await attachNative();await frequency(880);sourceWindow.finished=Date.now();
-    await reveal();await button('Copy stream link').focus();await page.keyboard.press('Enter');await expect(page.getByRole('status').filter({hasText:'Stream link copied.'})).toBeVisible();expect(await clipboard()).toBe(source(2));
+    await reveal();await button('Copy link').focus();await page.keyboard.press('Enter');await expect(page.getByRole('status').filter({hasText:'Link copied.'})).toBeVisible();expect(await clipboard()).toBe(source(2));
     evidence.clipboard={pointer:source(1),keyboard:source(2),real:true};
     if(engine==='native') {
       await expect.poll(()=>passive(()=>navigator.userActivation.isActive),{timeout:10000,intervals:[100,250,500]}).toBe(false);
@@ -235,14 +235,14 @@ try {
     await expect(seek).toHaveAttribute('aria-disabled','false');await startPlaying();if(engine==='native')await attachNative();await frequency(880);
     expect(await position()).toBeGreaterThanOrEqual(64);expect(await position()).toBeLessThan(75);
     await reveal();await button('Audio track').click();await expect(option('Audio tracks',/^Japanese/)).toHaveAttribute('aria-checked','true');await page.keyboard.press('Escape');
-    await button('Copy stream link').click();await expect(page.getByRole('status').filter({hasText:'Stream link copied.'})).toBeVisible();expect(await clipboard()).toBe(source(2));
+    await button('Copy link').click();await expect(page.getByRole('status').filter({hasText:'Link copied.'})).toBeVisible();expect(await clipboard()).toBe(source(2));
     backWindow.finished=Date.now();
   });
   if(engine==='web') await phase('separate injected clipboard failure has selectable fallback and close',async()=>{
     await passive(()=>{navigator.clipboard.writeText=async()=>{throw new Error('Synthetic write denial');};});
-    await reveal();await button('Copy stream link').click();await expect(page.getByRole('textbox',{name:'Stream link',exact:true})).toHaveValue(source(2));
-    await page.getByRole('textbox',{name:'Stream link',exact:true}).focus();expect(await page.getByRole('textbox',{name:'Stream link',exact:true}).evaluate(node=>node.selectionEnd-node.selectionStart)).toBe(source(2).length);
-    await button('Close link').click();await expect(page.getByRole('textbox',{name:'Stream link',exact:true})).toBeHidden();
+    await reveal();await button('Copy link').click();await expect(page.getByRole('textbox',{name:'Link',exact:true})).toHaveValue(source(2));
+    await page.getByRole('textbox',{name:'Link',exact:true}).focus();expect(await page.getByRole('textbox',{name:'Link',exact:true}).evaluate(node=>node.selectionEnd-node.selectionStart)).toBe(source(2).length);
+    await button('Close').click();await expect(page.getByRole('textbox',{name:'Link',exact:true})).toBeHidden();
   });
   if(engine==='web') {
     const detail=name=>page.locator(`[aria-label="${name} details"]`);
@@ -256,7 +256,7 @@ try {
         await expect(streamRow(1)).toBeEnabled();
         await streamRow(2).focus();await page.keyboard.press('Enter');await expect(seek).toHaveAttribute('aria-disabled','false');await startPlaying();await frequency(440);
         expect((await selectedSession()).stream.url).toBe(source(2));
-        await reveal();await button('Copy stream link').click();await expect(page.getByRole('status').filter({hasText:'Stream link copied.'})).toBeVisible();expect(await clipboard()).toBe(source(2));
+        await reveal();await button('Copy link').click();await expect(page.getByRole('status').filter({hasText:'Link copied.'})).toBeVisible();expect(await clipboard()).toBe(source(2));
         await button('Back').click();await expect(detail('Synthetic QA film')).toBeVisible();
         await expect(streamRow(2)).toBeEnabled();
       }
@@ -267,7 +267,7 @@ try {
       const path='/api/streams/movie/qa-film';await control({rules:{[path]:{hold:true}}});
       await page.goto(origin+'/media/movie/qa-film');await expect.poll(async()=> (await state()).pending).toContain(path);await expect(anySeek).toBeHidden();
       await button('Home').click();await button('Continue Synthetic second film').click();
-      await expect(detail('Synthetic second film')).toBeVisible();await expect(page.getByRole('combobox',{name:'Source filter',exact:true})).toBeVisible();await expect(anySeek).toBeHidden();
+      await expect(detail('Synthetic second film')).toBeVisible();await expect(page.getByRole('group',{name:'Show sources from',exact:true})).toBeVisible();await expect(anySeek).toBeHidden();
       const requestedBefore=(await state()).requests.filter(row=>row.path===path).length;
       await control({rules:{[path]:{}},release:path});await expect.poll(async()=> { const value=await state(); return [...value.completed,...value.aborted].filter(row=>row.path===path).length; }).toBeGreaterThanOrEqual(requestedBefore);
       await expect(streamRow(3)).toBeEnabled();await expect(streamRow(1)).toBeHidden();await expect(streamRow(2)).toBeHidden();
@@ -276,27 +276,27 @@ try {
     });
     await phase('inline loading errors empty unavailable and explicit retry',async()=>{
       const path='/api/streams/movie/qa-film-b';await control({rules:{[path]:{hold:true}}});await page.goto(origin+'/media/movie/qa-film-b');
-      await expect.poll(async()=> (await state()).pending).toContain(path);await expect(page.getByRole('status',{name:'Loading streams',exact:true})).toBeVisible();await expect(anySeek).toBeHidden();
-      await control({rules:{[path]:{}},release:path});await expect(page.getByRole('combobox',{name:'Source filter',exact:true})).toBeVisible();
-      await control({rules:{[path]:{empty:true}}});await page.reload();await expect(page.getByText('No streams found',{exact:true})).toBeVisible();await expect(page.getByText('Your addons have nothing for this title yet.',{exact:true})).toBeVisible();await expect(anySeek).toBeHidden();
-      await control({rules:{[path]:{unavailable:true}}});await page.reload();await expect(anySeek).toBeHidden();await expect(page.getByRole('button',{name:/Unavailable synthetic stream/})).toBeDisabled();await expect(anySeek).toBeHidden();
-      await control({rules:{[path]:{status:503}}});await page.reload();const error=page.getByRole('alert').filter({hasText:'Synthetic QA failed:'});await expect(error).toBeVisible();await expect(anySeek).toBeHidden();
-      await control({rules:{[path]:{}}});await button('Retry Synthetic QA').click();await expect(error).toBeHidden();await expect(page.getByRole('combobox',{name:'Source filter',exact:true})).toBeVisible();
+      await expect.poll(async()=> (await state()).pending).toContain(path);await expect(page.getByRole('status',{name:'Loading sources',exact:true})).toBeVisible();await expect(anySeek).toBeHidden();
+      await control({rules:{[path]:{}},release:path});await expect(page.getByRole('group',{name:'Show sources from',exact:true})).toBeVisible();
+      await control({rules:{[path]:{empty:true}}});await page.reload();await expect(page.getByText('No sources found',{exact:true})).toBeVisible();await expect(page.getByText('Your addons have nothing for this yet.',{exact:true})).toBeVisible();await expect(anySeek).toBeHidden();
+      await control({rules:{[path]:{unavailable:true}}});await page.reload();await expect(anySeek).toBeHidden();await expect(page.getByRole('button',{name:/^Unavailable synthetic stream/})).toBeDisabled();await expect(anySeek).toBeHidden();
+      await control({rules:{[path]:{status:503}}});await page.reload();const error=page.getByRole('alert').filter({hasText:'Synthetic QA:'});await expect(error).toBeVisible();await expect(anySeek).toBeHidden();
+      await control({rules:{[path]:{}}});await button('Retry Synthetic QA').click();await expect(error).toBeHidden();await expect(page.getByRole('group',{name:'Show sources from',exact:true})).toBeVisible();
     });
     await phase('show seasons episode-bound choices ignore late responses and restore Back',async()=>{
       const oldPath='/api/streams/series/qa-episode-1';await control({rules:{[oldPath]:{hold:true}}});await page.goto(origin+'/media/series/qa-show');
       await expect(detail('Synthetic QA show')).toBeVisible();await page.getByRole('button').filter({has:page.getByText('Synthetic episode 1',{exact:true})}).click();await expect.poll(async()=> (await state()).pending).toContain(oldPath);await expect(anySeek).toBeHidden();
-      await page.getByRole('complementary',{name:'Available streams'}).getByRole('button',{name:'Back',exact:true}).click();await button('Next season').click();await page.getByRole('button').filter({has:page.getByText('Synthetic episode 2',{exact:true})}).click();await expect(page.getByRole('combobox',{name:'Source filter',exact:true})).toBeVisible();await expect(anySeek).toBeHidden();
+      await page.getByRole('complementary',{name:'Available sources'}).getByRole('button',{name:'Back',exact:true}).click();await button('Next season').click();await page.getByRole('button').filter({has:page.getByText('Synthetic episode 2',{exact:true})}).click();await expect(page.getByRole('group',{name:'Show sources from',exact:true})).toBeVisible();await expect(anySeek).toBeHidden();
       const requestedBefore=(await state()).requests.filter(row=>row.path===oldPath).length;await control({rules:{[oldPath]:{}},release:oldPath});await expect.poll(async()=> { const value=await state(); return [...value.completed,...value.aborted].filter(row=>row.path===oldPath).length; }).toBeGreaterThanOrEqual(requestedBefore);
       await expect(streamRow(7)).toBeEnabled();await expect(streamRow(5)).toBeHidden();await streamRow(8).click();await expect(anySeek).toHaveAttribute('aria-disabled','false');await startPlaying();await frequency(440);
       const selected=await selectedSession();expect(selected.target).toMatchObject({mediaType:'series',mediaId:'qa-show',videoId:'qa-episode-2',episodeContext:{season:2,episode:2}});expect(selected.stream.url).toBe(source(8));evidence.detailEpisode={target:selected.target,source:selected.stream.url};
-      await reveal();await button('Copy stream link').click();await expect(page.getByRole('status').filter({hasText:'Stream link copied.'})).toBeVisible();expect(await clipboard()).toBe(source(8));
+      await reveal();await button('Copy link').click();await expect(page.getByRole('status').filter({hasText:'Link copied.'})).toBeVisible();expect(await clipboard()).toBe(source(8));
       await reveal();await button('Pause').click();const box=await anySeek.boundingBox();await anySeek.click({position:{x:box.width*21/120,y:box.height/2}});await expect.poll(async()=>Number(await anySeek.getAttribute('aria-valuenow'))).toBe(21);
-      await control({clearWrites:true});await button('Back').click();await expect(page.getByRole('combobox',{name:'Source filter',exact:true})).toBeVisible();
+      await control({clearWrites:true});await button('Back').click();await expect(page.getByRole('group',{name:'Show sources from',exact:true})).toBeVisible();
       await expect.poll(async()=> (await state()).writes.some(write=>write.media_type==='series'&&write.media_id==='qa-show'&&write.video_id==='qa-episode-2'&&write.position>=20&&write.position<=22)).toBe(true);
       expect((await state()).watches.find(watch=>watch.media_type==='series'&&watch.media_id==='qa-show'&&watch.video_id==='qa-episode-1').position_seconds).toBe(15);
       await expect(streamRow(8)).toBeEnabled();
-      await page.getByRole('complementary',{name:'Available streams'}).getByRole('button',{name:'Back',exact:true}).click();await expect(page.getByRole('combobox',{name:'Season',exact:true})).toContainText('Season 2');await button('Previous season').click();await page.getByRole('button').filter({has:page.getByText('Synthetic episode 1',{exact:true})}).click();await expect(page.getByRole('combobox',{name:'Source filter',exact:true})).toBeVisible();await expect(streamRow(5)).toBeEnabled();await expect(streamRow(8)).toBeHidden();await expect(anySeek).toBeHidden();
+      await page.getByRole('complementary',{name:'Available sources'}).getByRole('button',{name:'Back',exact:true}).click();await expect(page.getByRole('combobox',{name:'Season',exact:true})).toContainText('Season 2');await button('Previous season').click();await page.getByRole('button').filter({has:page.getByText('Synthetic episode 1',{exact:true})}).click();await expect(page.getByRole('group',{name:'Show sources from',exact:true})).toBeVisible();await expect(streamRow(5)).toBeEnabled();await expect(streamRow(8)).toBeHidden();await expect(anySeek).toBeHidden();
       await page.screenshot({path:join(output,'series-detail.png')});
     });
   }

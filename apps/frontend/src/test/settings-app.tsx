@@ -43,7 +43,7 @@ export function createSettingsApp(request: ReturnType<typeof vi.fn>, scene = 'se
 export function resetSettingsApp() {
   cleanup(); delete window.wadiDesktop; vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear()
   useToastStore.setState({ items: [] }); useAutoPlayback.getState().reset()
-  useDeviceStore.setState({ tvMode: false, askForProfile: false, theme: 'system', conversionEnabled: true })
+  useDeviceStore.setState({ askForProfile: false, theme: 'system', conversionEnabled: true })
 }
 export function onPhone() {
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('max-width: 800px'), addEventListener: () => {}, removeEventListener: () => {} }))

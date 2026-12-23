@@ -1,8 +1,8 @@
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from './button'
-import { isTextEntry } from '@/components/tv/text-entry'
 import { useSwipeAway } from '@/hooks/use-swipe-away'
+import { isTextEntry } from '@/lib/keyboard'
 import { cn } from '@/lib/utils'
 import { dismissToast, useToastStore, type ToastItem } from './toast-context'
 

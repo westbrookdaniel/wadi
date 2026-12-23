@@ -73,15 +73,17 @@ describe('Playback and Fine tuning', () => {
     expect(screen.queryByRole('button', { name: /^Reset/ })).toBeNull()
     await waitFor(() => expect(app.api.state.playback).toMatchObject({ 'qa-profile': { codec: 'any', maxResolution: 2160 } }))
   })
-  it('never saves a blank marker while it is needed, but can still turn the rule off', async () => {
+  it('works out what starts right away unless a marker is typed in, and can still turn the rule off', async () => {
     const app = createSettingsApp(request)
     await app.open('/settings/playback/fine-tuning')
     await choose('Sources that start right away', 'only')
     const marker = screen.getByRole('textbox', { name: 'How to spot them' })
+    expect(marker).toHaveValue(''); expect(marker).toHaveAttribute('placeholder', 'Automatic')
+    fireEvent.change(marker, { target: { value: 'INSTANT' } })
+    await waitFor(() => expect(app.api.state.playback).toMatchObject({ 'qa-profile': { cachedMode: 'only', cachedIndicator: 'INSTANT' } }))
+    // The server and older apps have no word for automatic but the default symbol.
     fireEvent.change(marker, { target: { value: ' ' } })
-    expect(marker).toBeInvalid()
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 600)) })
-    expect(app.api.state.playback).toMatchObject({ 'qa-profile': { cachedMode: 'only', cachedIndicator: '⚡' } })
+    await waitFor(() => expect(app.api.state.playback).toMatchObject({ 'qa-profile': { cachedMode: 'only', cachedIndicator: '⚡' } }))
     await userEvent.click(await toggle('Pick a source for me'))
     await choose('Sources that start right away', 'any')
     await waitFor(() => expect(app.api.state.playback).toMatchObject({ 'qa-profile': { cachedMode: 'any', enabled: true } }))
@@ -261,11 +263,9 @@ describe('Subtitles', () => {
     await waitFor(() => expect(app.api.state.styles).toMatchObject({ 'qa-profile': { subtitle_outline_width: 3, subtitle_outline_color: '#ff0000', subtitle_background_color: '#000000' } }))
     expect(JSON.parse(localStorage.getItem('wadi.device.player.v1')!)).toMatchObject({ playback_speed: 1.5 })
   })
-  it('works with TV pickers and can take the outline away', async () => {
-    useDeviceStore.setState({ tvMode: true })
+  it('can take the outline away', async () => {
     await createSettingsApp(request).open('/settings/subtitles/exact')
-    fireEvent.click(await screen.findByRole('button', { name: /Border style/ }))
-    fireEvent.click(await screen.findByRole('button', { name: /Shadow/ }))
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Border style' }), { target: { value: 'shadow' } })
     const preview = () => screen.getByLabelText('Subtitle preview').querySelector('p')!.style.textShadow
     await waitFor(() => expect(preview()).toContain('px'))
     fireEvent.change(screen.getByRole('slider', { name: 'Outline weight' }), { target: { value: '0' } })
@@ -429,7 +429,7 @@ describe('Leaving and learning', () => {
 describe('App and player', () => {
   it('keeps desktop-only settings off the web', async () => {
     await createSettingsApp(request).open('/settings/device')
-    expect(await toggle('TV mode')).toBeInTheDocument()
+    expect(await toggle('Skip provider notices')).toBeInTheDocument()
     expect(screen.getByText('Only changes this browser.')).toBeInTheDocument()
     for (const name of ['Start in full screen', 'Convert unsupported video']) expect(screen.queryByRole('switch', { name })).toBeNull()
     expect(screen.queryByText(/Wadi version|Check for updates/)).toBeNull()

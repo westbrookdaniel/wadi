@@ -222,7 +222,7 @@ it('hands a copied link over without dressing up as the player', async () => {
   const view = show()
   expect(document.querySelector('.opening-source')).toBeNull()
   await act(async () => mocks.preferences.resolve())
-  expect(await screen.findByRole('textbox', { name: 'Stream link' })).toBeInTheDocument()
+  expect(await screen.findByRole('textbox', { name: 'Link' })).toBeInTheDocument()
   expect(opening()).toBeNull()
   expect(mocks.starts).toHaveLength(0)
   view.close()

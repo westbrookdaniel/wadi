@@ -49,12 +49,14 @@ function DialogOverlay({
 /** Its own scrolling wins over dragging when it is too tall to fit; the handle always drags. */
 const sheetPanel = 'top-auto bottom-0 left-0 max-w-none translate-x-0 translate-y-0 touch-pan-y overscroll-contain rounded-t-[22px] rounded-b-none pb-[max(1.5rem,env(safe-area-inset-bottom))] text-base select-none sm:max-w-none duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] data-closed:duration-200 data-open:fade-in-100 data-open:zoom-in-100 data-open:slide-in-from-bottom data-closed:fade-out-100 data-closed:zoom-out-100 data-closed:slide-out-to-bottom motion-reduce:data-open:slide-in-from-bottom-0 motion-reduce:data-open:fade-in-0 motion-reduce:data-closed:slide-out-to-bottom-0 motion-reduce:data-closed:fade-out-0'
 
-/** A finger can only drag what the browser does not scroll, which turning the phone can change. */
+/** A finger can only drag what the browser does not scroll, which turning the phone or new contents can change. */
 function dragOrScroll(sheet: HTMLDivElement | null) {
   if (!sheet) return
-  const size = new ResizeObserver(() => { sheet.style.touchAction = sheet.scrollHeight > sheet.clientHeight ? '' : 'none' })
+  const check = () => { sheet.style.touchAction = sheet.scrollHeight > sheet.clientHeight ? '' : 'none' }
+  const size = new ResizeObserver(check), contents = new MutationObserver(check)
   size.observe(sheet)
-  return () => size.disconnect()
+  contents.observe(sheet, { childList: true, subtree: true })
+  return () => { size.disconnect(); contents.disconnect(); sheet.style.touchAction = '' }
 }
 
 function DialogContent({
@@ -99,7 +101,7 @@ function DialogContent({
           </DialogPrimitive.Close>
         )}
         {/* Drawn first but last in order, like the other close button, so focus starts on the first choice. */}
-        {sheet ? <DialogPrimitive.Close ref={close} aria-label="Close" className="sticky order-first -top-6 z-10 -mx-6 -mt-6 -mb-3 grid h-8 touch-none place-items-center bg-popover outline-none before:h-1 before:w-9 before:rounded-full before:bg-foreground/20 focus-visible:before:bg-ring" /> : null}
+        {sheet ? <DialogPrimitive.Close ref={close} data-slot="dialog-handle" aria-label="Close" className="sticky order-first -top-6 z-10 -mx-6 -mt-6 -mb-3 grid h-8 touch-none place-items-center bg-popover outline-none before:h-1 before:w-9 before:rounded-full before:bg-foreground/20 focus-visible:before:bg-ring" /> : null}
       </DialogPrimitive.Content>
     </DialogPortal>
   )

@@ -5,7 +5,7 @@ import { defaultWatchState, findWatchState, watchDataQuery } from '@/api/queries
 import type { MediaPreview } from '@/api/types'
 
 import { DetailShell } from './detail-shell'
-import { DetailStreamControls } from './detail-stream-controls'
+import { SourceList, SourcesHeading } from './source-list'
 import type { PlaybackTarget, PlayableStream } from './types'
 import { useWatchToggle } from './use-watch-toggle'
 import { WatchDataError, WatchedButton } from './watch-state'
@@ -33,17 +33,13 @@ export function MovieDetailPage({
       media={media}
       detailsLoading={detailsLoading}
       onBack={onBack}
-      sideLabel="Available streams"
-      sideTitle="Streams"
+      sideLabel="Available sources"
+      sideTitle={<SourcesHeading sources={streams}>Sources</SourcesHeading>}
       sideContent={
-        <DetailStreamControls
+        <SourceList
           key={`${media.type}:${media.id}`}
           target={{ mediaType: media.type, mediaId: media.id, videoId: null }}
-          error={streams.error}
-          failures={streams.failures}
-          onRetry={() => void streams.refetch()}
-          streams={streams.data ?? []}
-          isLoading={streams.isFetching}
+          sources={streams}
           onPlay={(stream) =>
             onPlay(stream, {
               mediaType: media.type,

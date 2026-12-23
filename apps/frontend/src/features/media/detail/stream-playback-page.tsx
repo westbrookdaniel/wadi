@@ -1,4 +1,3 @@
-import { useDeviceStore } from '@/store/device-store'
 import { lazy, Suspense, useCallback, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { playbackPreferencesQuery } from '@/api/queries'
@@ -20,9 +19,9 @@ function ExternalPlaybackPage({ media, stream, target, onBack }: {
   return <Dialog open onOpenChange={open => { if (!open) onBack() }}>
     <DialogContent className="sm:max-w-lg">
       <DialogTitle>{media.name}</DialogTitle>
-      <DialogDescription>{target.episodeContext?.title ?? 'Copy stream link'}</DialogDescription>
-      <textarea aria-label="Stream link" readOnly value={url ?? ''} rows={3} className="w-full resize-none rounded-lg border border-border p-3 text-sm [overflow-wrap:anywhere]" onFocus={event => event.currentTarget.select()} />
-      <p role="status" className="text-sm text-muted-foreground">{status || (!url ? 'This stream has no link to copy.' : '')}</p>
+      <DialogDescription>{target.episodeContext?.title ?? 'Copy the link to this source'}</DialogDescription>
+      <textarea aria-label="Link" readOnly value={url ?? ''} rows={3} className="w-full resize-none rounded-lg border border-border p-3 text-sm [overflow-wrap:anywhere]" onFocus={event => event.currentTarget.select()} />
+      <p role="status" className="text-sm text-muted-foreground">{status || (!url ? 'This source has no link to copy.' : '')}</p>
       <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onBack}>Back</Button><Button disabled={!url} onClick={() => {
         if (url) void navigator.clipboard?.writeText(url).then(() => setStatus('Copied')).catch(() => setStatus('Select the link and copy it manually.'))
         if (!navigator.clipboard) setStatus('Select the link and copy it manually.')
@@ -32,12 +31,10 @@ function ExternalPlaybackPage({ media, stream, target, onBack }: {
 }
 export function StreamPlaybackPage(props: Parameters<typeof ExternalPlaybackPage>[0]) {
   usePlayerFullscreen()
-  const tvMode = useDeviceStore(state => state.tvMode)
   const prefs = useQuery(playbackPreferencesQuery)
   const playable = Boolean(props.stream.url && /^https?:\/\//i.test(props.stream.url))
-  if (tvMode && !playable) return <div className="p-8"><h1>This stream cannot play inside Wadi</h1><p>Choose a directly playable stream.</p><Button data-tv-default onClick={props.onBack}>Back to streams</Button></div>
-  if (!playable || !tvMode && !prefs.isLoading && prefs.data?.stream_action !== 'internal') return <ExternalPlaybackPage {...props} />
-  return <InternalPlayback key={props.target.videoId ?? props.target.mediaId} {...props} playsHere={tvMode || !prefs.isLoading} />
+  if (!playable || !prefs.isLoading && prefs.data?.stream_action !== 'internal') return <ExternalPlaybackPage {...props} />
+  return <InternalPlayback key={props.target.videoId ?? props.target.mediaId} {...props} playsHere={!prefs.isLoading} />
 }
 
 /** Keeps one opening screen above the player from the first render until the first frame. */

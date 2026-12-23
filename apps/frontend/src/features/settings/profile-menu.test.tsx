@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { router } from '@/router'
 import { useAppStore } from '@/store/app-store'
-import { useDeviceStore } from '@/store/device-store'
 import { createSettingsApp, installDesktop, onPhone, resetSettingsApp } from '@/test/settings-app'
 
 const request = vi.hoisted(() => vi.fn())
@@ -81,8 +80,8 @@ it('offers a waiting desktop update', async () => {
   expect(downloadUpdate).toHaveBeenCalledOnce()
 })
 
-it.each(['phone', 'TV'])('is a dialog of large buttons on a %s', async kind => {
-  if (kind === 'phone') onPhone(); else useDeviceStore.setState({ tvMode: true })
+it('is a dialog of large buttons on a phone', async () => {
+  onPhone()
   await createSettingsApp(request).open('/settings/home')
   act(() => screen.getByRole('button', { name: 'Profile and settings' }).click())
   const sheet = await screen.findByRole('dialog', { name: 'Profile and settings' })
@@ -92,7 +91,7 @@ it.each(['phone', 'TV'])('is a dialog of large buttons on a %s', async kind => {
   await waitFor(() => expect(useAppStore.getState().activeProfileId).toBe('qa-third'))
 })
 
-it('offers invites to an admin only, and not on a TV', async () => {
+it('offers invites to an admin only', async () => {
   const app = createSettingsApp(request)
   const view = await app.open('/settings/account')
   await openMenu()
@@ -102,10 +101,6 @@ it('offers invites to an admin only, and not on a TV', async () => {
   expect(await screen.findByRole('dialog', { name: /Invite/ })).toBeInTheDocument()
   await userEvent.keyboard('{Escape}')
   await waitFor(() => expect(screen.getByRole('button', { name: 'Profile and settings' })).toHaveFocus())
-  act(() => useDeviceStore.setState({ tvMode: true }))
-  await openMenu()
-  expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument()
-  expect(screen.queryByText('Invite someone')).toBeNull()
   view.unmount()
 
   resetSettingsApp(); await createSettingsApp(request, 'member').open('/settings/account')

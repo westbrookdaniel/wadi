@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeStream, parseStreamMetadata } from './stream-metadata'
+import { describeStream, parseStreamMetadata, pictureFacts } from './stream-metadata'
 describe('stream metadata', () => {
   it('reads release filenames and preserves provenance', () => {
     const parsed=parseStreamMetadata({behaviorHints:{filename:'Example.Show.S02E03.2160p.WEB-DL.DV.HDR.DDP.5.1.H.265-GROUP.mkv'},description:'English • 4.5 GiB'})
@@ -42,3 +42,31 @@ it('recognizes joined audio-channel tags and shorthand episode ranges', () => {
 it.each([
   ['Film 2160p DV', '4K Dolby Vision'], ['Film 1080p', '1080p'], ['Film 2160p HDR10', '4K HDR10'], ['Film', null],
 ])('describes "%s" briefly', (title, line) => expect(describeStream({ title })).toBe(line))
+
+describe('what common addons write', () => {
+  const read = (stream: object) => {
+    const { audio, audioChannels, languages, sizeBytes } = parseStreamMetadata(stream)
+    return [...Object.values(pictureFacts(stream)), audio.value, audioChannels.value, languages.value, sizeBytes.value]
+  }
+  it.each([
+    ['a title with details below it', { name: '[RD+] Example\n4k DV | HDR', title: 'Paper.Lanterns.S01E02.2160p.WEB-DL.DDP5.1.Atmos.DV.H.265-GROUP.mkv\n👤 120 💾 5.1 GB ⚙️ ExampleSite\nMulti Audio / 🇬🇧 / 🇫🇷' },
+      ['4K', 'Dolby Vision', 'WEB-DL', 'HEVC', 'Atmos', '5.1', ['en', 'fr'], 5.1e9]],
+    ['emoji before each fact', { name: 'Example 1080p', description: '📂 Paper Lanterns S01E02\n🎥 BluRay REMUX 🎵 DTS-HD | 7.1\n📦 21.4 GiB 🌎 English · Japanese' },
+      ['1080p', null, 'Remux', null, 'DTS-HD', '7.1', ['en', 'ja'], Math.round(21.4 * 1024 ** 3)]],
+    ['a camera copy', { title: 'Paper Lanterns 2024 HDCAM x264 1.2GB' }, [null, null, 'Camera copy', 'H.264', null, null, null, 1.2e9]],
+  ])('reads %s', (_, stream, facts) => expect(read(stream)).toEqual(facts))
+  it('does not take facts from words in the title itself', () => {
+    expect(read({ title: 'The Italian Web 2024 1080p' })).toEqual(['1080p', null, null, null, null, null, null, null])
+    expect(parseStreamMetadata({ title: 'The French Remux S02E01 720p English' }).languages.value).toEqual(['en'])
+  })
+  it('does not take subtitles, sizes, speeds or ratings for sound', () => {
+    expect(parseStreamMetadata({ description: 'English\n📝 French, German subs' }).languages.value).toEqual(['en'])
+    expect(parseStreamMetadata({ description: '⭐ 7.1 💾 5.1 GB' }).audioChannels.value).toBeNull()
+    expect(parseStreamMetadata({ description: '12 MB/s 3 GB' }).sizeBytes.value).toBe(3e9)
+  })
+  it('knows who released a file and where it was found', () => {
+    const { releaseGroup, site } = parseStreamMetadata({ title: 'Paper.Lanterns.2024.1080p.WEB-DL.H264-GROUP.mkv\n👤 4 ⚙️ ExampleSite' })
+    expect([releaseGroup.value, site.value]).toEqual(['GROUP', 'ExampleSite'])
+    expect(parseStreamMetadata({ title: 'Paper.Lanterns.2024.1080p.WEB-DL.mkv' }).releaseGroup.value).toBeNull()
+  })
+})

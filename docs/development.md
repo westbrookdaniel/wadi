@@ -67,7 +67,7 @@ Every account has a role in the `users.role` column: `member` (the default) or `
   1. Deploy and wait for it to finish.
   2. In a shell, set `DATABASE_URL` to the live database, plus `DATABASE_SSL_CA` and `DATABASE_SSL_SERVERNAME` if you use them.
   3. Run `node scripts/set-role.mjs you@example.com admin` with the email of an existing, verified account.
-  4. Reload Wadi. **Invite someone** is in the menu under your profile picture. Members don’t see it, and it is not in TV mode.
+  4. Reload Wadi. **Invite someone** is in the menu under your profile picture. Members don’t see it.
 
 The script changes exactly one account, or nothing, and says which. If the connection drops while it is saving, it asks you to run it again, which is safe. Run it with `member` to take the role away; that person's links stop working on the next request. No API route, import, API key or connected app can change a role.
 
@@ -169,7 +169,7 @@ Successful lookups and missing entries are cached for one hour in a bounded proc
 
 Skip buttons use the existing player seek handler (including desktop conversion and web casting), preserving pause state and progress handling. Skipping is manual; the outro button seeks to the segment end rather than forcing the next episode. The hosted API must be deployed alongside this frontend feature for desktop lookups to work.
 
-Run `node --test apps/frontend/server/introdb.test.js` for the isolated proxy checks and the frontend test suite for segment identity, boundaries and desktop/TV controls.
+Run `node --test apps/frontend/server/introdb.test.js` for the isolated proxy checks and the frontend test suite for segment identity, boundaries and player controls.
 
 ## API keys and MCP
 
@@ -177,7 +177,7 @@ See [integrations.md](integrations.md) for the REST contract, OAuth setup, scope
 
 ## Playback defaults, progress and password admission
 
-New subtitle settings start at **1.15×** (15% larger); existing saved scales are retained. Outline weight defaults to the legacy **1.5px**, ranges from 0–6px, and shares its rendering function with the live preview. Settings → Subtitles saves the style to the active profile (`user_settings.subtitle_style_json`); a profile that never saved one uses the style this device had before. Title overrides keep their complete customized snapshot, including legacy 1.5px borders; **Use my defaults** in desktop/mobile or TV player settings clears the title snapshot and explicit subtitle-track choice. Automatic track selection does not create an override. Local title edits save immediately so closing the player cannot discard a pending debounce.
+New subtitle settings start at **1.15×** (15% larger); existing saved scales are retained. Outline weight defaults to the legacy **1.5px**, ranges from 0–6px, and shares its rendering function with the live preview. Settings → Subtitles saves the style to the active profile (`user_settings.subtitle_style_json`); a profile that never saved one uses the style this device had before. Title overrides keep their complete customized snapshot, including legacy 1.5px borders; **Use my defaults** in the player's settings clears the title snapshot and explicit subtitle-track choice. Automatic track selection does not create an override. Local title edits save immediately so closing the player cannot discard a pending debounce.
 
 Local playback checkpoints store position and freshness (plus the local action timestamp used to reconcile acknowledgements). Numeric legacy checkpoints are fallback-only when there is no dated server progress. Both decoders wait for a fresh watch-data request on mount, compare timestamps rather than maximum position, and permit a local fallback after a failed fetch. Writes for one profile/title/episode are serialized; late acknowledgements cannot overwrite a later local rewind. A finished fetch does not interrupt an already-running decoder. Back during initial loading cannot save a zero checkpoint. This uses client clocks for unsynced checkpoints; devices with incorrect clocks can still fall back to server progress (checkpoints over one minute in the future are not preferred).
 
@@ -210,7 +210,7 @@ Each API test creates and drops an isolated schema. Never point `TEST_DATABASE_U
 
 Full install/desktop packaging needs access to Electron and FFmpeg binary downloads in addition to the npm registry. If those downloads are blocked, `pnpm install --frozen-lockfile --ignore-scripts` supports frontend lint/types/unit/API/build verification, but **does not** prepare an Electron package. Desktop service tests additionally require `apps/desktop/assets/ffmpeg` and `ffprobe`: normally run `pnpm --filter @wadi/desktop prepare:assets` first. For cloud-only service tests, ignored local symlinks to installed system FFmpeg/FFprobe can be used; report that substitution and do not claim packaged-binary coverage. The Linux CI job verifies the actual package and bundled binaries.
 
-For browser QA on a separate machine, build the frontend in the cloud, commit all source changes, then run `node scripts/browser-qa/build-bundle.mjs /tmp/wadi-browser-qa-<revision>`. Package that directory and transfer it through the approved file channel. The bundle records the exact commit and checksums, includes only tracked source/public frontend files/generated media, and runs with Node alone. Follow its README for desktop/mobile/TV, persistence, rewind and interrupted-start assertions. Its synthetic backend is not auth-security or live-provider acceptance. No browser, build, database, secret or provider access is needed on the streaming box beyond serving those static test bytes.
+For browser QA on a separate machine, build the frontend in the cloud, commit all source changes, then run `node scripts/browser-qa/build-bundle.mjs /tmp/wadi-browser-qa-<revision>`. Package that directory and transfer it through the approved file channel. The bundle records the exact commit and checksums, includes only tracked source/public frontend files/generated media, and runs with Node alone. Follow its README for desktop/mobile, persistence, rewind and interrupted-start assertions. Its synthetic backend is not auth-security or live-provider acceptance. No browser, build, database, secret or provider access is needed on the streaming box beyond serving those static test bytes.
 
 ## Stream addon refresh and failures
 
@@ -218,7 +218,7 @@ Detail pages, the player source chooser and episode selection use independent Re
 
 Refetching retains cached rows; each successful addon response replaces its own rows, including a successful empty list. Failed requests retain that addon's cached rows and expose a named retry without hiding successful providers. Upstream HTTP status and recognized JSON debrid failure reasons are shown without configured paths, raw payloads or credentials. Unknown provider errors use a generic configuration/retry message. The API must be deployed with the frontend for scoped stream requests to take effect.
 
-Movie streams are always shown, and series use season/episode pickers before showing the selected episode's streams. The player's Copy stream link icon copies the active URL. Cast playback retains its supported transport commands; speed and audio-track selection are hidden while connected because the default receiver has no handlers for them.
+Movie sources are always shown, and series use season/episode pickers before showing the selected episode's sources. The player's Copy link button copies the active URL. Cast playback retains its supported transport commands; speed and audio-track selection are hidden while connected because the default receiver has no handlers for them.
 
 ## Profile isolation and playback session limits
 

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { createPortal } from 'react-dom'
 import { expect, it, vi } from 'vitest'
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from './dialog'
@@ -44,4 +45,29 @@ it('has one handle, which closes it with a tap or a key', async () => {
   await open()
   await userEvent.click(screen.getByRole('button', { name: 'Close' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+it('lets a list that grows while it is open scroll', async () => {
+  const dialog = await open()
+  Object.defineProperties(dialog, { clientHeight: { value: 500 }, scrollHeight: { value: 500, configurable: true } })
+  dialog.append(document.createElement('p'))
+  await waitFor(() => expect(dialog.style.touchAction).toBe('none'))
+  Object.defineProperty(dialog, 'scrollHeight', { value: 900 })
+  dialog.append(document.createElement('p'))
+  await waitFor(() => expect(dialog.style.touchAction).toBe(''))
+})
+
+it('stays when something opened from it, elsewhere on the page, is dragged', async () => {
+  render(<Dialog open><DialogContent sheet><DialogTitle>Menu</DialogTitle><DialogDescription>Pick</DialogDescription>{createPortal(<p>Choices</p>, document.body)}</DialogContent></Dialog>)
+  drag(await screen.findByText('Choices'), 0, 160)
+  expect(screen.getByRole('dialog').style.translate).toBe('')
+})
+
+it('scrolls again once it is no longer on the bottom edge, as after turning the phone', async () => {
+  const page = (sheet: boolean) => <Dialog open><DialogContent sheet={sheet}><DialogTitle>Menu</DialogTitle><DialogDescription>Pick</DialogDescription></DialogContent></Dialog>
+  const view = render(page(true)), dialog = await screen.findByRole('dialog')
+  dialog.append(document.createElement('p'))
+  await waitFor(() => expect(dialog.style.touchAction).toBe('none'))
+  view.rerender(page(false))
+  expect(dialog.style.touchAction).toBe('')
 })

@@ -36,7 +36,8 @@ export function useSwipeAway({ sideways = false, far, onHold, onAway }: {
   }
   return {
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
-      if (!event.isPrimary || event.button !== 0) return
+      // React also sends what happens in a menu opened from here, which is somewhere else on the page.
+      if (!event.isPrimary || event.button !== 0 || !event.currentTarget.contains(event.target as Node)) return
       dragged.current = false
       drag.current = { id: event.pointerId, element: event.currentTarget, x: event.clientX, y: event.clientY, at: event.timeStamp }
       onHold?.(true, event.pointerType)

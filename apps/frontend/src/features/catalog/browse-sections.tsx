@@ -2,26 +2,21 @@ import { NewEpisodesSection } from './new-episodes'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
 import { discoverSearchForRow } from './discover'
-import { useQuery } from '@tanstack/react-query'
 
-import { metaQuery } from '@/api/queries'
-import type { ContinueWatchingItem, ListItem, MediaPreview } from '@/api/types'
+import type { ListItem, MediaPreview } from '@/api/types'
 import { MediaRow } from '@/components/media-row'
 import { MediaCard } from '@/features/media/media-card'
 import { contentSection, sectionAction, sectionHeading } from '@/lib/styles'
 
 import type { BrowseRowCandidate } from './browse-layout'
 import { CatalogSection } from './catalog-section'
-import { mediaPreviewFromMeta } from './media-preview'
 
 export function BrowseSections({
   rows,
-  continueItems,
   listItemsByListId,
   onOpenMedia,
 }: {
   rows: BrowseRowCandidate[]
-  continueItems: ContinueWatchingItem[]
   listItemsByListId: Record<string, ListItem[]>
   onOpenMedia: (media: MediaPreview, preferredVideoId?: string | null) => void
 }) {
@@ -38,31 +33,6 @@ export function BrowseSections({
               seeAll={discoverSearchForRow(row)}
               onOpen={(media) => onOpenMedia(media, null)}
             />
-          )
-        }
-
-        if (row.kind === 'continue') {
-          if (!continueItems.length) {
-            return null
-          }
-
-          return (
-            <section className={contentSection} key={row.key}>
-              <div className={sectionHeading}>
-                <div>
-                  <h2 className="m-0 tracking-normal">Continue Watching</h2>
-                </div>
-              </div>
-              <MediaRow>
-                {continueItems.map((item) => (
-                  <ContinueWatchingCard
-                    key={`${item.media_type}-${item.media_id}-${item.video_id ?? 'movie'}`}
-                    item={item}
-                    onOpenMedia={onOpenMedia}
-                  />
-                ))}
-              </MediaRow>
-            </section>
           )
         }
 
@@ -94,46 +64,6 @@ export function BrowseSections({
         return null
       })}
     </>
-  )
-}
-
-function ContinueWatchingCard({
-  item,
-  onOpenMedia,
-}: {
-  item: ContinueWatchingItem
-  onOpenMedia: (media: MediaPreview, preferredVideoId?: string | null) => void
-}) {
-  const meta = useQuery(metaQuery(item.media_type, item.media_id))
-  const media = mediaPreviewFromMeta(item, meta.data)
-
-  if (!media) {
-    return (
-      <MediaCard
-        media={{
-          id: item.media_id,
-          type: item.media_type,
-          name: item.media_id,
-          raw: { id: item.media_id, type: item.media_type },
-        }}
-        progress={{
-          position: item.position_seconds,
-          duration: item.duration_seconds,
-        }}
-      />
-    )
-  }
-
-  return (
-    <MediaCard
-      media={media}
-      onOpen={() => onOpenMedia(media, item.video_id)}
-      watched={item.watched}
-      progress={{
-        position: item.position_seconds,
-        duration: item.duration_seconds,
-      }}
-    />
   )
 }
 

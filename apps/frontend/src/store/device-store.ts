@@ -11,8 +11,6 @@ export const useDeviceStore = create(persist<{
   setDetectPlaceholderClips: (enabled: boolean) => void
   conversionEnabled: boolean
   setConversionEnabled: (enabled: boolean) => void
-  tvMode: boolean
-  setTvMode: (enabled: boolean) => void
 }>((set) => ({
   askForProfile: false,
   setAskForProfile: (askForProfile) => set({ askForProfile }),
@@ -22,6 +20,4 @@ export const useDeviceStore = create(persist<{
   setDetectPlaceholderClips: (detectPlaceholderClips) => set({ detectPlaceholderClips }),
   conversionEnabled: true,
   setConversionEnabled: (conversionEnabled) => set({ conversionEnabled }),
-  tvMode: false,
-  setTvMode: (tvMode) => set({ tvMode }),
 }), { name: 'wadi.device' }))

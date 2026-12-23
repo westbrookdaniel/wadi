@@ -5,13 +5,12 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { Artwork } from '@/components/artwork'
 import { ErrorState } from '@/components/status'
 import { Button } from '@/components/ui/button'
-import { rankStreams } from '@/features/media/detail/auto-pick'
 import { ChannelPlaybackContext, type ChannelPlayer } from '@/features/media/detail/player/channel-playback'
 import { localFailure } from '@/features/media/detail/provider-status'
 import { shouldAsk } from '@/features/media/detail/player/still-watching'
 import { StillWatching } from '@/features/media/detail/player/still-watching-screen'
 import type { PlayableStream, PlaybackTarget } from '@/features/media/detail/types'
-import { useSourceRanking } from '@/features/media/detail/use-source-ranking'
+import { useSourcePick } from '@/features/media/detail/use-source-pick'
 import { useStreams } from '@/features/media/detail/use-streams'
 import { usePlayerFullscreen } from '@/lib/keyboard'
 import { cn } from '@/lib/utils'
@@ -100,20 +99,12 @@ function TunedProgramme({ tuned, channel, ...shared }: Shared & { tuned: Tuned; 
     return { mediaType: item.media.type, mediaId: item.media.id, videoId: item.video, channel: true, episodeContext: item.video ? { season: season ? Number(season) : null, episode: episode ? Number(episode) : null, title: item.title ?? '' } : null }
   }, [item])
   const { settings, ready } = usePlaybackDefaults()
-  const context = useSourceRanking(target)
   const streams = useStreams(target.mediaType, target.videoId ?? target.mediaId, ready)
-  const best = ready ? rankStreams(streams.data, settings, context).find(row => row.eligible)?.stream : undefined
-  const [patient, setPatient] = useState(true)
+  const { pick } = useSourcePick(streams, target)
   const [sourcesOpen, setSourcesOpen] = useState(false)
-  const waiting = Boolean(best) && streams.isFetching && patient
-  useEffect(() => {
-    if (!best) return
-    const timer = window.setTimeout(() => setPatient(false), 4000)
-    return () => window.clearTimeout(timer)
-  }, [Boolean(best)]) // eslint-disable-line react-hooks/exhaustive-deps
   // Where to join is decided when a source is ready, not when the search for one began.
   const [playing, setPlaying] = useState<{ stream: PlayableStream; startAt: number } | null>(null)
-  if (!playing && best && !waiting) setPlaying({ stream: best, startAt: !tuned.live ? 0 : channel.mode === 'waits' ? channel.position ?? 0 : Math.max(0, unixTime() - item.start) })
+  if (!playing && pick) setPlaying({ stream: pick.stream, startAt: !tuned.live ? 0 : channel.mode === 'waits' ? channel.position ?? 0 : Math.max(0, unixTime() - item.start) })
   const searched = ready && !streams.isFetching && (streams.isSuccess || streams.isError)
 
   const { send, finish, markWatched } = useProgrammeReports(channel, item)
@@ -128,7 +119,7 @@ function TunedProgramme({ tuned, channel, ...shared }: Shared & { tuned: Tuned; 
   }, [finish, onNext])
 
   if (!playing || unavailable) return <Screen>
-    {unavailable || searched && !best ? <Failure tuned={tuned} channel={channel} {...shared} /> : <Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} />}
+    {unavailable || searched && !pick ? <Failure tuned={tuned} channel={channel} {...shared} /> : <Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} />}
     <ChannelList {...shared} open={shared.surfing.listOpen} />
   </Screen>
   const playback = {
@@ -194,7 +185,7 @@ function Overlay({ player, tuned, channel, startAt, finishRemaining, send, onNot
   return <>
     {!begun ? <Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} /> : null}
     <ChannelList {...shared} open={shared.surfing.listOpen} />
-    {ready ? <div data-visible={controlsVisible} className="pointer-events-none absolute inset-x-6 bottom-[112px] z-[6] flex items-end justify-between gap-4 opacity-0 transition-opacity duration-200 data-[visible=false]:invisible data-[visible=true]:opacity-100 max-[620px]:inset-x-4 max-[620px]:bottom-[150px]">
+    {ready ? <div data-visible={controlsVisible} className="pointer-events-none absolute inset-x-6 bottom-[var(--player-controls-height)] z-[6] flex items-end justify-between gap-4 opacity-0 transition-opacity duration-200 data-[visible=false]:invisible data-[visible=true]:opacity-100 max-[620px]:inset-x-4">
       <div className={cn('pointer-events-auto flex flex-wrap items-center gap-2', shared.surfing.listOpen && 'invisible')}>
         <span className="mr-1 text-sm font-medium text-white/85 tabular-nums">{clockTime(now, { period: true })}</span>
         <Button className="bg-white/15 text-white hover:bg-white/25" onClick={shared.surfing.openList}><Tv aria-hidden="true" /> Channels</Button>

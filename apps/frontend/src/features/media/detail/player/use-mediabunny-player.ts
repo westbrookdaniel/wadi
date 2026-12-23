@@ -1,5 +1,6 @@
 import { useDeviceStore } from '@/store/device-store'
 import { placeholderReason } from '../provider-status'
+import type { PlayableStream } from '../types'
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ALL_FORMATS,
@@ -32,7 +33,7 @@ export function useMediabunnyPlayer({
 }: {
   onTeardown?: () => void
   sourceIdentity?: string
-  providerStream?: unknown
+  providerStream?: PlayableStream
   autoPlay?: boolean
   canvasRef: RefObject<HTMLCanvasElement | null>
   url?: string

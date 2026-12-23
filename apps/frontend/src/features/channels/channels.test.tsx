@@ -11,7 +11,6 @@ import { noteInput } from '@/features/media/detail/player/still-watching'
 import type { PlayableStream, PlaybackTarget } from '@/features/media/detail/types'
 import { useAutoPlayback } from '@/store/auto-playback'
 import { toggleAppFullscreen } from '@/lib/keyboard'
-import { useDeviceStore } from '@/store/device-store'
 import { fakeFullscreen } from '@/test/fullscreen'
 
 import type { Channel, Programme } from './channels'
@@ -436,10 +435,5 @@ describe('addresses', () => {
     cleanup(); mount(<ChannelsArea onOpenMedia={() => {}} path="watch" channel="c2" />); await screen.findByTestId('player')
     fireEvent.keyDown(window, { key: 'ArrowDown' }); fireEvent.keyDown(window, { key: 'Enter' })
     expect(navigate).toHaveBeenLastCalledWith({ to: '/channels/$', params: { _splat: 'watch' }, search: { channel: 'c3' }, replace: true })
-  })
-  it('say plainly that TV mode has no channels, and load nothing', () => {
-    useDeviceStore.setState({ tvMode: true }); mount(<ChannelsArea onOpenMedia={() => {}} path="" />)
-    expect(screen.getByText('Channels are not in TV mode yet')).toBeInTheDocument(); expect(api).not.toHaveBeenCalled()
-    useDeviceStore.setState({ tvMode: false })
   })
 })

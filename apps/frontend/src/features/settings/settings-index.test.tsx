@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { router } from '@/router'
 import { autoPlaybackSchema } from '@/store/auto-playback'
-import { useDeviceStore } from '@/store/device-store'
 import { createSettingsApp, installDesktop, onPhone, resetSettingsApp } from '@/test/settings-app'
 import { oldLinks, searchSettings, settingEntries, settings, type SettingId, type SettingsPageId } from './settings-index'
 
@@ -32,8 +31,8 @@ describe('the search index', () => {
     installDesktop()
     const app = createSettingsApp(request, page === 'addons' ? 'crowded' : 'settings')
     await app.open(`/settings/${page}`)
-    const content = () => document.querySelector<HTMLElement>('[data-tv-entry]')!
-    await waitFor(() => { expect(content().querySelector('[data-tv-loading]')).toBeNull(); expect(content().querySelector('[data-setting]')).not.toBeNull() })
+    const content = () => document.querySelector<HTMLElement>('.settings-page')!
+    await waitFor(() => { expect(content().querySelector('[aria-label="Loading settings"]')).toBeNull(); expect(content().querySelector('[data-setting]')).not.toBeNull() })
     const collect = () => {
       const roots = [content(), ...document.querySelectorAll('[role="dialog"]')]
       for (const root of roots) for (const control of root.querySelectorAll<HTMLElement>('input, select, textarea, button, a[href]')) {
@@ -66,13 +65,13 @@ describe('the search index', () => {
       ['plugins', 'installed-addons'], ['codec', 'video-format'], ['cached', 'cached-indicator'], ['cached streams', 'cached-mode'], ['hero content', 'top-of-home'], ['skip segments', 'skip-segments'], ['auto-pick', 'pick-for-me'],
       ['recommend a stream', 'pick-for-me'], ['preferred provider', 'preferred-addon'], ['retry limit', 'retry-limit'], ['startup wait limit', 'startup-wait'], ['prefer smaller files', 'size-weight'], ['external player', 'play-videos-in'],
       ['copy stream link', 'play-videos-in'], ['custom player url template', 'custom-player'], ['outline width', 'subtitle-outline-weight'], ['font scale', 'subtitle-scale'], ['subtitle defaults', 'exact-values'], ['api keys', 'connected-apps'],
-      ['revoke', 'connected-apps'], ['export', 'download-data'], ['theme', 'appearance'], ['conversion', 'conversion'], ['fullscreen', 'start-fullscreen'], ['experimental', 'tv-mode'], ['logout', 'sign-out'], ['release calendar', 'release-calendar'],
+      ['revoke', 'connected-apps'], ['export', 'download-data'], ['theme', 'appearance'], ['conversion', 'conversion'], ['fullscreen', 'start-fullscreen'], ['logout', 'sign-out'], ['release calendar', 'release-calendar'],
       ['use device defaults', 'device-defaults'], ['who’s watching', 'ask-profile'], ["who's watching", 'ask-profile'], ['manifest', 'add-addon'],
       ['show hero', 'top-of-home'], ['first available catalog', 'top-of-home'], ['for you', 'top-of-home'], ['suggestions in search', 'search-suggestions'], ['ready-made channels', 'ready-channels'], ['detect provider placeholder clips', 'placeholder-clips'],
     ]
     for (const [query, id] of old) expect(found(query), query).toContain(id)
     expect(searchSettings('fullscreen')).toEqual([])
-    expect(searchSettings('updates', { desktop: true, tvMode: true })).toEqual([])
+    for (const query of ['television', 'gamepad']) expect(searchSettings(query, everything), query).toEqual([])
     expect(searchSettings('   ', everything)).toEqual([])
   })
 
@@ -127,9 +126,9 @@ describe('old links', () => {
     act(() => screen.getByRole('link', { name: 'Back to Settings' }).click())
     await waitFor(() => expect(router.state.location.pathname).toBe('/settings'))
   })
-  it('opens Home rather than the list in TV mode', async () => {
-    onPhone(); useDeviceStore.setState({ tvMode: true })
-    await createSettingsApp(request).open('/settings')
-    await waitFor(() => expect(router.state.location.pathname).toBe('/settings/home'))
+  it('opens the page itself for a link to a setting that was removed', async () => {
+    await createSettingsApp(request).open('/settings/device#tv-mode')
+    expect(screen.getByRole('heading', { level: 1, name: 'App and player' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/settings/device')
   })
 })
