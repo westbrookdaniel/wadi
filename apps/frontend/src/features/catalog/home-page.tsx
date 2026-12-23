@@ -47,28 +47,28 @@ export function HomePage({
   const hasContinueWatching = Boolean(continueItems.length)
   const showContinueWatching = hasContinueWatching && rows.some(row => row.kind === 'continue')
   const hasWatchlistContent = Object.values(listItemsByListId).some((items) => items.length > 0)
-  const listItemsError = listItems.find((query) => query.error)?.error ?? null
-  // One message is enough: these fail together when the server cannot be reached.
-  const error = catalogs.error ?? continueWatching.error ?? lists.error ?? browseLayout.error ?? listItemsError
   const isLoading =
     catalogs.isLoading ||
     continueWatching.isLoading ||
     lists.isLoading ||
     browseLayout.isLoading ||
     listItems.some((query) => query.isLoading)
-  const showSetup = !isLoading && !hasContinueWatching && !hasCatalogs && !hasWatchlistContent
+  const failed = [catalogs, continueWatching, lists, browseLayout, ...listItems].filter(query => query.error)
+  const errorState = failed.length ? <ErrorState error={failed[0].error} onRetry={() => failed.forEach(query => void query.refetch())} /> : null
+  // Without the catalogs we cannot tell a new account from a failed request.
+  const showSetup = !isLoading && !failed.length && !hasContinueWatching && !hasCatalogs && !hasWatchlistContent
 
   if (tvMode) return <div className="tv-home">
     <header><p className="tv-eyebrow">Your next watch</p><h1>Make yourself comfortable.</h1></header>
-    {error ? <ErrorState error={error} /> : null}
-    {isLoading ? <div data-tv-loading role="status"><PosterSkeletonRow /><p>Loading your library…</p></div> : null}
+    {errorState}
+    {isLoading ? <div data-tv-loading role="status" aria-label="Loading your library" className="grid gap-6"><PosterSkeletonRow /><PosterSkeletonRow /></div> : null}
     {showSetup ? <EmptyState title="Your library starts here" body="Add a catalog in Settings to start browsing." action={<Button onClick={onOpenSettings}>Open Settings</Button>} /> : null}
     {!isLoading && !showSetup ? <BrowseSections rows={[...rows.filter(row => row.kind === 'continue'), ...rows.filter(row => row.kind !== 'continue')]} continueItems={continueItems} listItemsByListId={listItemsByListId} onOpenMedia={onOpenMedia} /> : null}
   </div>
 
   return (
     <div className={pageStack}>
-      {error ? <ErrorState error={error} /> : null}
+      {errorState}
 
       {isLoading ? (
         <HomeSkeleton />

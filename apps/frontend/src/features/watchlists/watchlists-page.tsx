@@ -6,10 +6,11 @@ import { useRef } from 'react'
 import { createList, deleteList, listItemsQuery, listsQuery, queryKeys, updateList } from '@/api/queries'
 import type { ListItem, MediaPreview } from '@/api/types'
 import { useDialogManager } from '@/components/dialogs'
-import { EmptyState, ErrorState, LoadingState } from '@/components/status'
+import { EmptyState, ErrorState, PosterSkeletonGrid } from '@/components/status'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import { MediaCard } from '@/features/media/media-card'
 import { contentSection, mediaGrid, pageStack } from '@/lib/styles'
 import { cn } from '@/lib/utils'
@@ -52,6 +53,7 @@ export function WatchlistsPage({ onOpenMedia }: { onOpenMedia: (media: MediaPrev
     mutationFn: (listId: string) => deleteList(listId),
     onSuccess: async () => {
       setSelectedListId(defaultList?.id ?? null)
+      void queryClient.invalidateQueries({ queryKey: ['lists', 'episode-library'] })
       await queryClient.invalidateQueries({ queryKey: queryKeys.lists })
     },
   })
@@ -95,6 +97,7 @@ export function WatchlistsPage({ onOpenMedia }: { onOpenMedia: (media: MediaPrev
       <div className="flex min-w-0 items-center gap-3 max-[800px]:flex-col max-[800px]:items-stretch max-[800px]:gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-1">
           <nav aria-label="Watchlists" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+            {lists.isLoading ? <><Skeleton className="h-9 w-24 rounded-lg" /><Skeleton className="h-9 w-28 rounded-lg" /></> : null}
             {[...(lists.data ?? [])].sort((a, b) => Number(b.is_default) - Number(a.is_default)).map(list => <button key={list.id} type="button" onClick={() => { setSelectedListId(list.id); setFilter('') }} aria-pressed={activeListId === list.id} className={cn('flex h-9 shrink-0 items-center gap-2 rounded-lg border px-3 text-sm transition', activeListId === list.id ? 'border-border bg-muted text-foreground' : 'border-transparent text-muted-foreground hover:bg-muted/40')}>
               {list.is_default ? <Bookmark className="size-3.5" aria-hidden="true" /> : null}{list.name}
             </button>)}
@@ -109,16 +112,15 @@ export function WatchlistsPage({ onOpenMedia }: { onOpenMedia: (media: MediaPrev
             <button type="button" aria-label="Close list search" className="hidden max-[800px]:grid size-6 shrink-0 place-items-center text-muted-foreground" onClick={() => { setFilter(''); setSearchExpanded(false) }}><X className="size-3.5" /></button>
           </label>
           <div className={cn(searchExpanded && 'max-[800px]:hidden')}>
-            <Select value={sort} onValueChange={setSort}><SelectTrigger aria-label="Sort watchlist" className="h-9 w-40 rounded-lg text-xs"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="recent">Recently added</SelectItem><SelectItem value="az">Title A–Z</SelectItem></SelectContent></Select>
+            <Select value={sort} onValueChange={setSort}><SelectTrigger aria-label="Sort watchlist" className="h-9 rounded-lg text-xs"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="recent">Recently added</SelectItem><SelectItem value="az">Title A–Z</SelectItem></SelectContent></Select>
           </div>
         </div> : null}
       </div>
       {mutationError ? <ErrorState error={mutationError} /> : null}
       <section className={contentSection}>
-        {lists.isLoading ? <LoadingState label="Loading lists" /> : null}
-        {lists.error ? <ErrorState error={lists.error} /> : null}
-        {items.error ? <ErrorState error={items.error} /> : null}
-        {items.isLoading ? <LoadingState label="Loading items" /> : null}
+        {lists.error ? <ErrorState error={lists.error} onRetry={() => void lists.refetch()} /> : null}
+        {items.error ? <ErrorState error={items.error} onRetry={() => void items.refetch()} /> : null}
+        {lists.isLoading || items.isLoading ? <PosterSkeletonGrid label={lists.isLoading ? 'Loading lists' : 'Loading titles'} /> : null}
         {visibleItems.length ? (
           <div className={mediaGrid}>
             {visibleItems.map((item) => (

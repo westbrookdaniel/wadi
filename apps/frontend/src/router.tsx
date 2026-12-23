@@ -27,7 +27,7 @@ import type { NavPath } from '@/features/app-shell/nav-items'
 import { ErrorState, LoadingState } from '@/components/status'
 import { ProtectedRoute } from '@/features/app-shell/protected-route'
 import { AuthPage } from '@/features/auth/auth-pages'
-import { discoverSearchSchema } from '@/features/catalog/discover'
+import { discoverSearchSchema, type DiscoverSearch } from '@/features/catalog/discover'
 import { HomePage } from '@/features/catalog/home-page'
 import { DetailShellSkeleton } from '@/features/media/detail/detail-skeleton'
 import { StreamPlaybackPage } from '@/features/media/detail/stream-playback-page'
@@ -130,7 +130,12 @@ const seriesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/serie
 function DiscoverRoute() {
   const search = discoverRoute.useSearch()
   const navigate = useNavigate()
-  return <BrowseRoute label="Discover page">{openMedia => <DiscoverPage search={search} onChange={search => void navigate({ to: '/discover', search })} onOpenMedia={openMedia} />}</BrowseRoute>
+  const change = (search: DiscoverSearch, options?: { replace?: boolean }) => {
+    void navigate({ to: '/discover', search, ...options })
+    // The history library joins changes made together, so opening a title next would drop this one.
+    router.history.flush()
+  }
+  return <BrowseRoute label="Discover page">{openMedia => <DiscoverPage search={search} onChange={change} onOpenMedia={openMedia} />}</BrowseRoute>
 }
 
 const settingsRoute = createRoute({
@@ -189,7 +194,7 @@ const routeTree = rootRoute.addChildren([
   mediaRoute,
 ])
 
-export const router = createRouter({ routeTree })
+export const router = createRouter({ routeTree, scrollRestoration: true })
 
 declare module '@tanstack/react-router' {
   interface Register {
@@ -301,7 +306,8 @@ function BrowseRoute({
         id: media.id,
       },
       search: {
-        from: location.href,
+        // The page may have changed its own address in this same click.
+        from: router.latestLocation.href,
         manual: undefined,
         videoId: undefined,
         episode: preferredVideoId || undefined,
@@ -342,7 +348,8 @@ function MediaRoute() {
   // Show the card the viewer just opened while its metadata loads. TV mode moves focus once, after loading.
   const queryClient = useQueryClient()
   const opened = queryClient.getQueryData<MediaPreview>(queryKeys.openedMedia(type, id))
-  const displayMedia = mediaPreviewFromMeta(opened ?? selectedMedia, routeMedia.data) ?? opened ?? selectedMedia
+  const knownMedia = mediaPreviewFromMeta(opened ?? selectedMedia, routeMedia.data) ?? opened
+  const displayMedia = knownMedia ?? selectedMedia
   const isLoadingMediaDetails = routeMedia.isLoading && (tvMode || !opened)
   const detailsLoading = routeMedia.isFetching && (!routeMedia.data || 'partial' in routeMedia.data)
   // Joins the request already under way, so a title saved early is stored with everything the addon says about it.
@@ -393,7 +400,7 @@ function MediaRoute() {
           activePath={backPath}
           hideNavigation={Boolean(selectedStream)}
           className="p-0 max-[800px]:p-0"
-          label={`${displayMedia.name} page`}
+          label={knownMedia ? `${knownMedia.name} page` : 'Title page'}
           onNavigate={(path) => navigate({ to: path })}
         >
           <Dialog open={Boolean(launchFailure)} onOpenChange={open => { if (!open) externalLaunch.dismiss() }}>
@@ -426,14 +433,16 @@ function MediaRoute() {
             />
           ) : isLoadingMediaDetails ? detailSkeleton : (
             <Suspense fallback={detailSkeleton}><MediaDetailPage
-              media={displayMedia}
+              media={knownMedia ?? { ...selectedMedia, name: 'Title unavailable' }}
               detailsLoading={detailsLoading}
               preferredVideoId={preferredEpisodeIdFromSearch({ episode, videoId })}
               preferredSeason={season}
               onSeriesSelectionChange={updateSeriesSelection}
               onBack={() => navigate({ to: backPath, search: backSearch })}
               onPlay={playStream}
-              listAction={<WatchlistAddButton media={displayMedia} loadDetails={detailsLoading ? loadDetails : undefined} />}
+              listAction={knownMedia ? <WatchlistAddButton media={knownMedia} loadDetails={detailsLoading ? loadDetails : undefined} />
+                // Saving now would put a title without a name in a list.
+                : <ErrorState error={routeMedia.error ?? new Error('Your addons returned no details for this title.')} onRetry={() => void routeMedia.refetch()} />}
             /></Suspense>
           )}
         </AppShell>

@@ -173,8 +173,14 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         if (!items.some(list => list.is_default)) { await ensureList(req.user.id, req.user.profile_id); items = await read(); }
         res.json({ items });
     });
+    // Saved is identified by its name, so a second one could never be renamed or deleted.
+    const listBody = body => {
+        const b = listInput.parse(body);
+        if (b.name.toLowerCase() === 'saved') fail(409, 'You already have a list with that name.');
+        return b;
+    };
     app.post('/api/lists', async (req, res) => {
-        const b = listInput.parse(req.body), id = randomUUID();
+        const b = listBody(req.body), id = randomUUID();
         (await run('INSERT INTO lists(id,user_id,profile_id,name,description) VALUES(?,?,?,?,?)', id, req.user.id, req.user.profile_id, b.name, b.description ?? null));
         res.status(201).json(listView((await ownList(req, id))));
     });
@@ -187,7 +193,7 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
                 (await run('DELETE FROM lists WHERE id=?', list.id));
                 return res.sendStatus(204);
             }
-            const b = listInput.parse(req.body);
+            const b = listBody(req.body);
             (await run("UPDATE lists SET name=?,description=?,updated_at=wadi_now() WHERE id=?", b.name, b.description ?? null, list.id));
             res.json(listView((await ownList(req, list.id))));
         });
@@ -217,18 +223,25 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     for (const route of ['watch-state', 'watch-progress'])
         app.put(`/api/${route}`, async (req, res) => {
             const common = z.object({ media_type: identity, media_id: identity, video_id: identity.nullable().optional() });
-            const b = (route === 'watch-state' ? common.extend({ watched: z.boolean() }) : common.extend({ position_seconds: z.number().int().nonnegative(), duration_seconds: z.number().int().positive().nullable().optional(), ignore_start_seconds: z.number().int().min(0).max(300).default(0), finish_remaining_seconds: z.number().int().min(0).max(600).default(0) })).parse(req.body);
+            const b = (route === 'watch-state' ? common.extend({ watched: z.boolean(), position_seconds: z.number().int().nonnegative().optional() }) : common.extend({ position_seconds: z.number().int().nonnegative(), duration_seconds: z.number().int().positive().nullable().optional(), ignore_start_seconds: z.number().int().min(0).max(300).default(0), finish_remaining_seconds: z.number().int().min(0).max(600).default(0) })).parse(req.body);
             const previous = (await watch(req, b.media_type, b.media_id, b.video_id));
             const rawPosition = b.position_seconds ?? previous.position_seconds, duration = b.duration_seconds ?? previous.duration_seconds;
             const finished = duration && rawPosition >= Math.max(duration / 2, duration - (b.finish_remaining_seconds ?? 0));
-            const position = route === 'watch-progress' && !finished && rawPosition < (b.ignore_start_seconds ?? 0) ? 0 : rawPosition;
+            // A finished title marked unwatched starts over instead of returning to Continue Watching at its credits.
+            const restart = b.watched === false && previous.watched && b.position_seconds === undefined && duration && rawPosition >= duration * 0.9;
+            const position = restart || (route === 'watch-progress' && !finished && rawPosition < (b.ignore_start_seconds ?? 0)) ? 0 : rawPosition;
             const watched = b.watched ?? (finished ? true : previous.watched);
             if (!previous.id)
                 (await run('INSERT INTO watch_states(id,user_id,profile_id,media_type,media_id,video_id) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING', randomUUID(), req.user.id, req.user.profile_id, b.media_type, b.media_id, b.video_id ?? null));
-            (await run("UPDATE watch_states SET watched=?,position_seconds=?,duration_seconds=?,updated_at=? WHERE user_id=? AND profile_id=? AND media_type=? AND media_id=? AND COALESCE(video_id,'')=?", Number(watched), position, duration, now(), req.user.id, req.user.profile_id, b.media_type, b.media_id, b.video_id ?? ''));
+            (await run(`UPDATE watch_states SET watched=?,position_seconds=?,duration_seconds=?,updated_at=?${route === 'watch-progress' ? ',dismissed_at=NULL' : ''} WHERE user_id=? AND profile_id=? AND media_type=? AND media_id=? AND COALESCE(video_id,'')=?`, Number(watched), position, duration, now(), req.user.id, req.user.profile_id, b.media_type, b.media_id, b.video_id ?? ''));
             res.json(watchView((await watch(req, b.media_type, b.media_id, b.video_id))));
         });
-    app.get('/api/continue-watching', async (req, res) => res.json({ items: (await all('SELECT * FROM watch_states WHERE user_id=? AND profile_id=? AND watched=0 AND position_seconds>0 ORDER BY updated_at DESC LIMIT ?', req.user.id, req.user.profile_id, Math.max(1, Math.min(100, Math.floor(Number(req.query.limit)) || 20)))).map(watchView) }));
+    app.put('/api/continue-watching/dismissed', async (req, res) => {
+        const b = z.object({ media_type: identity, media_id: identity, video_id: identity.nullable().optional(), dismissed: z.boolean() }).parse(req.body);
+        (await run("UPDATE watch_states SET dismissed_at=? WHERE user_id=? AND profile_id=? AND media_type=? AND media_id=? AND COALESCE(video_id,'')=?", b.dismissed ? now() : null, req.user.id, req.user.profile_id, b.media_type, b.media_id, b.video_id ?? ''));
+        res.sendStatus(204);
+    });
+    app.get('/api/continue-watching', async (req, res) => res.json({ items: (await all('SELECT * FROM watch_states WHERE user_id=? AND profile_id=? AND watched=0 AND position_seconds>0 AND dismissed_at IS NULL ORDER BY updated_at DESC LIMIT ?', req.user.id, req.user.profile_id, Math.max(1, Math.min(100, Math.floor(Number(req.query.limit)) || 20)))).map(watchView) }));
     const emptyPage = () => ({ order: [], hidden: [] });
     const defaults = { subtitles_enabled: true, subtitle_language: null, subtitle_delay_seconds: 0, subtitle_size: 1.15, subtitle_position: 0, subtitle_text_color: '#FFFFFF', subtitle_background_color: '#000000', subtitle_background_opacity: 0, subtitle_outline_width: 1.5, subtitle_outline_color: '#000000', subtitle_outline_style: 'outline', subtitle_font_family: 'sans-serif', subtitle_offset_x: 0, subtitle_offset_y: 0, playback_speed: 1, preferred_audio_language: null, preferred_audio_track_id: null };
     for (const [route, column, fallback, schema] of [
@@ -367,7 +380,11 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         if (res.headersSent)
             return res.destroy(err);
         const status = err instanceof z.ZodError ? 400 : err.status ?? ((err.code === '23505' || err.code?.includes('CONSTRAINT') || [19, 1555, 2067].includes(err.errcode)) ? 409 : 500);
-        res.status(status).json({ error: status === 500 ? 'Server error' : err.message, ...(err.code === 'ADDON_PROVIDER_ERROR' || err.code?.startsWith?.('INVITE_') ? { code: err.code } : {}) });
+        const message = status === 500 ? 'Server error'
+            : err instanceof z.ZodError ? err.issues.map(issue => [issue.path.join('.'), issue.message].filter(Boolean).join(': ')).join('; ')
+            : err.code === '23505' ? ({ lists: 'You already have a list with that name.', profiles: 'You already have a profile with that name.' }[err.table] ?? 'That already exists.')
+            : err.message;
+        res.status(status).json({ error: message, ...(err.code === 'ADDON_PROVIDER_ERROR' || err.code?.startsWith?.('INVITE_') ? { code: err.code } : {}) });
     });
     return { app, db };
 }

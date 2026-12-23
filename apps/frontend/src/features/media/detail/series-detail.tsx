@@ -1,6 +1,6 @@
 import { useStreams } from './use-streams'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { WatchedButton } from './watch-state'
+import { WatchDataError, WatchedButton } from './watch-state'
 import { useWatchToggle } from './use-watch-toggle'
 import { Artwork } from '@/components/artwork'
 import { uniqueSeasons, defaultSeason, seasonValue, parseSeasonValue, seasonLabel } from './episode-labels'
@@ -186,10 +186,13 @@ export function SeriesDetailPage({
           <EpisodeSelector
             media={media}
             episodes={episodes}
+            error={episodeCatalog.error}
+            onRetry={() => void episodeCatalog.refetch()}
             seasons={seasons}
             selectedSeason={selectedSeason}
             visibleEpisodes={visibleEpisodes}
             watchData={watchData.data}
+            watchLoading={watchData.isLoading}
             onSeasonChange={onSeasonChange}
             onSelectEpisode={selectEpisode}
           />
@@ -197,41 +200,39 @@ export function SeriesDetailPage({
       }
     >
       {listAction}
-      {watchData.error ? <p role="alert" className="text-xs text-destructive">{watchData.error.message}</p> : null}
+      {watchData.error ? <WatchDataError error={watchData.error} onRetry={() => void watchData.refetch()} /> : null}
     </DetailShell>
-  );
-}
-
-function EpisodeListSkeleton() {
-  return (
-    <div className="grid gap-2" data-tv-loading role="status" aria-label="Loading episodes">
-      <Skeleton className="mb-1 h-9 rounded-md" />
-      {Array.from({ length: 7 }, (_, index) => <Skeleton key={index} className="h-[66px] rounded-lg" />)}
-    </div>
   );
 }
 
 function EpisodeSelector({
   media,
   episodes,
+  error,
+  onRetry,
   seasons,
   selectedSeason,
   visibleEpisodes,
   watchData,
+  watchLoading,
   onSeasonChange,
   onSelectEpisode,
 }: {
   media: MediaPreview;
   episodes: Episode[];
+  error: Error | null;
+  onRetry: () => void;
   seasons: Array<number | null>;
   selectedSeason: number | null;
   visibleEpisodes: Episode[];
   watchData: WatchDataResponse | undefined;
+  watchLoading: boolean;
   onSeasonChange: (season: number | null) => void;
   onSelectEpisode: (episode: Episode) => void;
 }) {
   if (!episodes.length) {
-    return <p className={mutedText}>No episodes returned for this series.</p>;
+    if (error) return <div role="alert" className="grid gap-2 text-sm"><p className="text-destructive">Could not load episodes. {error.message}</p><Button variant="secondary" onClick={onRetry}>Retry</Button></div>;
+    return <p className={cn("text-sm", mutedText)}>No episodes found for this series.</p>;
   }
   const currentSeasonIndex = seasons.findIndex(
     (season) => season === selectedSeason,
@@ -298,8 +299,25 @@ function EpisodeSelector({
             media={media}
             watchState={watchData?.items.filter(state => (episode.videoIds ?? [episode.id]).includes(state.video_id ?? "")).sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""))[0]}
             watchUnavailable={!watchData}
+            watchLoading={watchLoading}
             onClick={() => onSelectEpisode(episode)}
           />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function EpisodeListSkeleton() {
+  return (
+    <div role="status" data-tv-loading aria-label="Loading episodes" className="grid gap-3">
+      <Skeleton className="mx-11 h-10 rounded-lg" />
+      <div className="grid gap-2 pr-1">
+        {Array.from({ length: 7 }).map((_, index) => (
+          <div key={index} className="flex h-[66px] items-center gap-3 rounded-lg border border-border bg-card/50 pr-3">
+            <Skeleton className="h-16 w-20 shrink-0 rounded-l-[calc(var(--radius)-1px)] rounded-r-none" />
+            <div className="grid flex-1 gap-2"><Skeleton className="h-3.5 w-3/4 rounded-full" /><Skeleton className="h-3 w-1/3 rounded-full" /></div>
+          </div>
         ))}
       </div>
     </div>
@@ -311,11 +329,13 @@ function EpisodeButton({
   episode,
   watchState,
   watchUnavailable,
+  watchLoading,
   onClick,
 }: {
   episode: Episode;
   media: MediaPreview;
   watchUnavailable: boolean;
+  watchLoading: boolean;
   watchState?: { position_seconds: number; duration_seconds?: number | null; watched: boolean };
   onClick: () => void;
 }) {
@@ -329,7 +349,7 @@ function EpisodeButton({
         data-tv-focus-key={`episode:${episode.id}`}
         onClick={onClick}
       >
-        <Artwork src={episode.thumbnail} className="h-16 w-20 rounded-l-lg" />
+        <Artwork src={episode.thumbnail} className="h-16 w-20 rounded-l-[calc(var(--radius)-1px)]" />
         <div className="min-w-0 flex flex-col justify-center py-2 pr-1">
           <strong className="block overflow-hidden text-ellipsis whitespace-nowrap text-xs font-medium">
             {episode.title}
@@ -351,7 +371,7 @@ function EpisodeButton({
           <TooltipContent>{formatWatchDuration(watchState.position_seconds)} watched{watchState.duration_seconds ? ` of ${formatWatchDuration(watchState.duration_seconds)}` : ''}</TooltipContent>
         </Tooltip>
       ) : null}
-      <WatchedButton compact title={episode.title} watched={watchState?.watched ?? false} isPending={toggle.isPending || watchUnavailable} onClick={() => toggle.mutate(!watchState?.watched)} />
+      <WatchedButton compact title={episode.title} watched={watchState?.watched ?? false} isPending={toggle.isPending || watchLoading} disabled={watchUnavailable} onClick={() => toggle.mutate(!watchState?.watched)} />
       </div>
       {toggle.error ? <p role="alert" className="px-3 py-2 text-xs text-destructive">{toggle.error.message}</p> : null}
     </div>

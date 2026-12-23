@@ -1,7 +1,8 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
 import { catalogsQuery, fetchCatalogItems, listItemsQuery, listsQuery } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
-import { EmptyState, ErrorState, LoadingState } from '@/components/status'
+import { EmptyState, ErrorState, PosterSkeletonGrid } from '@/components/status'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { SettingsSelect } from '@/components/ui/settings-select'
@@ -12,7 +13,7 @@ import { discoverFilters, discoverSources, initialDiscoverPage, interleaveMedia,
 
 export function DiscoverPage({ search, onChange, onOpenMedia }: {
   search: DiscoverSearch
-  onChange: (search: DiscoverSearch) => void
+  onChange: (search: DiscoverSearch, options?: { replace?: boolean }) => void
   onOpenMedia: (media: MediaPreview) => void
 }) {
   const catalogs = useQuery(catalogsQuery())
@@ -51,7 +52,14 @@ export function DiscoverPage({ search, onChange, onOpenMedia }: {
     : catalogItems
   const loading = catalogs.isLoading || lists.isLoading || (source?.kind === 'watchlist' ? listItems.isLoading : items.isLoading)
   const error = catalogs.error ?? lists.error ?? (source?.kind === 'watchlist' ? listItems.error : items.error)
-  const change = (next: DiscoverSearch) => { window.scrollTo({ top: 0 }); onChange(next) }
+  const retry = () => {
+    for (const query of [catalogs, lists, listItems]) if (query.error) void query.refetch()
+    if (items.error) void (items.data ? items.fetchNextPage() : items.refetch())
+  }
+  const typing = useRef(new Set<() => void>())
+  // In the same event as the opening: a filter sent any sooner would replace the pressed card before it opens.
+  const openMedia = (media: MediaPreview) => { typing.current.forEach(send => send()); onOpenMedia(media) }
+  const change = (next: DiscoverSearch, options?: { replace?: boolean }) => { window.scrollTo({ top: 0 }); onChange(next, options) }
 
   return <div className={pageStack}>
     <div className="flex flex-wrap items-end gap-3">
@@ -71,15 +79,47 @@ export function DiscoverPage({ search, onChange, onOpenMedia }: {
         {filter.options ? <SettingsSelect aria-label={typeLabel(filter.name)} value={values[filter.name] ?? ''} onValueChange={value => change({ catalog: source?.key, type: type || undefined, filters: { ...extras, [filter.name]: value } })}>
           {!filter.isRequired ? <option value="">All</option> : null}
           {filter.options.map(option => <option key={option} value={option}>{option}</option>)}
-        </SettingsSelect> : <Input aria-label={typeLabel(filter.name)} value={values[filter.name] ?? ''} onChange={event => change({ catalog: source?.key, type: type || undefined, filters: { ...extras, [filter.name]: event.target.value } })} />}
+        </SettingsSelect> : <TextFilter key={`${source?.key}:${filter.name}`} typing={typing} label={typeLabel(filter.name)} value={values[filter.name] ?? ''} onCommit={value => change({ catalog: source?.key, type: type || undefined, filters: { ...extras, [filter.name]: value } }, { replace: true })} />}
       </label>)}
     </div>
-    {loading ? <LoadingState label="Loading titles" /> : null}
-    {error ? <ErrorState error={error} /> : null}
-    {incomplete ? <EmptyState title={missing ? `Choose ${missing.name} to browse` : 'Choose a content type to use this catalog’s filters'} /> : null}
+    {loading ? <PosterSkeletonGrid label="Loading titles" /> : null}
+    {error && !visible.length ? <ErrorState error={error} onRetry={retry} /> : null}
+    {incomplete ? <EmptyState title={missing ? `Choose ${typeLabel(missing.name).toLowerCase()} to browse` : 'Choose a content type to use this catalog’s filters'} /> : null}
     {!loading && !error && !incomplete && !visible.length ? <EmptyState title={sources.length ? 'No titles found' : 'No catalogs installed'} body={sources.length ? 'Try another catalog or filter.' : 'Add an addon in Settings to start discovering.'} /> : null}
-    <div className={mediaGrid}>{visible.map(media => <MediaCard key={`${media.type}:${media.id}`} media={media} onOpen={() => onOpenMedia(media)} />)}</div>
-    {source?.kind === 'catalog' && items.hasNextPage ? <div className="flex justify-center"><Button variant="outline" disabled={items.isFetchingNextPage} onClick={() => void items.fetchNextPage()}>{items.isFetchingNextPage ? 'Loading…' : 'Load more'}</Button></div> : null}
+    <div className={mediaGrid}>{visible.map(media => <MediaCard key={`${media.type}:${media.id}`} media={media} onOpen={() => openMedia(media)} />)}</div>
+    {error && visible.length ? <ErrorState error={error} onRetry={retry} /> : null}
+    {!error && source?.kind === 'catalog' && items.hasNextPage ? <div className="flex justify-center"><Button variant="outline" disabled={items.isFetchingNextPage} onClick={() => void items.fetchNextPage()}>{items.isFetchingNextPage ? 'Loading…' : 'Load more'}</Button></div> : null}
   </div>
 }
+
+/** Waits for a pause in typing, so each letter is not its own request and Back step. */
+function TextFilter({ typing, label, value, onCommit }: { typing: RefObject<Set<() => void>>; label: string; value: string; onCommit: (value: string) => void }) {
+  const [draft, setDraft] = useState(value)
+  const [sent, setSent] = useState(value)
+  const [seen, setSeen] = useState(value)
+  if (value !== seen) {
+    setSeen(value)
+    // Not the answer to our own change, so Back or a link chose another filter.
+    if (value !== sent) { setSent(value); setDraft(value) }
+  }
+  const send = useEffectEvent(() => {
+    if (draft === sent) return
+    setSent(draft)
+    onCommit(draft)
+  })
+  useEffect(() => {
+    const timer = setTimeout(() => send(), 350)
+    return () => clearTimeout(timer)
+  }, [draft])
+  useEffect(() => {
+    // Leaving sends first, so the filter is in the entry that Back returns to.
+    const waiting = typing.current, now = () => send()
+    const onClick = (event: MouseEvent) => { if (!(event.target instanceof Element && event.target.closest('.media-grid'))) now() }
+    waiting.add(now)
+    document.addEventListener('click', onClick, true)
+    return () => { waiting.delete(now); document.removeEventListener('click', onClick, true) }
+  }, [typing])
+  return <Input aria-label={label} value={draft} onChange={event => setDraft(event.target.value)} />
+}
+
 function typeLabel(value: string) { return value === 'movie' ? 'Movies' : value === 'series' ? 'Series' : value.charAt(0).toUpperCase() + value.slice(1) }
