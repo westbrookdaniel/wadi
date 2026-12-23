@@ -69,7 +69,7 @@ Every account has a role in the `users.role` column: `member` (the default) or `
   3. Run `node scripts/set-role.mjs you@example.com admin` with the email of an existing, verified account.
   4. Reload Wadi. **Invite someone** is under Settings → Profiles.
 
-The script changes exactly one account, or nothing, and says which. Run it with `member` to take the role away; that person's links stop working on the next request. No API route, import, API key or connected app can change a role.
+The script changes exactly one account, or nothing, and says which. If the connection drops while it is saving, it asks you to run it again, which is safe. Run it with `member` to take the role away; that person's links stop working on the next request. No API route, import, API key or connected app can change a role.
 
 An invite is for anyone with the link, or for a list of exact emails and whole domains (`@example.org`, without subdomains). It has a limit on how many can join and a date it stops. Both are checked when the email code is requested and again in the transaction that makes the account, which locks the invite, so simultaneous sign-ups cannot pass the limit. Turning an invite off deletes it. Removing an account deletes its invites and leaves the people who joined.
 
