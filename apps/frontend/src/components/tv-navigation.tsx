@@ -187,7 +187,7 @@ export function TvNavigation() {
       }
       if (!document.hidden && key && (key !== previous || key.startsWith('Arrow') && time >= nextRepeat)) {
         const target = document.activeElement ?? document.body
-        const event = new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true })
+        const event = new KeyboardEvent('keydown', { key, code: key, repeat: key === previous, bubbles: true, cancelable: true })
         target.dispatchEvent(event)
         if (key === 'Enter' && !event.defaultPrevented && target instanceof HTMLElement) target.click()
         target.dispatchEvent(new KeyboardEvent('keyup', { key, code: key, bubbles: true }))

@@ -53,6 +53,7 @@ export const settings = {
   'same-release': { page: 'playback/fine-tuning', label: 'Stay on the same release', words: 'keep the same release family binge group season' },
   countdown: { page: 'playback/fine-tuning', label: 'Countdown', words: 'next episode autoplay seconds' },
   'countdown-start': { page: 'playback/fine-tuning', label: 'Start the countdown', words: 'before the end lead next episode credits' },
+  'still-watching': { page: 'playback/fine-tuning', label: 'Ask if you’re still watching', words: 'are you there idle asleep sleep unattended pause stop next episode channels hours' },
   'started-after': { page: 'playback/fine-tuning', label: 'Counts as started after', words: 'watch progress ignore start continue watching' },
   'finished-with': { page: 'playback/fine-tuning', label: 'Counts as finished with', words: 'watch progress watched remaining credits' },
   'device-defaults': { page: 'playback/fine-tuning', label: 'Use this device’s defaults', words: 'use device defaults profile sync reset' },

@@ -1,10 +1,26 @@
+import { useEffect } from 'react'
+
 export function isShortcutBlocked(event: KeyboardEvent) {
   return event.defaultPrevented || event.isComposing ||
     Boolean(document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]')) ||
     event.target instanceof Element && Boolean(event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="slider"]'))
 }
 
+let entering: Promise<void> | undefined
+
+/** Always the whole page. A player's own element goes away between programmes, and fullscreen would go with it. */
 export async function toggleAppFullscreen() {
-  if (document.fullscreenElement) await document.exitFullscreen()
-  else await (document.querySelector<HTMLElement>('.player-viewport') ?? document.documentElement).requestFullscreen()
+  if (document.fullscreenElement) return document.exitFullscreen()
+  entering = document.documentElement.requestFullscreen()
+  await entering
+}
+
+/** For a page that plays video: leaving it also leaves fullscreen, unless the app was fullscreen, or on its way there, before. */
+export function usePlayerFullscreen() {
+  useEffect(() => {
+    if (document.fullscreenElement) return
+    const before = entering
+    // The browser may still be on its way in.
+    return () => { if (entering !== before) void entering?.then(() => document.fullscreenElement ? document.exitFullscreen() : undefined).catch(() => {}) }
+  }, [])
 }

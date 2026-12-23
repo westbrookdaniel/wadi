@@ -6,7 +6,7 @@ import { DropdownMenu } from 'radix-ui'
 import { meQuery, profilesQuery } from '@/api/queries'
 import type { Profile } from '@/api/types'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { toast } from '@/components/ui/toast-context'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAfterClose } from '@/hooks/use-after-close'
@@ -17,7 +17,7 @@ import { appNavigationItem } from '@/lib/styles'
 import { cn } from '@/lib/utils'
 import { useAppStore } from '@/store/app-store'
 import { ProfileAvatar } from '../app-shell/profile-avatar'
-import { menuItem, menuPanel, sheetPanel } from './menu-styles'
+import { menuItem, menuPanel } from './menu-styles'
 import { PROFILE_LIMIT, useSignOut, useSwitchProfile } from './use-session'
 
 // The menu is on every page, so what it opens is loaded only when it is opened.
@@ -59,14 +59,13 @@ export function ProfileMenu({ active, tv = false }: { active: boolean; tv?: bool
 
   const menu = tv || phone ? <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild>{button}</DialogTrigger>
-    <DialogContent onCloseAutoFocus={onCloseAutoFocus} showCloseButton={tv} className={tv ? undefined : cn(sheetPanel, 'gap-3')}>
+    <DialogContent onCloseAutoFocus={onCloseAutoFocus} sheet={!tv} className={tv ? undefined : 'gap-3'}>
       <DialogTitle className={tv ? undefined : 'sr-only'}>{name}</DialogTitle><DialogDescription className="sr-only">Switch profile, open settings or sign out.</DialogDescription>
       {tv ? <div className="grid gap-1">{profiles.map(profile => <button key={profile.id} type="button" aria-label={profile.name} aria-pressed={profile.id === activeProfileId} data-tv-default={profile.id === activeProfileId ? '' : undefined} className={cn(menuItem, 'hover:bg-muted')} onClick={run(() => choose(profile))}>{person(profile)}</button>)}{add ? <button type="button" className={cn(menuItem, 'hover:bg-muted')} onClick={run(add.onSelect)}>{line(add)}</button> : null}</div>
         : <div className="flex flex-wrap justify-center gap-y-3 pt-2">{profiles.map(profile => <button key={profile.id} type="button" aria-label={profile.name} aria-pressed={profile.id === activeProfileId} onClick={run(() => choose(profile))} className="grid w-1/4 max-w-[92px] justify-items-center gap-2 rounded-xl p-1.5 text-sm font-medium active:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
           {avatar(profile, cn('size-[60px] text-[26px]', profile.id === activeProfileId && 'ring-2 ring-primary ring-offset-[3px] ring-offset-popover'))}<span className="w-full truncate">{profile.name}</span></button>)}
           {add ? <button type="button" aria-label="Add profile" onClick={run(add.onSelect)} className="grid w-1/4 max-w-[92px] justify-items-center gap-2 rounded-xl p-1.5 text-sm font-medium text-muted-foreground active:bg-muted focus-visible:outline-2 focus-visible:outline-ring"><span className="grid size-[60px] place-items-center rounded-full bg-muted"><Plus className="size-5" aria-hidden="true" /></span>Add</button> : null}</div>}
       <div className="grid gap-1 border-t border-border pt-3">{actions.map(action => <button key={action.label} type="button" className={cn(menuItem, 'min-h-[54px] hover:bg-muted')} onClick={run(action.onSelect)}>{line(action)}</button>)}</div>
-      {tv ? null : <DialogClose className="sr-only focus-visible:not-sr-only">Close</DialogClose>}
     </DialogContent>
   </Dialog> : <DropdownMenu.Root open={open} onOpenChange={setOpen}>
     <Tooltip><TooltipTrigger asChild><DropdownMenu.Trigger asChild>{button}</DropdownMenu.Trigger></TooltipTrigger><TooltipContent side="right">{name}</TooltipContent></Tooltip>

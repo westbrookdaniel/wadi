@@ -27,6 +27,7 @@ export const autoPlaybackSchema = z.object({
   recoveryAttempts: z.number().int().min(1).max(5).default(2),
   startupTimeoutSeconds: z.number().int().min(10).max(120).default(30),
   prefetchNext: z.boolean().default(true),
+  askStillWatching: z.boolean().default(true),
   preferBingeGroup: z.boolean().default(true),
   preferCompatible: z.boolean().default(true),
   learnSourceReliability: z.boolean().default(true),
