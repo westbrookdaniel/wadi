@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 
 const CREATE_LIST_VALUE = '__create_list__'
 
-export function WatchlistAddButton({ media }: { media: MediaPreview }) {
+export function WatchlistAddButton({ media, loadDetails = () => Promise.resolve(media) }: { media: MediaPreview; loadDetails?: () => Promise<MediaPreview> }) {
   const queryClient = useQueryClient()
   const { openDialog } = useDialogManager()
   const lists = useQuery(listsQuery())
@@ -20,7 +20,7 @@ export function WatchlistAddButton({ media }: { media: MediaPreview }) {
   })
 
   const addMutation = useMutation({
-    mutationFn: (listId: string) => addListItem(listId, media),
+    mutationFn: async (listId: string) => addListItem(listId, await loadDetails()),
     onSuccess: async (_item, listId) => {
       await queryClient.invalidateQueries({ queryKey: ['lists', 'episode-library'] })
       await queryClient.invalidateQueries({ queryKey: queryKeys.listItems(listId) })
@@ -41,7 +41,7 @@ export function WatchlistAddButton({ media }: { media: MediaPreview }) {
       }
       const list = await createList(result.name)
       await queryClient.invalidateQueries({ queryKey: queryKeys.lists })
-      await addListItem(list.id, media)
+      await addListItem(list.id, await loadDetails())
       return list.id
     },
     onSuccess: async (listId) => {

@@ -32,6 +32,15 @@ test('episode catalog refresh, outage fallback, provider removal and profile iso
   await request('/api/episodes/series/show');assert.equal(requests,2,'fresh metadata is cached');
   await request('/api/watch-state','PUT',{media_type:'series',media_id:'show',video_id:'b:1',watched:true});
   assert.equal((await request('/api/episodes/series/show')).items[0].watched,true);
+  // The shared answer holds only episodes near today, and never asks an addon itself.
+  const near=new Date(Date.now()-86400000).toISOString().slice(0,10),asked=requests,kept=await db.all('SELECT addon_id,episodes_json FROM episode_catalogs');
+  await db.run("UPDATE episode_catalogs SET episodes_json=?",JSON.stringify([{id:'old',season:1,episode:1,title:'Old',released:'2001-01-01',releasePrecision:'date'},{id:'b:1',season:1,episode:2,title:'New',released:near,releasePrecision:'date'}]));
+  const releases=async()=>(await request('/api/episode-library?releases=1')).items[0];
+  const current=await releases();assert.equal(current.fresh,true);assert.deepEqual(current.episodes.map(item=>[item.id,item.watched]),[['b:1',true]]);
+  await db.run("UPDATE episode_catalogs SET fetched_at='2000-01-01T00:00:00Z'");
+  const old=await releases();assert.equal(old.fresh,false);assert.equal(old.episodes.length,1);
+  await db.run("UPDATE episode_catalogs SET fetched_at=?",new Date().toISOString());assert.equal(requests,asked);
+  for(const row of kept)await db.run('UPDATE episode_catalogs SET episodes_json=? WHERE addon_id=?',row.episodes_json,row.addon_id);
   const profile=await request('/api/profiles','POST',{name:'Second',avatar_key:'avatar-2'},201);
   await request('/api/profiles/select','POST',{profile_id:profile.id});
   assert.equal((await request('/api/episodes/series/show')).items[0].watched,false);

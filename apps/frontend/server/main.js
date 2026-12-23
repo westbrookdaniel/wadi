@@ -87,7 +87,8 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         const token = req.headers.authorization?.replace(/^Bearer /, '');
         if (!token)
             return next(Object.assign(new Error('Sign in to continue'), { status: 401 }));
-        const user = (await get('SELECT users.id,users.email,sessions.profile_id FROM sessions JOIN users ON users.id=sessions.user_id WHERE token_hash=? AND expires_at>? AND users.email_verified_at IS NOT NULL', digest(token), now()));
+        // Resolve the session and the ownership of the requested profile in one round trip.
+        const user = (await get('SELECT users.id,users.email,sessions.profile_id,sessions.expires_at AS session_expires_at,(SELECT profiles.id FROM profiles WHERE profiles.id=? AND profiles.user_id=users.id) AS owned_profile_id FROM sessions JOIN users ON users.id=sessions.user_id WHERE token_hash=? AND expires_at>? AND users.email_verified_at IS NOT NULL', req.get('X-Wadi-Profile') ?? null, digest(token), now()));
         if (!user)
             return next(Object.assign(new Error('Session expired'), { status: 401 }));
         req.user = user;
@@ -101,7 +102,9 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     app.get('/api/server-capabilities', (_req, res) => res.json({ conversion: false }));
     app.get('/api/auth/me', async (req, res) => {
         // Renew active sessions near expiry without writing on every request.
-        await run('UPDATE sessions SET expires_at=? WHERE token_hash=? AND expires_at<?', new Date(Date.now() + sessionDays * 86400000).toISOString(), req.tokenHash, new Date(Date.now() + sessionDays * 86400000 / 2).toISOString());
+        const renewBefore = new Date(Date.now() + sessionDays * 86400000 / 2).toISOString();
+        if (req.user.session_expires_at < renewBefore)
+            await run('UPDATE sessions SET expires_at=? WHERE token_hash=? AND expires_at<?', new Date(Date.now() + sessionDays * 86400000).toISOString(), req.tokenHash, renewBefore);
         res.json({ id: req.user.id, email: req.user.email, active_profile_id: req.user.profile_id });
     });
     app.post('/api/auth/logout', async (req, res) => { (await run('DELETE FROM sessions WHERE token_hash=?', req.tokenHash)); res.sendStatus(204); });
@@ -157,7 +160,12 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     });
     const listView = row => ({ ...row, is_default: row.name.toLowerCase() === 'saved' });
     const ownList = async (req, id) => (await get('SELECT id,name,description,created_at,updated_at FROM lists WHERE id=? AND user_id=? AND profile_id=?', id, req.user.id, req.user.profile_id)) ?? fail(404, 'List not found');
-    app.get('/api/lists', async (req, res) => { (await ensureList(req.user.id, req.user.profile_id)); res.json({ items: (await all('SELECT id,name,description,created_at,updated_at FROM lists WHERE user_id=? AND profile_id=? ORDER BY updated_at DESC', req.user.id, req.user.profile_id)).map(listView) }); });
+    app.get('/api/lists', async (req, res) => {
+        const read = async () => (await all('SELECT id,name,description,created_at,updated_at FROM lists WHERE user_id=? AND profile_id=? ORDER BY updated_at DESC', req.user.id, req.user.profile_id)).map(listView);
+        let items = await read();
+        if (!items.some(list => list.is_default)) { await ensureList(req.user.id, req.user.profile_id); items = await read(); }
+        res.json({ items });
+    });
     app.post('/api/lists', async (req, res) => {
         const b = listInput.parse(req.body), id = randomUUID();
         (await run('INSERT INTO lists(id,user_id,profile_id,name,description) VALUES(?,?,?,?,?)', id, req.user.id, req.user.profile_id, b.name, b.description ?? null));
@@ -177,7 +185,11 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
             res.json(listView((await ownList(req, list.id))));
         });
     const itemView = ({ meta_json, user_id, profile_id, ...row }) => ({ ...row, meta: meta_json ? JSON.parse(meta_json) : null });
-    app.get('/api/lists/:id/items', async (req, res) => { (await ownList(req, req.params.id)); res.json({ items: (await all('SELECT * FROM list_items WHERE list_id=? ORDER BY created_at DESC', req.params.id)).map(itemView) }); });
+    app.get('/api/lists/:id/items', async (req, res) => {
+        (await ownList(req, req.params.id));
+        // Saved metadata can hold every episode of a series; lists only show the summary columns.
+        res.json({ items: (await all('SELECT id,list_id,addon_id,media_type,media_id,video_id,title,poster,release_info,created_at FROM list_items WHERE list_id=? ORDER BY created_at DESC', req.params.id)).map(itemView) });
+    });
     app.post('/api/lists/:id/items', async (req, res) => {
         (await ownList(req, req.params.id));
         const b = z.object({ media_type: identity, media_id: identity, title: identity, video_id: identity.nullable().optional(), addon_id: z.string().nullable().optional(), poster: z.string().nullable().optional(), release_info: z.string().nullable().optional(), meta: z.unknown().optional() }).parse(req.body);

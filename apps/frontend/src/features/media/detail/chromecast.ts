@@ -1,8 +1,10 @@
 /// <reference types="chromecast-caf-sender" />
 import { z } from 'zod'
+import { desktopBridge } from '@/lib/desktop'
 
 export const WADI_CAST_NAMESPACE = 'urn:x-cast:com.wadi'
 const DEFAULT_RECEIVER = 'CC1AD845'
+const SENDER = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1'
 type Listener = (...args: unknown[]) => void
 const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('command'), commandName: z.literal('load'), commandArgs: z.object({ stream: z.object({ url: z.url(), subtitles: z.array(z.object({ id: z.string(), lang: z.string(), url: z.url() })).default([]) }), autoplay: z.boolean(), time: z.number() }) }),
@@ -57,6 +59,12 @@ export class ChromecastTransport {
         if (available && window.cast?.framework) resolve()
         else reject(new Error('Google Cast is unavailable in this browser'))
       }
+      // Only the player casts, so only the player loads the sender. The desktop app has none.
+      if (desktopBridge() || document.querySelector(`script[src="${SENDER}"]`)) return
+      const script = document.createElement('script')
+      script.src = SENDER; script.async = true
+      script.onerror = () => { script.remove(); window.clearTimeout(timeout); reject(new Error('Google Cast is unavailable in this browser')) }
+      document.head.append(script)
     }).then(() => {
       const context = cast.framework.CastContext.getInstance()
       context.addEventListener(cast.framework.CastContextEventType.CAST_STATE_CHANGED, event => this.emit('cast_state_changed', event))

@@ -1,5 +1,3 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { integrationAuth } from "./integration-auth.js";
 import {
@@ -69,6 +67,11 @@ export function addIntegrations(app, options) {
   );
   app.use("/api/mcp", authenticate(resource));
   app.post("/api/mcp", async (req, res) => {
+    // Loaded on first use: no app request needs the MCP SDK during a cold start.
+    const [{ McpServer }, { StreamableHTTPServerTransport }] = await Promise.all([
+      import("@modelcontextprotocol/sdk/server/mcp.js"),
+      import("@modelcontextprotocol/sdk/server/streamableHttp.js"),
+    ]);
     const server = new McpServer({ name: "wadi", version: "1.0.0" });
     const lib = library(req);
     const tool = (name, description, schema, write, destructive, handler) => {

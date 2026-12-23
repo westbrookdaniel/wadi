@@ -6,7 +6,7 @@ import type { episodeCatalogSchema } from '../media/detail/episode-catalog'
 export const defaultReleasePreferences: NewEpisodesPreferences = { showBadges: true, showCalendar: true, days: 14, includeSpecials: false, listId: '' }
 export type TrackedShow = { media_id: string; title: string; poster: string | null }
 export type Release = { show: TrackedShow; episode: z.infer<typeof episodeCatalogSchema>['items'][number] }
-export const ReleaseContext = createContext<{ releases: Release[]; counts: Record<string, number>; loading: boolean; incomplete: boolean; preferences: NewEpisodesPreferences }>({ releases: [], counts: {}, loading: false, incomplete: false, preferences: defaultReleasePreferences })
+export const ReleaseContext = createContext<{ releases: Release[]; counts: Record<string, number>; waiting: boolean; loading: boolean; incomplete: boolean; preferences: NewEpisodesPreferences }>({ releases: [], counts: {}, waiting: false, loading: false, incomplete: false, preferences: defaultReleasePreferences })
 
 export function selectReleases(releases: Release[], preferences: NewEpisodesPreferences, now: number) {
   const start = now - preferences.days * 86400000

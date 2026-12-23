@@ -44,29 +44,50 @@ export function mergeEpisodeSources(sources, watchStates = [], now = Date.now())
   });
 }
 
+const suppliesMetadata = (addon, type, id) => addon.manifest.resources.some(resource => {
+  const name = typeof resource === 'string' ? resource : resource.name;
+  const types = typeof resource === 'string' ? addon.manifest.types : resource.types;
+  const prefixes = typeof resource === 'string' ? addon.manifest.idPrefixes : resource.idPrefixes;
+  return name === 'meta' && types.includes(type) && (!prefixes.length || prefixes.some(prefix => id.startsWith(prefix)));
+});
+// The longest release window a viewer can choose is 90 days back and 7 days ahead.
+const inReleaseWindow = (episode, now) => episode.released && Date.parse(episode.released) >= now - 91 * 86400000 && Date.parse(episode.released) <= now + 8 * 86400000;
+
 export function addEpisodeRoutes(app, { db, userAddons, fetchMetadata, clock = Date.now, ttlMs = 6 * 60 * 60 * 1000 }) {
   const pending = new Map();
+  const isFresh = (cached, addon) => Boolean(cached) && cached.source_version === addon.updated_at && clock() - Date.parse(cached.fetched_at) < ttlMs;
+  // Recent releases for every tracked show from the stored catalogs, without asking an addon.
+  // Shows whose catalogs are missing or old are marked so the client refreshes only those.
+  async function withReleases(req, shows) {
+    if (!shows.length) return shows;
+    const ids = shows.map(show => show.media_id);
+    const [addons, catalogs, states] = [
+      await userAddons(req),
+      await db.all("SELECT * FROM episode_catalogs WHERE user_id=? AND media_type='series' AND media_id=ANY(?)", req.user.id, ids),
+      await db.all("SELECT media_id,video_id,watched,position_seconds,updated_at FROM watch_states WHERE user_id=? AND profile_id=? AND media_type='series' AND media_id=ANY(?)", req.user.id, req.user.profile_id, ids),
+    ];
+    return shows.map(show => {
+      const sources = addons.filter(addon => suppliesMetadata(addon, 'series', show.media_id)).map(addon => ({ addon, cached: catalogs.find(row => row.addon_id === addon.id && row.media_id === show.media_id) }));
+      const known = sources.filter(source => source.cached).map(({ addon, cached }) => ({ addonId: addon.id, episodes: JSON.parse(cached.episodes_json) }));
+      return { ...show, fresh: sources.every(({ addon, cached }) => isFresh(cached, addon)), episodes: mergeEpisodeSources(known, states.filter(state => state.media_id === show.media_id), clock()).filter(episode => inReleaseWindow(episode, clock())) };
+    });
+  }
   app.get('/api/episode-library', async (req, res) => {
     const parsed = z.string().max(512).optional().safeParse(req.query.listId);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid list ID' });
     const params = [req.user.id, req.user.profile_id];
     if (parsed.data) params.push(parsed.data);
     const rows = await db.all(`SELECT DISTINCT ON (media_id) media_id,title,poster FROM list_items WHERE user_id=? AND profile_id=? AND media_type='series' ${parsed.data ? 'AND list_id=?' : ''} ORDER BY media_id,created_at DESC LIMIT 51`, ...params);
-    res.json({ items: rows.slice(0,50), truncated: rows.length > 50 });
+    const shows = rows.slice(0,50);
+    res.json({ items: req.query.releases === '1' ? await withReleases(req, shows) : shows, truncated: rows.length > 50 });
   });
   app.get('/api/episodes/:type/:id', async (req, res) => {
     const { type, id } = req.params;
     if (type !== 'series' || !id || id.length > 512) return res.status(400).json({ error: 'A series ID is required' });
-    const addons = (await userAddons(req)).filter(addon => addon.manifest.resources.some(resource => {
-      const name = typeof resource === 'string' ? resource : resource.name;
-      const types = typeof resource === 'string' ? addon.manifest.types : resource.types;
-      const prefixes = typeof resource === 'string' ? addon.manifest.idPrefixes : resource.idPrefixes;
-      return name === 'meta' && types.includes(type) && (!prefixes.length || prefixes.some(prefix => id.startsWith(prefix)));
-    }));
+    const addons = (await userAddons(req)).filter(addon => suppliesMetadata(addon, type, id));
     const sources = await Promise.all(addons.map(async addon => {
       const cached = await db.get('SELECT * FROM episode_catalogs WHERE user_id=? AND addon_id=? AND media_type=? AND media_id=?', req.user.id, addon.id, type, id);
-      const fresh = cached && cached.source_version === addon.updated_at && clock() - Date.parse(cached.fetched_at) < ttlMs;
-      if (fresh) return { addonId: addon.id, episodes: JSON.parse(cached.episodes_json), fetchedAt: cached.fetched_at, stale: false };
+      if (isFresh(cached, addon)) return { addonId: addon.id, episodes: JSON.parse(cached.episodes_json), fetchedAt: cached.fetched_at, stale: false };
       const key = JSON.stringify([req.user.id, addon.id, type, id, addon.updated_at]);
       if (!pending.has(key)) {
         const fetch = async () => {

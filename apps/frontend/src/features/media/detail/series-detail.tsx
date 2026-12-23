@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { bottomPagePadding, mutedText } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +32,7 @@ type SeriesStep = "episodes" | "streams";
 
 export function SeriesDetailPage({
   media,
+  detailsLoading,
   listAction,
   preferredVideoId,
   preferredSeason,
@@ -39,6 +41,7 @@ export function SeriesDetailPage({
   onPlay,
 }: {
   media: MediaPreview;
+  detailsLoading?: boolean;
   listAction?: React.ReactNode;
   preferredVideoId?: string | null;
   preferredSeason?: string;
@@ -122,6 +125,7 @@ export function SeriesDetailPage({
   return (
     <DetailShell
       media={media}
+      detailsLoading={detailsLoading}
       onBack={onBack}
       sideLabel={
         step === "streams" ? "Available streams" : "Available episodes"
@@ -176,6 +180,8 @@ export function SeriesDetailPage({
               }
             />
           </div>
+        ) : !episodes.length && (episodeCatalog.isLoading || detailsLoading) ? (
+          <EpisodeListSkeleton />
         ) : (
           <EpisodeSelector
             media={media}
@@ -193,6 +199,15 @@ export function SeriesDetailPage({
       {listAction}
       {watchData.error ? <p role="alert" className="text-xs text-destructive">{watchData.error.message}</p> : null}
     </DetailShell>
+  );
+}
+
+function EpisodeListSkeleton() {
+  return (
+    <div className="grid gap-2" data-tv-loading role="status" aria-label="Loading episodes">
+      <Skeleton className="mb-1 h-9 rounded-md" />
+      {Array.from({ length: 7 }, (_, index) => <Skeleton key={index} className="h-[66px] rounded-lg" />)}
+    </div>
   );
 }
 

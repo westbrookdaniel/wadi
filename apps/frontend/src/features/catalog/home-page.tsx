@@ -3,8 +3,7 @@ import { useQueries, useQuery } from '@tanstack/react-query'
 
 import { browseLayoutQuery, catalogsQuery, continueWatchingQuery, listItemsQuery, listsQuery } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
-import { EmptyState, ErrorState, PosterSkeletonRow } from '@/components/status'
-import { Skeleton } from '@/components/ui/skeleton'
+import { EmptyState, ErrorState, HomeSkeleton, PosterSkeletonRow } from '@/components/status'
 import { Button } from '@/components/ui/button'
 import { pageStack } from '@/lib/styles'
 
@@ -49,6 +48,8 @@ export function HomePage({
   const showContinueWatching = hasContinueWatching && rows.some(row => row.kind === 'continue')
   const hasWatchlistContent = Object.values(listItemsByListId).some((items) => items.length > 0)
   const listItemsError = listItems.find((query) => query.error)?.error ?? null
+  // One message is enough: these fail together when the server cannot be reached.
+  const error = catalogs.error ?? continueWatching.error ?? lists.error ?? browseLayout.error ?? listItemsError
   const isLoading =
     catalogs.isLoading ||
     continueWatching.isLoading ||
@@ -59,7 +60,7 @@ export function HomePage({
 
   if (tvMode) return <div className="tv-home">
     <header><p className="tv-eyebrow">Your next watch</p><h1>Make yourself comfortable.</h1></header>
-    {catalogs.error || continueWatching.error || lists.error || browseLayout.error || listItemsError ? <ErrorState error={catalogs.error ?? continueWatching.error ?? lists.error ?? browseLayout.error ?? listItemsError} /> : null}
+    {error ? <ErrorState error={error} /> : null}
     {isLoading ? <div data-tv-loading role="status"><PosterSkeletonRow /><p>Loading your library…</p></div> : null}
     {showSetup ? <EmptyState title="Your library starts here" body="Add a catalog in Settings to start browsing." action={<Button onClick={onOpenSettings}>Open Settings</Button>} /> : null}
     {!isLoading && !showSetup ? <BrowseSections rows={[...rows.filter(row => row.kind === 'continue'), ...rows.filter(row => row.kind !== 'continue')]} continueItems={continueItems} listItemsByListId={listItemsByListId} onOpenMedia={onOpenMedia} /> : null}
@@ -67,17 +68,10 @@ export function HomePage({
 
   return (
     <div className={pageStack}>
-      {catalogs.error ? <ErrorState error={catalogs.error} /> : null}
-      {continueWatching.error ? <ErrorState error={continueWatching.error} /> : null}
-      {lists.error ? <ErrorState error={lists.error} /> : null}
-      {browseLayout.error ? <ErrorState error={browseLayout.error} /> : null}
-      {listItemsError ? <ErrorState error={listItemsError} /> : null}
+      {error ? <ErrorState error={error} /> : null}
 
       {isLoading ? (
-        <div aria-label="Loading home page" className="grid gap-6">
-          <div className="home-top"><Skeleton className="min-h-[420px] max-[600px]:min-h-[400px] rounded-[14px]" /><Skeleton className="min-h-[420px] rounded-[14px] max-[1000px]:hidden" /></div>
-          <div className="grid gap-6"><Skeleton className="h-12 w-36" /><PosterSkeletonRow /></div>
-        </div>
+        <HomeSkeleton />
       ) : null}
       {showSetup ? (
         <EmptyState
