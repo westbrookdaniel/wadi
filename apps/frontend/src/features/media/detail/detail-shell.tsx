@@ -7,7 +7,7 @@ import type { MediaPreview } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { mutedText, pagePadding } from "@/lib/styles";
-import { cn } from "@/lib/utils";
+import { cn, mediaTypeLabel } from "@/lib/utils";
 
 export function DetailShell({
   media,
@@ -51,7 +51,8 @@ export function DetailShell({
 
           <section
             className={cn(
-              "mt-auto grid grid-cols-[minmax(90px,160px)_minmax(0,1fr)] items-end gap-6 max-[1100px]:grid-cols-1",
+              "mt-auto grid items-end gap-6 max-[1100px]:grid-cols-1",
+              media.poster && "grid-cols-[minmax(90px,160px)_minmax(0,1fr)]",
             )}
           >
             {media.poster ? (
@@ -67,7 +68,7 @@ export function DetailShell({
                 {media.name}
               </h2>
               <p className={cn("m-0 max-w-[680px] text-sm leading-6", mutedText)}>
-                {[media.type, media.releaseInfo].filter(Boolean).join(" • ")}
+                {[mediaTypeLabel(media.type), media.releaseInfo].filter(Boolean).join(" • ")}
               </p>
               {!media.description && detailsLoading ? <Skeleton className="h-12 max-w-[680px] rounded-lg" /> : <p className={cn("m-0 max-w-[680px] text-sm leading-6", mutedText)}>
                 {media.description ?? "No description available."}

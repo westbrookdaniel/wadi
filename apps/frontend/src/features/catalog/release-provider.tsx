@@ -39,5 +39,5 @@ export function ReleaseProvider({ children, enabled }: { children: ReactNode; en
   const releases = selectReleases(queries.flatMap((query, index) => (query.data && (!shows[index].fresh || query.dataUpdatedAt > library.dataUpdatedAt) ? query.data.items : shows[index].episodes).map(episode => ({ show: shows[index], episode }))), preferences, now)
   const counts: Record<string, number> = {}
   if (preferences.showBadges) for (const { show, episode } of releases) if (episode.releaseState === 'released' && !episode.watched) counts[show.media_id] = (counts[show.media_id] ?? 0) + 1
-  return <ReleaseContext value={{ releases, counts, preferences, waiting: library.isLoading || shows.some((show, index) => !show.fresh && !show.episodes.length && queries[index].isPending), loading: library.isFetching || queries.some(query => query.isFetching), incomplete: Boolean(library.error || library.data?.truncated || queries.some(query => query.error || query.data?.stale)) }}>{children}</ReleaseContext>
+  return <ReleaseContext value={{ releases, counts, preferences, waiting: library.isLoading || shows.some((show, index) => !show.fresh && !show.episodes.length && queries[index].isPending), incomplete: Boolean(library.error || library.data?.truncated || queries.some(query => query.error || query.data?.stale)) }}>{children}</ReleaseContext>
 }

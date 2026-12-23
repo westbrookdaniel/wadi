@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
-type ToastContextValue = { toast: (input: { title: string }) => void }
+export type ToastInput = { title: string; action?: { label: string; onClick: () => void } }
+type ToastContextValue = { toast: (input: ToastInput) => void }
 export const ToastContext = createContext<ToastContextValue | null>(null)
 
 export function useToast() {

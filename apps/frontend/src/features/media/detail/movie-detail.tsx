@@ -8,7 +8,7 @@ import { DetailShell } from './detail-shell'
 import { DetailStreamControls } from './detail-stream-controls'
 import type { PlaybackTarget, PlayableStream } from './types'
 import { useWatchToggle } from './use-watch-toggle'
-import { WatchedButton } from './watch-state'
+import { WatchDataError, WatchedButton } from './watch-state'
 
 export function MovieDetailPage({
   media,
@@ -60,13 +60,15 @@ export function MovieDetailPage({
       {media.type === 'movie' ? (
         <WatchedButton
           watched={watchState.watched}
-          isPending={toggleWatched.isPending || watchData.isLoading || watchData.isError}
+          isPending={toggleWatched.isPending || watchData.isLoading}
+          disabled={watchData.isError}
           onClick={() => toggleWatched.mutate(!watchState.watched)}
         />
       ) : null}
       {listAction}
       </div>
-      {toggleWatched.error || watchData.error ? <p role="alert" className="text-xs text-destructive">{(toggleWatched.error ?? watchData.error)?.message}</p> : null}
+      {toggleWatched.error ? <p role="alert" className="text-xs text-destructive">{toggleWatched.error.message}</p> : null}
+      {watchData.error ? <WatchDataError error={watchData.error} onRetry={() => void watchData.refetch()} /> : null}
     </DetailShell>
   )
 }

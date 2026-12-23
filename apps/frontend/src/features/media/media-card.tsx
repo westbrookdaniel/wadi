@@ -3,7 +3,7 @@ import { ReleaseContext } from '../catalog/release-feed'
 import type { ListItem, MediaPreview } from '@/api/types'
 
 import { Artwork } from '@/components/artwork'
-import { cn } from '@/lib/utils'
+import { cn, mediaTypeLabel } from '@/lib/utils'
 
 type CardMedia = MediaPreview | ListItem
 
@@ -23,7 +23,7 @@ export function MediaCard({
   const { counts } = useContext(ReleaseContext)
   const count = counts['name' in media ? media.id : media.media_id] ?? 0
   const title = 'name' in media ? media.name : media.title
-  const type = ('type' in media ? media.type : media.media_type)  === 'series' ? 'Series' : 'Movies'
+  const type = mediaTypeLabel('type' in media ? media.type : media.media_type)
   const poster = media.poster ?? undefined
   const release = 'name' in media ? media.releaseInfo : media.release_info
 

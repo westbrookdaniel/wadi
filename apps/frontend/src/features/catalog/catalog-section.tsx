@@ -11,6 +11,7 @@ import { EmptyState, ErrorState, PosterSkeletonRow } from "@/components/status";
 import { MediaCard } from "@/features/media/media-card";
 import { contentSection, mutedText, sectionAction, sectionHeading } from "@/lib/styles";
 import { MediaRow } from "@/components/media-row";
+import { cn } from "@/lib/utils";
 
 export function CatalogSection({
   entry,
@@ -58,7 +59,7 @@ export function CatalogSection({
           <h2 className="m-0 flex items-center gap-2 tracking-normal">
             <span>{title}</span>
           </h2>
-          <p className={mutedText}>{entry.addon_name}</p>
+          <p className={cn("m-0 text-sm", mutedText)}>{entry.addon_name}</p>
         </div>
         {seeAll ? <Link to="/discover" search={seeAll} aria-label={`See all ${title} from ${entry.addon_name}`} className={sectionAction}>See all<ArrowRight className="size-3.5" aria-hidden="true" /></Link> : null}
       </div>

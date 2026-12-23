@@ -25,7 +25,7 @@ export function DetailShellSkeleton({ onBack }: { onBack: () => void }) {
           <section className="mt-auto grid grid-cols-[minmax(90px,160px)_minmax(0,1fr)] items-end gap-6 max-[1100px]:grid-cols-1">
             <Skeleton className="aspect-[2/3] w-full rounded-lg shadow-[0_28px_80px_hsl(0_0%_0%/28%)] max-[1100px]:w-[140px] max-[800px]:hidden" />
             <div className="grid gap-[18px]">
-              <Skeleton className="h-[clamp(3rem,8vw,6rem)] w-[min(520px,100%)] rounded-lg" />
+              <Skeleton className="h-[clamp(2rem,3.25vw,3.1rem)] w-[min(420px,100%)] rounded-lg" />
               <Skeleton className="h-4 w-[min(260px,70%)] rounded-full" />
               <div className="grid max-w-[680px] gap-2.5">
                 <Skeleton className="h-4 w-full rounded-full" />
@@ -33,25 +33,43 @@ export function DetailShellSkeleton({ onBack }: { onBack: () => void }) {
                 <Skeleton className="h-4 w-[64%] rounded-full" />
               </div>
               <div className="flex flex-wrap gap-2">
-                <Skeleton className="h-9 w-28 rounded-full" />
-                <Skeleton className="h-9 w-32 rounded-full" />
+                <Skeleton className="h-9 w-28 rounded-lg" />
+                <Skeleton className="h-9 w-32 rounded-lg" />
               </div>
             </div>
           </section>
         </div>
 
         <aside
-          className={cn(
-            "grid h-[calc(100svh)] content-start gap-3.5 overflow-hidden border-l border-border bg-card/30 max-[800px]:h-auto max-[800px]:border-l-0 max-[800px]:border-t",
-            pagePadding,
-            "pb-0",
-          )}
+          className="flex h-svh min-w-0 flex-col gap-4 overflow-hidden border-l border-border bg-card/30 p-6 max-[800px]:h-auto max-[800px]:min-h-[60svh] max-[800px]:border-l-0 max-[800px]:border-t"
           aria-label="Loading detail sidebar"
         >
-          <Skeleton className="h-8 w-[56%] rounded-full" />
-          {Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-20 rounded-lg" />)}
+          <Skeleton className="h-5 w-24 rounded-full" />
+          <StreamListSkeleton />
         </aside>
       </div>
     </div>
   );
+}
+
+export function StreamListSkeleton({ count = 5 }: { count?: number }) {
+  return (
+    <div
+      className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden"
+      role="status"
+      data-tv-loading aria-label="Loading streams"
+    >
+      <Skeleton className="h-10 w-full shrink-0 rounded-lg" />
+      <Skeleton className="h-4 w-40 shrink-0 rounded-full" />
+      <div className="grid gap-2 pr-1">
+      {Array.from({ length: count }).map((_, index) => (
+        <div className="grid h-[92px] content-center gap-2.5 rounded-lg border border-border bg-card/70 p-2.5" key={index}>
+          <Skeleton className="h-4 w-[62%] rounded-full" />
+          <Skeleton className="h-4 w-full rounded-full" />
+          <Skeleton className="h-3 w-[46%] rounded-full" />
+        </div>
+      ))}
+      </div>
+    </div>
+  )
 }

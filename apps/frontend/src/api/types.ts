@@ -154,6 +154,8 @@ export type WatchStateRequest = {
   media_id: string
   video_id?: string | null
   watched: boolean
+  /** Restores the saved place; left out, the server keeps it. */
+  position_seconds?: number
 }
 
 export type StreamInfo = {

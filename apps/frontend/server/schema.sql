@@ -112,6 +112,8 @@ CREATE TABLE IF NOT EXISTS desktop_codes (code_hash TEXT PRIMARY KEY, user_id TE
 ALTER TABLE watch_states ADD COLUMN IF NOT EXISTS last_stream_url TEXT;
 ALTER TABLE watch_states ADD COLUMN IF NOT EXISTS recommended_stream_url TEXT;
 ALTER TABLE watch_states ADD COLUMN IF NOT EXISTS recommended_stream_signature TEXT;
+-- Hides a title from Continue Watching without losing its place; the next saved progress clears it.
+ALTER TABLE watch_states ADD COLUMN IF NOT EXISTS dismissed_at TEXT;
 ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS player_prefs_json TEXT NOT NULL DEFAULT '{}';
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TEXT;
