@@ -353,7 +353,7 @@ describe('are you still watching', () => {
   })
   it('starts counting again when someone touches anything', async () => {
     watch('c3'); await playing(/^Orchard/); endAfter(2); await playing(/^Signal/)
-    fireEvent.pointerMove(document.body); at(HOUR); act(() => endProgramme()); await playing(/^Tides/)
+    fireEvent.pointerDown(document.body); at(HOUR); act(() => endProgramme()); await playing(/^Tides/)
   })
   it('goes on by itself while the setting is off', async () => {
     useAutoPlayback.getState().update({ askStillWatching: false })

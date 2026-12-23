@@ -23,14 +23,28 @@ it('can look ahead to when something would start', () => {
 it('never asks while the setting is off', () => {
   vi.advanceTimersByTime(30 * HOUR); expect(shouldAsk({ ...defaultAutoPlayback, askStillWatching: false })).toBe(false)
 })
-it.each(['pointerDown', 'pointerMove', 'keyDown', 'wheel'] as const)('starts the wait again on %s, even when something else handles it', event => {
+/** A mouse reported at these places, one after the other, on the way across the screen. */
+const move = (...places: number[]) => { for (const screenX of places) fireEvent.pointerMove(document.body, { screenX, screenY: 50 }) }
+it.each(['pointerDown', 'keyDown', 'wheel'] as const)('starts the wait again on %s, even when something else handles it', event => {
   const stop = (caught: Event) => caught.stopImmediatePropagation()
-  const names = ['pointerdown', 'pointermove', 'keydown', 'wheel']
+  const names = ['pointerdown', 'keydown', 'wheel']
   for (const name of names) window.addEventListener(name, stop, true)
   vi.advanceTimersByTime(4 * HOUR); fireEvent[event](document.body)
   for (const name of names) window.removeEventListener(name, stop, true)
   expect(shouldAsk(defaultAutoPlayback)).toBe(false)
   vi.advanceTimersByTime(3 * HOUR); expect(shouldAsk(defaultAutoPlayback)).toBe(true)
+})
+it('starts the wait again when the mouse is moved, but not when it only rests there', () => {
+  vi.advanceTimersByTime(4 * HOUR)
+  move(500, 500, 501, 499, 500); expect(shouldAsk(defaultAutoPlayback)).toBe(true)
+  // The pointer turns up somewhere else, as when a screen is unplugged.
+  vi.advanceTimersByTime(1100); move(900, 900); expect(shouldAsk(defaultAutoPlayback)).toBe(true)
+  move(905, 912); expect(shouldAsk(defaultAutoPlayback)).toBe(false)
+})
+it('does not take a key that is held down for someone being there', () => {
+  vi.advanceTimersByTime(4 * HOUR)
+  fireEvent.keyDown(document.body, { key: 'ArrowUp', repeat: true }); expect(shouldAsk(defaultAutoPlayback)).toBe(true)
+  fireEvent.keyDown(document.body, { key: 'ArrowUp' }); expect(shouldAsk(defaultAutoPlayback)).toBe(false)
 })
 it('does not take what the page does by itself for input', () => {
   render(<button>Play</button>)
