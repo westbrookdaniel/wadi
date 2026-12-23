@@ -38,7 +38,7 @@ export function SourceDrawer(props: Props) {
   const sheet = useMediaQuery('(max-width: 800px) and (orientation: portrait)')
   return <Dialog modal={false} open={props.open} onOpenChange={props.onOpenChange}>
     {/* The video beside it stays in use, so pressing that doesn't close this. */}
-    <ReturnFocusDialogContent className="dark player-sheet source-drawer" sheet={sheet} showCloseButton={false} onInteractOutside={event => event.preventDefault()}>
+    <ReturnFocusDialogContent data-beside="" className="dark player-sheet source-drawer" sheet={sheet} showCloseButton={false} onInteractOutside={event => event.preventDefault()}>
       <Contents {...props} />
     </ReturnFocusDialogContent>
   </Dialog>

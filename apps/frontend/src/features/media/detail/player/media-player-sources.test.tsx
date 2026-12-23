@@ -78,6 +78,17 @@ it('offers the sources beside the video, with the one playing first and a fix th
   view.unmount(); view.client.clear()
 })
 
+it('keeps the player\'s keys working beside the open sources, but not from inside them', async () => {
+  const view = show()
+  await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ url: sources[0].url })))
+  fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
+  const drawer = await screen.findByRole('dialog', { name: 'Sources' })
+  mocks.update.mockClear()
+  fireEvent.keyDown(drawer, { code: 'KeyK', key: 'k' }); expect(mocks.update).not.toHaveBeenCalled()
+  fireEvent.keyDown(document.body, { code: 'KeyK', key: 'k' }); expect(mocks.update).toHaveBeenCalledOnce()
+  view.unmount(); view.client.clear()
+})
+
 it('starts the next episode with one source, without waiting for every addon', async () => {
   useAutoPlayback.getState().update({ autoplayNext: true, preferredResolution: 1080 })
   mocks.time = 1000

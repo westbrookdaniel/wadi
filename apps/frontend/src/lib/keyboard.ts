@@ -5,10 +5,11 @@ export function isTextEntry(element: Element): element is HTMLInputElement | HTM
     !element.readOnly && ['text', 'search', 'password', 'email', 'url', 'tel', 'number'].includes(element.type)
 }
 
+/** A dialog with `data-beside` leaves the page next to it in use, so it only keeps the keys pressed inside it. */
 export function isShortcutBlocked(event: KeyboardEvent) {
   return event.defaultPrevented || event.isComposing ||
-    Boolean(document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]')) ||
-    event.target instanceof Element && Boolean(event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="slider"]'))
+    Boolean(document.querySelector('[role="dialog"]:not([data-beside]), [role="alertdialog"], [role="listbox"], [role="menu"]')) ||
+    event.target instanceof Element && Boolean(event.target.closest('[role="dialog"], input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="slider"]'))
 }
 
 let entering: Promise<void> | undefined

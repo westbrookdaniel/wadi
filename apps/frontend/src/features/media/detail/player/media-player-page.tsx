@@ -144,7 +144,8 @@ export function MediaPlayerPage({
   const rankedSources = useMemo(() => rankStreams(currentSources.data, autoSettings, rankingContext), [currentSources.data, autoSettings, rankingContext])
   const eligibleSources = useMemo(() => rankedSources.filter(row => row.eligible).map(row => row.stream), [rankedSources])
   const sourceCandidates = useMemo(() => eligibleSources.filter(candidate => quality === null || parseStreamMetadata(candidate).resolution.value === quality), [eligibleSources, quality])
-  const describedStream = currentSources.data.find(candidate => candidate.url === streamUrl) ?? activeStream
+  // Two addons can give the same link under different names.
+  const describedStream = currentSources.data.includes(activeStream) ? activeStream : currentSources.data.find(candidate => candidate.url === streamUrl) ?? activeStream
   const externalPreferences = useQuery(playbackPreferencesQuery)
   const desktop = desktopBridge()
   const conversionEnabled = useDeviceStore(state => state.conversionEnabled)
@@ -1156,7 +1157,7 @@ export function PlayerChrome({
             />
           </div>
 
-            <div className="ml-auto flex items-center gap-1 @max-[580px]:col-span-3 @max-[580px]:col-start-1 @max-[580px]:row-start-2 @max-[580px]:w-full @max-[580px]:justify-between @max-[580px]:gap-0">
+            <div className="ml-auto flex items-center gap-1 @max-[580px]:col-span-3 @max-[580px]:col-start-1 @max-[580px]:row-start-2 @max-[580px]:w-full @max-[580px]:justify-between @max-[580px]:gap-0 @max-[320px]:flex-wrap @max-[320px]:justify-start">
               {!castConnected ? <>
               <div className="relative">
                 <TooltipButton label="Playback speed">

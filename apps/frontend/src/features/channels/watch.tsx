@@ -185,7 +185,7 @@ function Overlay({ player, tuned, channel, startAt, finishRemaining, send, onNot
   return <>
     {!begun ? <Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} /> : null}
     <ChannelList {...shared} open={shared.surfing.listOpen} />
-    {ready ? <div data-visible={controlsVisible} className="pointer-events-none absolute inset-x-6 bottom-[112px] z-[6] flex items-end justify-between gap-4 opacity-0 transition-opacity duration-200 data-[visible=false]:invisible data-[visible=true]:opacity-100 max-[620px]:inset-x-4 max-[620px]:bottom-[150px]">
+    {ready ? <div data-visible={controlsVisible} className="pointer-events-none absolute inset-x-6 bottom-[var(--player-controls-height)] z-[6] flex items-end justify-between gap-4 opacity-0 transition-opacity duration-200 data-[visible=false]:invisible data-[visible=true]:opacity-100 max-[620px]:inset-x-4">
       <div className={cn('pointer-events-auto flex flex-wrap items-center gap-2', shared.surfing.listOpen && 'invisible')}>
         <span className="mr-1 text-sm font-medium text-white/85 tabular-nums">{clockTime(now, { period: true })}</span>
         <Button className="bg-white/15 text-white hover:bg-white/25" onClick={shared.surfing.openList}><Tv aria-hidden="true" /> Channels</Button>
