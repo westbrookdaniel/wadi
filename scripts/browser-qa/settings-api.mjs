@@ -69,7 +69,7 @@ export function createSettingsApi(name = 'settings') {
       case 'GET /api/picks': case 'POST /api/picks/refresh': return ok({ day: '2030-01-01', stale: false, items: picks });
       case 'GET /api/channels': case 'POST /api/channels/refresh': return ok({ now: Math.floor(Date.now() / 1000), ready: state.layouts[current]?.madeForYou?.channels ?? true, pending: 0, channels: [] });
       case 'GET /api/settings/browse-layout': return ok(state.layouts[current] ?? { pages: { home: { order: [], hidden: [] } } });
-      case 'PUT /api/settings/browse-layout': state.layouts[current] = body; return ok(body);
+      case 'PUT /api/settings/browse-layout': state.layouts[current] = { ...body, madeForYou: body.madeForYou ?? state.layouts[current]?.madeForYou }; return ok(state.layouts[current]);
       case 'GET /api/settings/introdb': return ok({ enabled: state.skip[current] ?? state.introdb });
       case 'PUT /api/settings/introdb': state.skip[current] = body.enabled; return ok({ enabled: body.enabled });
       case 'GET /api/settings/playback': return ok(state.preferences);
@@ -87,7 +87,12 @@ export function createSettingsApi(name = 'settings') {
     if (found = match('(GET|PUT|DELETE) /api/profiles/([^/]+)/(playback-settings|subtitle-style)')) {
       const [, , id, kind] = found, store = kind === 'subtitle-style' ? state.styles : state.playback;
       if (!state.profiles.some(item => item.id === id)) return fail(404, 'Profile not found');
-      if (method === 'PUT') store[id] = body; if (method === 'DELETE') delete store[id];
+      if (kind === 'playback-settings' && method === 'PUT') {
+        // The server's own rules: older apps leave out `preset`, and picking by marker needs a marker.
+        if (body.enabled && body.cachedMode !== 'any' && !body.cachedIndicator.trim()) return fail(400, 'Enter a cached indicator');
+        store[id] = { ...body, preset: 'preset' in body ? body.preset : store[id]?.preset ?? null };
+      } else if (method === 'PUT') store[id] = body;
+      if (method === 'DELETE') delete store[id];
       return ok({ [kind === 'subtitle-style' ? 'style' : 'settings']: store[id] ?? null });
     }
     if (found = match('(PUT|DELETE) /api/profiles/([^/]+)')) {

@@ -414,7 +414,6 @@ select {
 @media (max-width: 800px) { .app-page { --page-gutter: 22px; } }
 @media (prefers-reduced-motion: reduce) { .route-arrival, .featured-film-slide { animation: none; } }
 
-
 /* A translucent edge: an opaque light line over dark artwork leaves a dark fringe outside each rounded corner. */
 .featured-film::after, .media-card-item > button::after { content: ''; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 1px var(--artwork-edge); border-radius: inherit; z-index: 2; }
 

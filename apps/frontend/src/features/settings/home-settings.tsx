@@ -35,7 +35,8 @@ function HomeForm({ saved, candidates }: { saved: BrowseLayout; candidates: Brow
   const { value: layout, change } = useAutosave(JSON.stringify(['home', authRevision, profileId]), useMemo(() => normalizeBrowseLayout(saved), [saved]), async next => {
     const before = client.getQueryData<BrowseLayout>(key)
     await client.cancelQueries({ queryKey: key })
-    const result = normalizeBrowseLayout(await updateBrowseLayout(next, profileId))
+    // The server keeps the last switches when they are left out, so Undo and Reset have to name them.
+    const result = normalizeBrowseLayout(await updateBrowseLayout({ ...next, madeForYou: { search: true, channels: true, ...next.madeForYou } }, profileId))
     await client.cancelQueries({ queryKey: key })
     client.setQueryData(key, result)
     // The guide is made again without, or with, the ready-made channels.
@@ -47,7 +48,7 @@ function HomeForm({ saved, candidates }: { saved: BrowseLayout; candidates: Brow
   const hero = { hidden: false, source: 'auto', rotate: true, ...layout.hero }
   const sources = candidates.filter(row => row.kind === 'catalog' || row.kind === 'watchlist')
   const madeForYou = readMadeForYou(layout), choose = (choice: Partial<MadeForYou>) => change(Object.keys(choice)[0], current => writeMadeForYou(current, choice))
-  const missing = !['auto', 'first'].includes(hero.source) && !sources.some(row => row.key === hero.source)
+  const missing = !hero.hidden && !['auto', 'first'].includes(hero.source) && !sources.some(row => row.key === hero.source)
   const page = layout.pages.home
   const ordered = resolveOrderedBrowseRows(candidates, page)
   const rows = [...ordered.filter(row => row.kind === 'continue'), ...ordered.filter(row => row.kind !== 'continue')]

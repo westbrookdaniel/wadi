@@ -9,6 +9,7 @@ import type { BrowseLayout, CatalogEntry, Pick, Picks } from '@/api/types'
 import { createDefaultBrowseLayout, normalizeBrowseLayout } from '@/features/catalog/browse-layout'
 import { HomePage } from '@/features/catalog/home-page'
 import { SearchPage } from '@/features/catalog/search-page'
+import { toast, useToastStore } from '@/components/ui/toast-context'
 import { useDeviceStore } from '@/store/device-store'
 
 import { readMadeForYou, useMadeForYou, writeMadeForYou } from './preferences'
@@ -213,8 +214,11 @@ describe('Made for you settings', () => {
     serve({ layout: { hero: { hidden: false, source: 'watchlist:1', rotate: false } } })
     function Probe() { const { choices, update } = useMadeForYou(); return <button onClick={() => update({ channels: false })}>{JSON.stringify(choices)}</button> }
     show(<Probe />)
+    // Undo from Settings holds the whole layout, so it would take this change back too.
+    toast({ title: 'Saved', kind: 'setting', action: { label: 'Undo', onClick: () => {} } })
     await userEvent.click(await screen.findByText(/watchlist:1/))
     await waitFor(() => expect(screen.getByRole('button')).toHaveTextContent('"channels":false'))
     expect(api).toHaveBeenCalledWith('/api/settings/browse-layout', expect.objectContaining({ method: 'PUT', body: expect.objectContaining({ hero: { hidden: false, source: 'watchlist:1', rotate: false }, madeForYou: { search: true, channels: false } }) }))
+    expect(useToastStore.getState().items).toEqual([])
   })
 })

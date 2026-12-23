@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { browseLayoutQuery, queryKeys, updateBrowseLayout } from '@/api/queries'
 import type { BrowseLayout } from '@/api/types'
 import { normalizeBrowseLayout } from '@/features/catalog/browse-layout'
+import { dismissSettingActions } from '@/components/ui/toast-context'
 import { flushAutosaves } from '@/lib/autosave'
 
 /**
@@ -44,6 +45,8 @@ export function useMadeForYou() {
     mutationFn: async (change: Partial<MadeForYou>) => {
       // A change made in Settings a moment ago may still be on its way; build on it.
       await flushAutosaves()
+      // Undo there puts back the whole layout, and this change with it.
+      dismissSettingActions()
       return updateBrowseLayout(writeMadeForYou(normalizeBrowseLayout(await queryClient.fetchQuery(browseLayoutQuery())), change))
     },
     onSuccess: saved => queryClient.setQueryData(queryKeys.browseLayout, saved),

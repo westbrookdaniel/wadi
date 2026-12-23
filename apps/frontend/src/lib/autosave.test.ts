@@ -134,6 +134,43 @@ it('flushes when the app is hidden', async () => {
   await waiting[0].ok()
 })
 
+it('sends a change that is queued behind a slow save when the page is closing', async () => {
+  const { waiting, save } = server(), { result } = open(save)
+  act(() => result.current.change('size', () => 2)); act(() => result.current.change('size', () => 3))
+  window.dispatchEvent(new Event('pagehide')); window.dispatchEvent(new Event('pagehide'))
+  expect(save.mock.calls).toEqual([[2], [3]])
+  // The page came back after all.
+  await waiting[1].ok(); await waiting[0].ok()
+  await waiting[2]?.ok()
+  expect(result.current.value).toBe(3)
+})
+
+it('drops an Undo that would also take back a newer change from elsewhere', async () => {
+  const { waiting, save } = server(), { result, rerender } = open(save)
+  act(() => result.current.change('size', () => 2))
+  await waiting[0].ok()
+  rerender({ value: 2 })
+  expect(toasts()).toHaveLength(1)
+  rerender({ value: 7 })
+  expect(toasts()).toEqual([])
+  expect(result.current.value).toBe(7)
+})
+
+it('offers no Undo or retry once another profile is open, but still reports a failure', async () => {
+  const { waiting, save } = server(), { result } = open(save)
+  useAppStore.setState({ activeProfileId: 'one' })
+  act(() => result.current.change('size', () => 2))
+  useAppStore.setState({ activeProfileId: 'two' })
+  await waiting[0].ok()
+  expect(toasts()).toEqual([])
+  useAppStore.setState({ activeProfileId: 'one' })
+  act(() => result.current.change('size', () => 3))
+  useAppStore.setState({ activeProfileId: 'two' })
+  await waiting[1].fail()
+  expect(toasts()).toMatchObject([{ tone: 'error' }]); expect(toasts()[0].action).toBeUndefined()
+  useAppStore.setState({ activeProfileId: null })
+})
+
 it('never sends a waiting change once another account is signed in', async () => {
   const { save } = server(), { result } = open(save)
   act(() => result.current.change('size', () => 2, TYPING_DELAY))

@@ -19,8 +19,6 @@ export const compactHeader = "min-h-11 [&_h1]:text-[clamp(1.8rem,4vw,3.4rem)]";
 
 export const mutedText = "text-muted-foreground";
 
-export const dangerText = "text-destructive";
-
 export const mediaGrid =
   "media-grid grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3.5 max-[800px]:grid-cols-[repeat(auto-fill,minmax(96px,1fr))] max-[800px]:gap-x-2 max-[800px]:gap-y-4";
 

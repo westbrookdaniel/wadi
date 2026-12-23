@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { captionStyle } from '@/features/media/detail/player/caption-style'
 import { initialLocalPlaybackState } from '@/features/media/detail/player/state'
-import { useAutoPlayback } from '@/store/auto-playback'
+import { defaultAutoPlayback, useAutoPlayback } from '@/store/auto-playback'
 import { useDeviceStore } from '@/store/device-store'
 import { useSourceHistory } from '@/store/source-history'
 import { createSettingsApp, installDesktop, onPhone, resetSettingsApp } from '@/test/settings-app'
@@ -34,6 +34,31 @@ describe('Playback and Fine tuning', () => {
     // Undone all the way: the profile follows this device again.
     expect(app.api.state.playback).toEqual({})
     expect(useAutoPlayback.getState().settings.enabled).toBe(false)
+  })
+  it('works for an account that saved a rule without a marker, and Undo removes the preset again', async () => {
+    const app = createSettingsApp(request), before = { ...defaultAutoPlayback, maxResolution: 1440, cachedMode: 'only', cachedIndicator: '' }
+    const saved = () => (app.api.state.playback as Record<string, object>)['qa-profile']
+    app.api.state.playback = { 'qa-profile': before }
+    await app.open('/settings/playback')
+    expect(saved()).toBe(before)
+    await userEvent.click(await screen.findByRole('radio', { name: 'Best picture' }))
+    await waitFor(() => expect(saved()).toMatchObject({ preset: 'best', enabled: true, cachedMode: 'only', cachedIndicator: '⚡' }))
+    await undo()
+    await waitFor(() => expect(saved()).toEqual(before))
+    await app.go('/settings/playback/fine-tuning')
+    await userEvent.click(await toggle('Pick a source for me'))
+    await waitFor(() => expect(saved()).toMatchObject({ enabled: true, cachedIndicator: '⚡' }))
+  })
+  it('keeps the page when only refreshing it fails', async () => {
+    const app = createSettingsApp(request)
+    await app.open('/settings/playback')
+    await screen.findByRole('radio', { name: 'Balanced' })
+    let asked = false
+    app.before(call => { if (call.path === playback) { asked = true; throw new Error('offline') } })
+    fireEvent.focus(window)
+    await waitFor(() => expect(asked).toBe(true))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+    expect(screen.getByRole('radio', { name: 'Balanced' })).toBeInTheDocument()
   })
   it('marks changed options, resets one, then all', async () => {
     const app = createSettingsApp(request)
@@ -174,6 +199,40 @@ describe('Home', () => {
     await waitFor(() => expect(saved()).toMatchObject({ hero: { hidden: false, source: 'first' }, madeForYou: { search: false, channels: false } }))
     await undo()
     await waitFor(() => expect(saved()).toMatchObject({ madeForYou: { search: false, channels: true } }))
+  })
+  it('turns Search and channels back on with Undo and with Reset', async () => {
+    const app = createSettingsApp(request), saved = () => (app.api.state.layouts as Record<string, object>)['qa-profile']
+    await app.open('/settings/home')
+    await userEvent.click(await toggle('Ready-made channels'))
+    await waitFor(() => expect(saved()).toMatchObject({ madeForYou: { channels: false } }))
+    await undo()
+    await waitFor(() => expect(saved()).toMatchObject({ madeForYou: { search: true, channels: true } }))
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Ready-made channels' })).toBeChecked())
+    await userEvent.click(await toggle('Suggestions in Search'))
+    await waitFor(() => expect(saved()).toMatchObject({ madeForYou: { search: false } }))
+    await userEvent.click(screen.getByRole('button', { name: 'Reset Home' }))
+    await waitFor(() => expect(saved()).toMatchObject({ madeForYou: { search: true, channels: true } }))
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Suggestions in Search' })).toBeChecked())
+  })
+  it('picks up a change made in another window before saving its own', async () => {
+    const app = createSettingsApp(request), layouts = () => app.api.state.layouts as Record<string, { madeForYou?: object }>
+    await app.open('/settings/home')
+    await userEvent.click(await toggle('Suggestions in Search'))
+    await screen.findByRole('button', { name: 'Undo' })
+    layouts()['qa-profile'] = { ...layouts()['qa-profile'], madeForYou: { search: false, channels: false } }
+    fireEvent.focus(window)
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Ready-made channels' })).not.toBeChecked())
+    // Undo would put the other window's change back too.
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    await userEvent.click(await toggle('Show Continue Watching'))
+    await waitFor(() => expect(layouts()['qa-profile']).toMatchObject({ madeForYou: { search: false, channels: false }, pages: { home: { hidden: ['continue_watching'] } } }))
+  })
+  it('does not claim to show a catalog while the top of Home is off', async () => {
+    const app = createSettingsApp(request)
+    app.api.state.layouts = { 'qa-profile': { hero: { hidden: true, source: 'gone', rotate: true }, pages: { home: { order: [], hidden: [] } } } }
+    await app.open('/settings/home')
+    const top = await screen.findByRole('combobox', { name: 'Top of Home' })
+    expect(top).toHaveValue('off'); expect(top).not.toHaveAccessibleDescription(/is gone/)
   })
   it('keeps the New episodes options', async () => {
     const app = createSettingsApp(request)
