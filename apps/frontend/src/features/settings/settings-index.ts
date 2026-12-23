@@ -106,7 +106,7 @@ export const settingEntries = Object.entries(settings).map(([id, entry]) => ({ i
 export const oldLinks: Record<string, { page: SettingsPageId; id?: SettingId }> = {
   profiles: { page: 'account', id: 'profiles' }, home: { page: 'home' }, playback: { page: 'device' },
   'skip-segments': { page: 'playback', id: 'skip-segments' }, 'auto-pick': { page: 'playback' }, plugins: { page: 'addons' },
-  account: { page: 'account' }, experimental: { page: 'device' }, 'api-keys': { page: 'account', id: 'connected-apps' },
+  account: { page: 'account' }, experimental: { page: 'device' }, 'tv-mode': { page: 'device' }, 'api-keys': { page: 'account', id: 'connected-apps' },
 }
 
 /** Where a link to the old settings page, or to one setting, leads now. */
