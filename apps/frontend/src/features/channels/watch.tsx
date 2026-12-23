@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Radio, RotateCcw, Tv } from 'lucide-react'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { Artwork } from '@/components/artwork'
 import { ErrorState } from '@/components/status'
@@ -42,6 +42,8 @@ export function WatchPage({ id, startOver, onTuned, onBack }: { id: string; star
   const surfing = useChannelSurfing(channels, tuned?.channel ?? id, channelId => { tune(channelId); onTuned(channelId) })
   const channel = channels.find(entry => entry.id === tuned?.channel)
 
+  const showing = useRef<number>(undefined), attempt = tuned?.attempt
+  useLayoutEffect(() => { showing.current = attempt; return () => { showing.current = undefined } }, [attempt])
   const next = useCallback(async (finished: boolean) => {
     if (!tuned) return
     let current = channel
@@ -50,10 +52,13 @@ export function WatchPage({ id, startOver, onTuned, onBack }: { id: string; star
       current = await reportPlaying(tuned.channel, { item: tuned.item.id, position: 0, ended: true }).catch(() => undefined)
       if (current) updateGuide(client, current)
     }
+    // The viewer may have changed channel, or left, while the server was answering.
+    if (showing.current !== tuned.attempt) return
+    const change = (to: Partial<Tuned>) => setTuned(now => now?.attempt === tuned.attempt ? { ...now, ...to } : now)
     const items = current ? lineup(current, unixTime()) : []
     const following = channel?.mode === 'waits' ? items[0] : items.find(item => item.id > tuned.item.id)
-    if (following && finished && shouldAsk(settings)) setTuned(previous => previous && ({ ...previous, over: true }))
-    else if (following) setTuned(previous => previous && ({ ...previous, item: following, live: false, attempt: previous.attempt + 1 }))
+    if (following && finished && shouldAsk(settings)) change({ over: true })
+    else if (following) change({ item: following, live: false, attempt: tuned.attempt + 1 })
     else if (finished) onBack()
     if (items.length < 4) refresh()
   }, [channel, client, onBack, refresh, settings, tuned])

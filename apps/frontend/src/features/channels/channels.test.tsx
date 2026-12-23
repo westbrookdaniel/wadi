@@ -293,6 +293,38 @@ describe('watching', () => {
     await waitFor(() => expect(sent('/playing').at(-1)?.[1].body).toMatchObject({ position: 640 }))
     expect(sent('/playing').some(([, options]) => options?.body?.position === 0)).toBe(false)
   })
+  describe('when the viewer moves on while a programme is ending', () => {
+    /** Ends the programme on screen while the server holds back its answer: to the report that it is over on a channel that waits, to an earlier one on a channel that keeps going. */
+    const ending = async (id: string) => {
+      const on = watch(id); await player()
+      let release = () => {}
+      const held = new Promise<void>(resolve => { release = resolve }), waits = id === 'foryou'
+      api.mockImplementation((base => async (path: string, options?: { body?: { ended?: boolean } }) => {
+        if (path.endsWith('/playing') && (!waits || options?.body?.ended)) await held
+        return base(path, options)
+      })(api.getMockImplementation()!))
+      act(() => drive({ status: 'ready', duration: 3600, currentTime: 3590 })); act(() => endProgramme())
+      await waitFor(() => expect(sent('/playing').some(([, options]) => !waits || options.body.ended)).toBe(true))
+      return { on, answer: async () => { release(); await wait(100) } }
+    }
+    const switchToDrama = async () => { key('2'); key('Enter'); await waitFor(() => expect(screen.getByTestId('player').dataset.video).toMatch(/^Harbour/)) }
+
+    it.each([['waits', 'foryou'], ['keeps going', 'c3']])('leaves the new channel alone when the old one %s', async (_, id) => {
+      const { answer } = await ending(id); await switchToDrama(); await answer()
+      expect(screen.getByTestId('player').dataset.video).toMatch(/^Harbour/)
+    })
+    it('does not ask on the new channel whether they are still watching', async () => {
+      const { answer } = await ending('foryou'); await switchToDrama()
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 5 * 3_600_000 }); await answer()
+      expect(screen.queryByRole('alertdialog')).toBeNull(); expect(screen.getByTestId('player')).toBeInTheDocument()
+    })
+    it.each([['on another channel', switchToDrama], ['on another page', async () => cleanup()]])('does not open the guide when they are %s', async (_, leave) => {
+      const { on, answer } = await ending('foryou')
+      channels[0] = { ...channels[0], items: [] }
+      await leave(); await answer()
+      expect(on.onBack).not.toHaveBeenCalled()
+    })
+  })
   it('starts over and gets back to live', async () => {
     watch(); await player(); act(() => drive({ status: 'ready', duration: 2700, currentTime: 1800 }))
     await userEvent.click(screen.getByRole('button', { name: 'Start over' })); expect(seek).toHaveBeenCalledWith(0)
