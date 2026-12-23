@@ -1342,7 +1342,7 @@ function DesktopPlayerChrome({
             Subtitle settings
           </DialogTitle>
           <SubtitlePreview value={{ subtitleSize, subtitleTextColor, subtitleBackgroundColor, subtitleBackgroundOpacity, subtitleOutlineColor, subtitleOutlineWidth, subtitleOutlineStyle, subtitleFontFamily }} />
-          <Button type="button" onClick={onUseDefaults}>Use device defaults</Button>
+          <Button type="button" onClick={onUseDefaults}>Use my defaults</Button>
           <div className="grid gap-2 text-xs">
             <div className="grid grid-cols-2 gap-2">
               <LabeledNumberInput label="Delay" value={subtitleDelay} step={0.1} min={-30} max={30} onChange={onSubtitleDelayChange} />

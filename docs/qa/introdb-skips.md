@@ -2,6 +2,8 @@
 
 ## Behavior
 
+> Since then the choice moved to Settings → Playback → Skip intros and recaps and follows the profile. A profile that never chose uses the account’s earlier choice.
+
 IntroDB is on by default. Settings → Skip segments → Show skip buttons controls it for the signed-in user, shared across profiles and devices. Both the API and player enforce the preference, including cached results. When enabled, IMDb-backed episodes and movies request optional IntroDB timestamps through Wadi's authenticated API. Valid active segments show manual Skip recap, Skip intro or Skip outro controls. The button uses the existing seek handler, including progress saving and conversion-aware seeks. An outro seeks to its reported end; it does not directly launch the next episode. Existing autoplay preferences remain in effect.
 
 ## Verified

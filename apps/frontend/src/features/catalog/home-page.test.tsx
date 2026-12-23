@@ -37,7 +37,7 @@ function renderHomePage() {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <HomePage onOpenMedia={() => {}} onOpenSettings={() => {}} />
+      <HomePage onOpenMedia={() => {}} onOpenAddons={() => {}} />
     </QueryClientProvider>,
   )
 }
@@ -88,7 +88,7 @@ describe('HomePage loading and state transitions', () => {
     renderHomePage()
 
     await waitFor(() => {
-      expect(screen.getByText('Go to Settings to add addons')).toBeInTheDocument()
+      expect(screen.getByText('Add an addon to get started')).toBeInTheDocument()
     })
   })
 

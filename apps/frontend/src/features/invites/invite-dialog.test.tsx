@@ -1,28 +1,29 @@
+import { useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { Invite, User } from '@/api/types'
-import { useDeviceStore } from '@/store/device-store'
-import { InviteButton } from './invite-button'
+import type { Invite } from '@/api/types'
+import { InviteDialog } from './invite-dialog'
 import { inviteDetails, inviteTitle, linkSummary, parseEntries } from './invite-text'
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }))
 vi.mock('@/api/client', () => ({ apiRequest: request, ApiError: class ApiError extends Error {} }))
 
 const invite = (value: Partial<Invite> = {}): Invite => ({ id: 'one', url: 'https://watchwadi.com/invite/K7QF-2M9X-AB3D-H4TN', allowed: null, max_joins: 1, joined: 0, status: 'active', created_at: '2026-12-23T00:00:00Z', expires_at: new Date(Date.now() + 7 * 86400000 - 1000).toISOString(), ...value })
-let items: Invite[], user: Partial<User>, writeText: ReturnType<typeof vi.fn>
+let items: Invite[], writeText: ReturnType<typeof vi.fn>
 beforeEach(() => {
-  items = []; user = { id: 'owner', email: 'sam@example.com', role: 'admin' }
-  request.mockReset().mockImplementation(async (path: string, options: { method?: string; body?: Partial<Invite> } = {}) => {
-    if (path === '/api/auth/me') return user
+  items = []
+  request.mockReset().mockImplementation(async (_path: string, options: { method?: string; body?: Partial<Invite> } = {}) => {
     if (options.method === 'POST') return invite({ id: 'new', allowed: options.body?.allowed ?? null, max_joins: options.body?.max_joins ?? null })
     if (options.method === 'DELETE') return null
     return { items }
   })
 })
-afterEach(() => { cleanup(); useDeviceStore.setState({ tvMode: false }) })
-const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><InviteButton /></QueryClientProvider>)
+afterEach(cleanup)
+// The profile menu decides who is offered this; see profile-menu.test.tsx.
+function Opener() { const [open, setOpen] = useState(false); return <><button onClick={() => setOpen(true)}>Invite someone</button>{open ? <InviteDialog onClose={() => setOpen(false)} /> : null}</> }
+const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Opener /></QueryClientProvider>)
 async function open() {
   const actions = userEvent.setup()
   writeText = vi.spyOn(navigator.clipboard, 'writeText') as never
@@ -31,15 +32,6 @@ async function open() {
   return actions
 }
 const sent = () => request.mock.calls.find(([, options]) => options?.method === 'POST')?.[1].body
-
-it('is offered only to an admin, and not on a TV', async () => {
-  user = { ...user, role: 'member' }
-  show(); await waitFor(() => expect(request).toHaveBeenCalled())
-  expect(screen.queryByRole('button')).not.toBeInTheDocument()
-  cleanup(); user = { ...user, role: 'admin' }; useDeviceStore.setState({ tvMode: true })
-  show(); await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
-  expect(screen.queryByRole('button')).not.toBeInTheDocument()
-})
 
 it('makes a link for one person for 7 days, copies it and returns focus', async () => {
   const actions = await open()
@@ -115,7 +107,7 @@ it('lists invites, copies one again and turns it off', async () => {
 })
 
 it('reports a failure to load and tries again', async () => {
-  request.mockImplementation(async (path: string) => { if (path === '/api/auth/me') return user; throw new Error('Try later.') })
+  request.mockImplementation(async () => { throw new Error('Try later.') })
   const actions = await open()
   expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load your invites. Try later.')
   request.mockResolvedValue({ items: [invite()] })

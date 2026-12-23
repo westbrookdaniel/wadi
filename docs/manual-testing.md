@@ -49,7 +49,7 @@ The desktop development build and sign-in window were opened, and the web login 
 
 ## IntroDB skip segments
 
-- New and existing accounts default to On in Settings → Skip segments. Reopen settings on another device/profile in the same account, and confirm it is On. Turning it off for one account must not change another account’s preference.
+- Settings → Playback → Skip intros and recaps is on for new accounts. An account that had turned it off stays off for all its profiles until a profile changes it. Changing it for one profile must not change another profile, and must follow that profile to another device.
 - Disable it and confirm buttons disappear and no segment requests are made. Test loading/saving failures; they must not silently enable the feature.
 
 - Play an IMDb-backed episode with IntroDB coverage. Check that Skip recap, Skip intro and Skip outro appear only inside their segments and seek to the reported end, preserving pause/play state. Repeat on web, desktop conversion and TV navigation.
@@ -69,10 +69,10 @@ The desktop development build and sign-in window were opened, and the web login 
 
 ## Playback defaults and source switching
 
-- Save different resolution/language/recovery defaults for two profiles; switch between them and reopen on another device. A profile without an override uses device defaults; resetting an override restores those defaults.
+- Choose different resolution/language/recovery defaults for two profiles; switch between them and reopen on another device. A profile without an override uses device defaults; Fine tuning → Use this device’s defaults restores those defaults.
 - Choose an episode, play a stream, and confirm manual source selection still works on returning from the player.
 - Switch quality while playing and paused, including after a rewind to zero. Confirm the position and pause state survive, and the selected source is retained when reloading.
 - Fail the first two sources or delay startup beyond the wait limit. Confirm bounded recovery, no repeated URLs, and manual selection after exhaustion. Disable recovery and confirm errors remain manual. Desktop seeks must not trigger startup recovery.
 - Open Quality & sources on desktop, mobile and TV; reach all controls and close normally. Test smaller-source recovery. While casting, source switching must be unavailable.
 - With autoplay enabled, inspect network requests near the end of an episode: next-episode metadata is fetched once, no second video/conversion starts, and cancellation keeps the current episode.
-- For providers with bingeGroup hints, verify family continuity across episodes, season opt-out, profile isolation, and Clear playback learning. Verify external players/copy-link retain manual launch.
+- For providers with bingeGroup hints, verify family continuity across episodes, season opt-out, profile isolation, and Forget what worked. Verify external players/copy-link retain manual launch.

@@ -1,0 +1,4 @@
+export const menuPanel = 'z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto rounded-[18px] border border-border bg-popover p-2 text-[15px] text-popover-foreground shadow-[0_18px_50px_hsl(0_0%_0%/22%)] outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 motion-reduce:animate-none'
+export const menuItem = 'flex min-h-[46px] w-full cursor-default items-center gap-3 rounded-xl px-3 font-medium outline-none select-none focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 data-[disabled]:opacity-40 data-[highlighted]:bg-muted'
+/** A dialog that sits on the bottom edge of a phone. */
+export const sheetPanel = 'top-auto bottom-0 left-0 max-w-none translate-x-0 translate-y-0 rounded-b-none rounded-t-[22px] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-base sm:max-w-none'

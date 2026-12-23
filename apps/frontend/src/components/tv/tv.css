@@ -36,11 +36,6 @@ html.tv-mode { font-size: clamp(16px, 1.25vw, 24px); scroll-padding: 2rem; color
 .tv-detail-description > p { font-size: 1rem; color: #c7c8d0; }
 .tv-detail-content { display: grid; gap: 1rem; }
 .tv-detail-content > div { max-height: none; overflow: visible; }
-.tv-mode .settings-area { max-width: none; }
-.tv-settings > div { grid-template-columns: 12rem minmax(0, 1fr); }
-.tv-settings nav { display: flex; flex-direction: column; gap: .6rem; }
-.tv-settings nav a { min-height: 3rem; padding: .6rem; }
-.tv-settings .settings-panel { padding: 1.2rem; }
 .tv-mode [data-slot=dialog-content] { width: min(42rem, 90vw); max-width: 90vw; max-height: 88dvh; padding: 1.6rem; font-size: 1rem; }
 .tv-mode [data-slot=dialog-title] { font-size: 1.6rem; padding-right: 2rem; }
 .tv-mode [data-slot=select-content] { font-size: 1rem; min-width: 16rem; }
@@ -70,14 +65,13 @@ html.tv-mode { font-size: clamp(16px, 1.25vw, 24px); scroll-padding: 2rem; color
 .tv-seeking { display: grid; gap: .5rem; }
 .tv-seeking > div { display: flex; gap: .5rem; }
 @media (prefers-reduced-motion: reduce) { .tv-mode * { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
-@media (max-width: 800px) { .tv-rail { width: 8rem; } .tv-main { margin-left: 8rem; padding: 1.4rem; } .tv-main-player { margin: 0; padding: 0; } .tv-settings > div { grid-template-columns: 1fr; } .tv-home h1 { font-size: 1.8rem; } }
+@media (max-width: 800px) { .tv-rail { width: 8rem; } .tv-main { margin-left: 8rem; padding: 1.4rem; } .tv-main-player { margin: 0; padding: 0; } .tv-home h1 { font-size: 1.8rem; } }
 .tv-choice-label { display: block; font-size: .65rem; color: #bfc1ce; }
 .tv-mode .player-sheet { min-width: min(38rem, 90vw); }
 .tv-mode .tv-detail-content button[data-tv-focus-key^="episode:"] { grid-template-columns: 8rem 1fr; gap: 1rem; padding: .5rem; }
 .tv-mode .tv-detail-content button[data-tv-focus-key^="episode:"] > div:first-child { width: 8rem; height: 4.5rem; }
 /* Portals attach to body, so TV colors must also live above the dedicated shell. */
 html.tv-mode { --background: #101115; --foreground: #f4f4f7; --card: #1b1d24; --card-foreground: #f4f4f7; --popover: #1b1d24; --popover-foreground: #f4f4f7; --muted: #292c35; --muted-foreground: #bfc1ce; --accent: #363b47; --accent-foreground: #fff; --input: #ffffff40; --border: #ffffff26; --secondary: #30343e; --secondary-foreground: #fff; }
-.tv-mode .settings-area, .tv-mode .settings-area h3, .tv-mode .settings-area input { font-size: 1rem; }
 .tv-reorder { display: flex; gap: .3rem; }
 .tv-reorder button { min-width: 2.6rem; }
 .tv-mode .player-viewport:has([data-tv-player]) { --player-caption-bottom: max(6vh, 28px); }

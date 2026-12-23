@@ -1,6 +1,6 @@
 # Wadi API and MCP
 
-Connect automations from **Settings → Account → API keys & connected apps**.
+Connect automations from **Settings → Account → Connected apps → Connect**.
 
 ## Account ownership, profile access
 

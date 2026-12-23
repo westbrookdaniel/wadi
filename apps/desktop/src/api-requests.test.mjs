@@ -39,3 +39,18 @@ test('dispose aborts pending requests and every settled request releases its con
   pending.dispose();
   await rejection;
 });
+
+test('dispose lets a change that is being saved finish, but not for ever', async () => {
+  const api = (path, { signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    if (path === '/save') setTimeout(resolve, 30, 'saved');
+  });
+  const requests = createApiRequests(api);
+  const saving = requests.request('/save', { method: 'PUT' }), reading = assert.rejects(requests.request('/read'), { name: 'AbortError' });
+  await requests.dispose();
+  await reading;
+  assert.equal(await saving, 'saved');
+  const stuck = assert.rejects(requests.request('/stuck', { method: 'PUT' }), { name: 'AbortError' });
+  await requests.dispose(20);
+  await stuck;
+});

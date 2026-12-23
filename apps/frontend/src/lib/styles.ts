@@ -19,8 +19,6 @@ export const compactHeader = "min-h-11 [&_h1]:text-[clamp(1.8rem,4vw,3.4rem)]";
 
 export const mutedText = "text-muted-foreground";
 
-export const dangerText = "text-destructive";
-
 export const mediaGrid =
   "media-grid grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3.5 max-[800px]:grid-cols-[repeat(auto-fill,minmax(96px,1fr))] max-[800px]:gap-x-2 max-[800px]:gap-y-4";
 
@@ -41,6 +39,9 @@ export const appNavigationList = "grid gap-3 max-[800px]:flex max-[800px]:gap-1.
 
 export const appNavigationItem =
   "size-13 rounded-full text-muted-foreground transition-[color,background-color,transform] duration-200 ease-out hover:bg-muted hover:text-foreground max-[800px]:size-12 [&_svg]:size-6 [&_svg]:transition-[transform,stroke-width] [&_svg]:duration-200 [&_svg]:ease-out";
+
+// Settings fill the page and set their own widths.
+export const settingsPadding = "px-7 py-9 max-[800px]:p-[22px]";
 
 export const appPage =
   "app-page ml-[104px] min-h-svh max-[800px]:ml-0 max-[800px]:mb-[72px] max-[800px]:min-h-[calc(100svh-72px)]";

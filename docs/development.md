@@ -67,7 +67,7 @@ Every account has a role in the `users.role` column: `member` (the default) or `
   1. Deploy and wait for it to finish.
   2. In a shell, set `DATABASE_URL` to the live database, plus `DATABASE_SSL_CA` and `DATABASE_SSL_SERVERNAME` if you use them.
   3. Run `node scripts/set-role.mjs you@example.com admin` with the email of an existing, verified account.
-  4. Reload Wadi. **Invite someone** is under Settings → Profiles.
+  4. Reload Wadi. **Invite someone** is in the menu under your profile picture. Members don’t see it, and it is not in TV mode.
 
 The script changes exactly one account, or nothing, and says which. If the connection drops while it is saving, it asks you to run it again, which is safe. Run it with `member` to take the role away; that person's links stop working on the next request. No API route, import, API key or connected app can change a role.
 
@@ -125,7 +125,7 @@ This revision does not promise real-time 4K conversion on every computer, pictur
 
 ## External players
 
-Settings offers Play in Wadi, external playback options, or copy link. Presets include Android's chooser, VLC, MPV, IINA, MX Player, Just Player, Outplayer, Moonplayer, CineUltra, Infuse, VidHub and M3U playlists, plus a custom template containing `{url}`. Presets show their platform support. Selecting a preset preserves the custom template for later.
+Settings → App and player → Play videos in offers Wadi, copying the link, or an external player. Players include Android's chooser, VLC, MPV, IINA, MX Player, Just Player, Outplayer, Moonplayer, CineUltra, Infuse, VidHub and M3U playlists, plus a custom template containing `{url}`. Each shows its platform support. Selecting another player preserves the custom template for later.
 
 The list and link shapes follow [Stremio Web's presets](https://github.com/Stremio/stremio-web/blob/development/src/common/CONSTANTS.js) and [Stremio Core's deep links](https://github.com/Stremio/stremio-core/blob/development/src/deep_links/mod.rs). Wadi does not send external-player callbacks to Stremio. External players must be installed, custom protocol handlers may require setup, and external playback does not sync progress back automatically. M3U is the fallback when no app protocol handler exists.
 
@@ -161,7 +161,7 @@ Open watchwadi.com in Safari, choose Share, then Add to Home Screen. The manifes
 
 ### IntroDB timestamps
 
-IntroDB is on by default. Settings → Skip segments stores the signed-in user’s preference in `users.introdb_enabled`, shared across their profiles and devices. Production deploys apply the schema update. `/api/settings/introdb` reads/writes only the authenticated user’s row; the segment endpoint checks this preference before reading its cache or calling IntroDB. Account export includes the preference.
+IntroDB is on by default. Settings → Playback → Skip intros and recaps stores the active profile’s choice in `user_settings.skip_segments_enabled`. While that is NULL the account’s earlier choice in `users.introdb_enabled` applies. Production deploys apply the schema update. `/api/settings/introdb` reads/writes only the authenticated user’s active profile; the segment endpoint checks this preference before reading its cache or calling IntroDB. Account export includes the preference.
 
 When enabled, the built-in player requests `/api/skip-segments` through the normal authenticated API client. The server calls `https://api.introdb.app/segments` with an IMDb ID and season/episode, or `is_movie=true`. Only title identifiers are forwarded: no account credentials or stream URLs. A server route is required because IntroDB's CORS response does not allow the Wadi web origin.
 
@@ -177,7 +177,7 @@ See [integrations.md](integrations.md) for the REST contract, OAuth setup, scope
 
 ## Playback defaults, progress and password admission
 
-New subtitle settings start at **1.15×** (15% larger); existing saved scales are retained. Outline weight defaults to the legacy **1.5px**, ranges from 0–6px, and shares its rendering function with the live preview. Settings → Playback on this device saves subtitle defaults locally. Title overrides keep their complete customized snapshot, including legacy 1.5px borders; **Use device defaults** in desktop/mobile or TV player settings clears the title snapshot and explicit subtitle-track choice. Automatic track selection does not create an override. Local title edits save immediately so closing the player cannot discard a pending debounce.
+New subtitle settings start at **1.15×** (15% larger); existing saved scales are retained. Outline weight defaults to the legacy **1.5px**, ranges from 0–6px, and shares its rendering function with the live preview. Settings → Subtitles saves the style to the active profile (`user_settings.subtitle_style_json`); a profile that never saved one uses the style this device had before. Title overrides keep their complete customized snapshot, including legacy 1.5px borders; **Use my defaults** in desktop/mobile or TV player settings clears the title snapshot and explicit subtitle-track choice. Automatic track selection does not create an override. Local title edits save immediately so closing the player cannot discard a pending debounce.
 
 Local playback checkpoints store position and freshness (plus the local action timestamp used to reconcile acknowledgements). Numeric legacy checkpoints are fallback-only when there is no dated server progress. Both decoders wait for a fresh watch-data request on mount, compare timestamps rather than maximum position, and permit a local fallback after a failed fetch. Writes for one profile/title/episode are serialized; late acknowledgements cannot overwrite a later local rewind. A finished fetch does not interrupt an already-running decoder. Back during initial loading cannot save a zero checkpoint. This uses client clocks for unsynced checkpoints; devices with incorrect clocks can still fall back to server progress (checkpoints over one minute in the future are not preferred).
 

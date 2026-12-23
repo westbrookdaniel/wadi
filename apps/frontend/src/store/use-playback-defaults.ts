@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { apiRequest } from '@/api/client'
 import { useAppStore } from './app-store'
@@ -21,28 +21,28 @@ export function usePlaybackDefaults() {
     staleTime: 60_000,
     retry: false,
   })
-  const mutation = useMutation({
-    scope: { id: JSON.stringify(key) },
-    mutationFn: async ({ settings, path: requestPath, key: requestKey, profileId: requestProfile }: { settings: AutoPlaybackSettings | null; path: string; key: typeof key; profileId: string | null }) => {
-      if (!requestProfile) {
-        if (settings) updateDevice(settings)
-        return { key: requestKey, value: { settings: null } }
-      }
-      return { key: requestKey, value: responseSchema.parse(await apiRequest(requestPath, { method: settings ? 'PUT' : 'DELETE', body: settings ?? undefined })) }
-    },
-    onSuccess: result => client.setQueryData(result.key, result.value),
-  })
+  /** `null` goes back to this device's defaults. Bound to the profile it was created for. */
+  const save = async (settings: AutoPlaybackSettings | null) => {
+    if (!profileId) { if (settings) updateDevice(settings); return settings }
+    // An older read must not replace what is being saved.
+    await client.cancelQueries({ queryKey: key })
+    const result = responseSchema.parse(await apiRequest(path, { method: settings ? 'PUT' : 'DELETE', body: settings ?? undefined, keepalive: true }))
+    await client.cancelQueries({ queryKey: key })
+    client.setQueryData(key, result)
+    return result.settings
+  }
   return {
     settings: profile.data?.settings ?? deviceSettings,
+    deviceSettings,
+    /** What this profile saved itself, or null while it follows the device. */
+    saved: profileId ? profile.data?.settings ?? null : deviceSettings,
+    key: JSON.stringify(key),
     ready: !profileId || !profile.isPending,
     profileId,
     hasProfileDefaults: Boolean(profile.data?.settings),
-    profileError: profile.error,
+    /** Only when there is nothing to show; a failed refresh keeps what was loaded. */
+    profileError: profile.data ? null : profile.error,
     retryProfile: () => profile.refetch(),
-    save: {
-      ...mutation,
-      mutate: (settings: AutoPlaybackSettings | null, options?: { onSuccess?: () => void }) => mutation.mutate({ settings, path, key, profileId }, { onSuccess: () => options?.onSuccess?.() }),
-      mutateAsync: async (settings: AutoPlaybackSettings | null) => (await mutation.mutateAsync({ settings, path, key, profileId })).value,
-    },
+    save,
   }
 }

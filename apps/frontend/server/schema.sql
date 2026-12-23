@@ -162,7 +162,7 @@ CREATE TABLE IF NOT EXISTS episode_catalogs (
   PRIMARY KEY(user_id, addon_id, media_type, media_id)
 );
 
--- Account-wide preference, shared by all profiles and devices.
+-- Default for profiles that have not chosen their own (see user_settings.skip_segments_enabled).
 ALTER TABLE users ADD COLUMN IF NOT EXISTS introdb_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE users ALTER COLUMN introdb_enabled SET DEFAULT TRUE;
 
@@ -268,3 +268,11 @@ CREATE TABLE IF NOT EXISTS measured_lengths (
   seconds INTEGER NOT NULL,
   PRIMARY KEY(user_id, media_type, media_id, video_id)
 );
+
+-- Per-profile subtitle style; empty means the device's earlier style still applies.
+ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS subtitle_style_json TEXT NOT NULL DEFAULT '{}';
+-- Per-profile skip buttons; NULL inherits users.introdb_enabled.
+ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS skip_segments_enabled BOOLEAN;
+-- The last real request to an addon that failed; cleared by the next one that works.
+ALTER TABLE addons ADD COLUMN IF NOT EXISTS last_failed_at TEXT;
+ALTER TABLE addons ADD COLUMN IF NOT EXISTS last_error TEXT;
