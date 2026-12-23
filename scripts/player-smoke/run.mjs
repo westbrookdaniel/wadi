@@ -104,7 +104,11 @@ try {
     if(result.exceptionDetails)throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
     return result.result.value;
   };
-  if(engine==='native')expect(await passive(()=>Boolean(window.wadiDesktop?.media && window.wadiDesktop?.copyStreamLink))).toBe(true);
+  // The app may still be on its way from its start page to the player, which cuts this first check short. Only that is tried again.
+  if(engine==='native')await waitUntil(()=>passive(()=>Boolean(window.wadiDesktop?.media && window.wadiDesktop?.copyStreamLink)).catch(error=>{
+    if(/Inspected target navigated or closed|Execution context was destroyed|Cannot find (default execution )?context/.test(error.message))return false;
+    throw error;
+  }));
   await context.tracing.start({screenshots:true,snapshots:true,sources:true});
   page.on('pageerror',error=>evidence.pageErrors.push({at:Date.now(),error:String(error),stack:error.stack}));
   page.on('console',message=>{if(['error','warning'].includes(message.type()))evidence.console.push({at:Date.now(),type:message.type(),phase:evidence.phases.at(-1)?.name,text:message.text()});});
