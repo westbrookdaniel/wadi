@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button'
 import { rankStreams } from '@/features/media/detail/auto-pick'
 import { ChannelPlaybackContext, type ChannelPlayer } from '@/features/media/detail/player/channel-playback'
 import { localFailure } from '@/features/media/detail/provider-status'
+import { shouldAsk } from '@/features/media/detail/player/still-watching'
+import { StillWatching } from '@/features/media/detail/player/still-watching-screen'
 import type { PlayableStream, PlaybackTarget } from '@/features/media/detail/types'
 import { useSourceRanking } from '@/features/media/detail/use-source-ranking'
 import { useStreams } from '@/features/media/detail/use-streams'
@@ -22,12 +24,13 @@ const MediaPlayerPage = lazy(() => import('@/features/media/detail/player').then
 /** A channel draws its own opening screen. */
 const ignoreOpening = () => {}
 const unixTime = () => Date.now() / 1000
-/** One attempt at one programme. `live` joins it where the channel is; otherwise it plays from the beginning. */
-type Tuned = { channel: string; item: Programme; live: boolean; attempt: number }
+/** One attempt at one programme. `live` joins it where the channel is; otherwise it plays from the beginning. `over` means it has ended and the viewer is being asked before anything else starts. */
+type Tuned = { channel: string; item: Programme; live: boolean; attempt: number; over?: boolean }
 
 export function WatchPage({ id, startOver, onTuned, onBack }: { id: string; startOver: boolean; onTuned: (id: string) => void; onBack: () => void }) {
   const client = useQueryClient()
   const { guide, error, refresh } = useGuide()
+  const { settings } = usePlaybackDefaults()
   const channels = useMemo(() => (guide?.channels ?? []).filter(channel => channel.items.length), [guide])
   const [tuned, setTuned] = useState<Tuned | null>(null)
   const tune = useCallback((channelId: string, live = true) => {
@@ -49,10 +52,11 @@ export function WatchPage({ id, startOver, onTuned, onBack }: { id: string; star
     }
     const items = current ? lineup(current, unixTime()) : []
     const following = channel?.mode === 'waits' ? items[0] : items.find(item => item.id > tuned.item.id)
-    if (following) setTuned(previous => previous && ({ ...previous, item: following, live: false, attempt: previous.attempt + 1 }))
+    if (following && finished && shouldAsk(settings)) setTuned(previous => previous && ({ ...previous, over: true }))
+    else if (following) setTuned(previous => previous && ({ ...previous, item: following, live: false, attempt: previous.attempt + 1 }))
     else if (finished) onBack()
     if (items.length < 4) refresh()
-  }, [channel, client, onBack, refresh, tuned])
+  }, [channel, client, onBack, refresh, settings, tuned])
 
   if (error && !guide) return <div className="grid min-h-dvh content-center gap-4 p-6"><ErrorState error={error} onRetry={() => void refresh()} /><Button variant="secondary" className="justify-self-start" onClick={onBack}>Back to the guide</Button></div>
   const shared = { channels, surfing, onBack, onNext: next, onRetry: () => tuned && setTuned({ ...tuned, attempt: tuned.attempt + 1 }), onLive: () => tuned && tune(tuned.channel) }
@@ -60,7 +64,21 @@ export function WatchPage({ id, startOver, onTuned, onBack }: { id: string; star
     <Cover title={guide ? 'Nothing on this channel yet' : 'Opening the guide…'} onBack={onBack} />
     {guide ? <ChannelList {...shared} open /> : null}
   </Screen>
+  // The player is gone by now, so nothing plays and no source is looked for.
+  if (tuned.over) return <Screen><StillThere channel={channel} finished={tuned.item} onBack={onBack} onKeep={item => setTuned({ ...tuned, item, live: true, attempt: tuned.attempt + 1, over: false })} /></Screen>
   return <TunedProgramme key={tuned.attempt} tuned={tuned} channel={channel} {...shared} />
+}
+
+/** A channel that keeps going has moved on by the time of an answer. One that waits has not, so its next programme starts from the beginning. */
+function StillThere({ channel, finished, onKeep, onBack }: { channel: Channel; finished: Programme; onKeep: (item: Programme) => void; onBack: () => void }) {
+  const following = (at: number) => {
+    const items = lineup(channel, at)
+    // With one programme on it, a channel that waits plays that again.
+    return channel.mode === 'waits' ? items.find(entry => entry.id !== finished.id) ?? items[0] : items.find(entry => entry.id > finished.id && entry.end > at)
+  }
+  const now = useNow(), item = following(now)
+  const keep = () => { const chosen = following(unixTime()); if (chosen) onKeep(chosen); else onBack() }
+  return <StillWatching next={item ? `${channel.mode === 'going' && item.start <= now ? 'On now' : 'Next'}: ${[item.media.name, item.label].filter(Boolean).join(', ')}` : 'Nothing else is on this channel yet.'} back="Back to the guide" onKeep={keep} onBack={onBack} />
 }
 
 type Shared = {

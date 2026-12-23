@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@/components/ui/toast'
 import { createDefaultBrowseLayout } from '@/features/catalog/browse-layout'
 import { ChannelPlaybackContext, type ChannelPlayer } from '@/features/media/detail/player/channel-playback'
+import { noteInput } from '@/features/media/detail/player/still-watching'
 import type { PlayableStream, PlaybackTarget } from '@/features/media/detail/types'
+import { useAutoPlayback } from '@/store/auto-playback'
 import { useDeviceStore } from '@/store/device-store'
 
 import type { Channel, Programme } from './channels'
@@ -296,6 +298,73 @@ describe('watching', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Start over' })); expect(seek).toHaveBeenCalledWith(0)
     act(() => drive({ currentTime: 1 })); await userEvent.click(screen.getByRole('button', { name: 'Back to live' }))
     expect(seek.mock.calls.at(-1)?.[0]).toBeGreaterThan(1790)
+  })
+})
+
+describe('are you still watching', () => {
+  const HOUR = 3_600_000
+  const at = (ms: number) => vi.useFakeTimers({ toFake: ['Date'], now: now * 1000 + ms })
+  const watch = (id: string) => { const on = { onTuned: vi.fn(), onBack: vi.fn() }; mount(<WatchPage id={id} startOver={false} {...on} />); return on }
+  const question = () => screen.findByRole('alertdialog', { name: 'Are you still watching?' })
+  const playing = async (name: RegExp) => { await waitFor(() => expect(screen.getByTestId('player').dataset.video).toMatch(name)); return screen.getByTestId('player') }
+  /** Nothing pressed for this long, then the programme on screen ends. */
+  const endAfter = (hours: number) => { const time = Date.now(); vi.setSystemTime(time - hours * HOUR); noteInput(); vi.setSystemTime(time); act(() => endProgramme()) }
+  beforeEach(() => { at(0); useAutoPlayback.getState().reset() })
+  afterEach(() => useAutoPlayback.getState().reset())
+
+  it('stops at the end of a programme, and joins what is on by the time of the answer', async () => {
+    const on = watch('c3'); await playing(/^Orchard/); act(() => drive({ status: 'ready', duration: 2700, currentTime: 2690 }))
+    const asked = sent('/api/stream').length
+    endAfter(3)
+    expect(await question()).toHaveAccessibleDescription('Next: Signal, S1 E6')
+    expect(screen.getByRole('button', { name: 'Keep watching' })).toHaveFocus()
+    expect(screen.queryByTestId('player')).toBeNull()
+    at(70 * 60_000)
+    await waitFor(() => expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription('On now: Tides, S1 E7'), { timeout: 3000 })
+    act(() => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')) })
+    // Up and down would change channel, and that asks for a stream.
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Keep watching' }), { key: 'ArrowDown' })
+    await act(() => new Promise(resolve => setTimeout(resolve, 1200)))
+    expect(sent('/api/stream')).toHaveLength(asked); expect(on.onTuned).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Enter}')
+    const start = Number((await playing(/^Tides/)).dataset.start); expect(start).toBeGreaterThanOrEqual(600); expect(start).toBeLessThan(620)
+    expect(sent('/api/stream').some(([path]) => /signal/i.test(path))).toBe(false)
+  })
+  it('keeps the place of a channel that waits, and plays its next programme from the start', async () => {
+    api.mockImplementation((base => async (path: string, options?: { body?: { ended?: boolean } }) => {
+      if (path.endsWith('/playing') && options?.body?.ended) channels = [{ ...channels[0], position: 0, items: channels[0].items.slice(1) }, ...channels.slice(1)]
+      return base(path, options)
+    })(api.getMockImplementation()!))
+    channels[0].position = 600; watch('foryou'); const first = channels[0].items[0].id
+    await playing(/^Lantern/); act(() => drive({ status: 'ready', duration: 3600, currentTime: 3590 })); endAfter(5)
+    expect(await question()).toHaveAccessibleDescription('Next: Low Water, S1 E2')
+    expect(sent('/playing').at(-1)![1].body).toEqual({ item: first, position: 0, ended: true })
+    at(9 * HOUR); await userEvent.click(screen.getByRole('button', { name: 'Keep watching' }))
+    expect((await playing(/^Low Water/)).dataset.start).toBe('0')
+    expect(sent('/playing').filter(([, options]) => options.body.ended)).toHaveLength(1)
+  })
+  it('goes back to the guide', async () => {
+    const on = watch('c3'); await playing(/^Orchard/); endAfter(3); await question()
+    await userEvent.click(screen.getByRole('button', { name: 'Back to the guide' })); expect(on.onBack).toHaveBeenCalledOnce()
+  })
+  it('counts on from one programme to the next', async () => {
+    watch('c3'); await playing(/^Orchard/); endAfter(2); await playing(/^Signal/)
+    at(HOUR); act(() => endProgramme()); await question()
+  })
+  it('starts counting again when someone touches anything', async () => {
+    watch('c3'); await playing(/^Orchard/); endAfter(2); await playing(/^Signal/)
+    fireEvent.pointerMove(document.body); at(HOUR); act(() => endProgramme()); await playing(/^Tides/)
+  })
+  it('goes on by itself while the setting is off', async () => {
+    useAutoPlayback.getState().update({ askStillWatching: false })
+    watch('c3'); await playing(/^Orchard/); endAfter(12); await playing(/^Signal/)
+  })
+  it('still counts what just ended as watched', async () => {
+    channels[2].items[0] = show('Orchard', 0, 1, { id: channels[2].items[0].id })
+    watch('c3'); await playing(/^Orchard/); act(() => drive({ status: 'ready', duration: 40, currentTime: 0 }))
+    for (let time = 2; time <= 38; time += 2) act(() => drive({ currentTime: time }))
+    endAfter(3); await question()
+    expect(sent('watch').filter(([, options]) => options?.body?.watched)).toHaveLength(1)
   })
 })
 
