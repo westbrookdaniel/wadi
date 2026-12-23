@@ -62,8 +62,13 @@ for (const mode of ['audio', 'remux', 'video']) test(`${mode}: retains paused se
       assert.equal(response.status, 200);
       return response.text();
     };
-    await sleep(1500);
-    const paused = await playlist();
+    // A slow computer takes a while to fill the buffer, so wait until it has stopped growing.
+    let paused = await playlist();
+    for (let i = 0, same = 0; i < 40 && same < 4; i++) {
+      await sleep(250);
+      const next = await playlist();
+      same = next === paused ? same + 1 : 0; paused = next;
+    }
     assert.ok(!paused.includes('#EXT-X-ENDLIST'), 'must not convert the entire title while paused');
     const segments = [...paused.matchAll(/#EXTINF:([\d.]+)/g)];
     const seconds = segments.reduce((sum, match) => sum + Number(match[1]), 0);
@@ -100,7 +105,7 @@ test('native conversion emits the chosen English/Japanese/default tone and retai
     for (const [audio, hz] of [['1',440],['2',880],[null,440],['2',880]]) {
       const id = randomUUID();
       const session = await service.command('start', { id, url: `http://127.0.0.1:${server.address().port}/tracks.mkv?synthetic=1`, audio, position:65 });
-      assert.equal(session.offset, 65);
+      assert.ok(Math.abs(session.offset - 65) < .1, `began at ${session.offset}`);
       assert.equal(session.selectedAudioTrackId, audio ?? '1');
       assert.deepEqual(session.audioTracks.map(track => track.language), ['eng','jpn']);
       const playlist = await (await fetch(session.url)).text();

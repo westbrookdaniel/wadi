@@ -51,20 +51,22 @@ export function createPlan(data, input, { seekable = true, playlist = false } = 
   };
 }
 
-function videoArgs(plan, encoder, position) {
-  if (plan.copyVideo) return ['-c:v', 'copy'];
+function videoArgs(plan, encoder) {
+  // Blu-ray style H.264 can begin at a keyframe that FFmpeg sends without the headers decoders need.
+  if (plan.copyVideo) return ['-c:v', 'copy', ...(plan.video.codec_name === 'h264' ? ['-bsf:v', 'h264_mp4toannexb,dump_extra=freq=keyframe'] : [])];
   // 1080p keeps slower computers ahead of playback, and suits these bitrates better than 4K.
   const filters = ["scale=w='trunc(min(1920,iw)/2)*2':h=-2"];
   // Without this, HDR colours look grey and washed out once converted.
-  if (plan.hdr) filters.push('zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709', 'tonemap=hable:desat=0', 'zscale=t=bt709:m=bt709:r=tv');
+  // Files often leave out some of the colour details, and the conversion needs them all.
+  if (plan.hdr) filters.push(`setparams=color_trc=${plan.video.color_transfer}:color_primaries=${plan.video.color_primaries ?? 'bt2020'}:colorspace=${plan.video.color_space ?? 'bt2020nc'}`, 'zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709', 'tonemap=hable:desat=0', 'zscale=t=bt709:m=bt709:r=tv');
   filters.push(encoder === 'h264_vaapi' ? 'format=nv12,hwupload' : 'format=yuv420p');
   return ['-c:v', encoder, '-vf', filters.join(','),
     ...(encoder === 'libx264' ? ['-preset', 'veryfast', '-crf', '21'] : ['-b:v', (plan.video.height ?? 0) > 720 ? '8000k' : '6000k']),
     ...(encoder === 'h264_videotoolbox' ? ['-allow_sw', '1'] : []),
-    '-force_key_frames', `expr:gte(t,${position + plan.startTime}+n_forced*4)`];
+    '-force_key_frames', 'expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+4))'];
 }
 
-/** FFmpeg arguments for a session. Original timestamps are kept, so the first one says where it really starts. */
+/** FFmpeg arguments for a session. Its timestamps are times in the film, so the first one says where it really starts. */
 export function converterArgs(plan, { input, network, output, encoder, position, channels }) {
   const seek = position > 0 ? ['-ss', String(position)] : [];
   const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
@@ -75,31 +77,32 @@ export function converterArgs(plan, { input, network, output, encoder, position,
     ...(plan.seekable ? [...(plan.copyVideo || !plan.video ? ['-noaccurate_seek'] : []), ...seek] : []),
     '-i', input, '-copyts'];
   const skip = plan.seekable || !position ? [] : ['-ss', String(position + plan.startTime)];
-  if (plan.video) args.push('-map', `0:${plan.video.index}`, ...videoArgs(plan, encoder, position));
+  // Files need not count from zero, and dropping the start of the output resets its clock.
+  const clock = [...skip, '-output_ts_offset', String(skip.length ? position : -plan.startTime)];
+  if (plan.video) args.push('-map', `0:${plan.video.index}`, ...videoArgs(plan, encoder));
   if (plan.audio) {
     const count = Math.min(plan.audio.channels || 2, channels);
     args.push('-map', `0:${plan.audio.index}`, ...(plan.copyAudio ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', count > 2 ? '448k' : '192k', '-ac', String(count)]));
   }
-  args.push('-sn', '-dn', ...skip, '-max_muxing_queue_size', '2048', '-muxdelay', '0', '-muxpreload', '0', '-f', 'hls', '-hls_time', '4', '-hls_list_size', '24',
+  args.push('-sn', '-dn', ...clock, '-max_muxing_queue_size', '2048', '-muxdelay', '0', '-muxpreload', '0', '-f', 'hls', '-hls_time', '4', '-hls_list_size', '24',
     '-method', 'PUT', '-http_persistent', '0', '-hls_segment_filename', output('segment%d.ts'), output('index.m3u8'));
   // Text subtitles inside the file arrive alongside the video, as one growing WebVTT each.
-  for (const stream of plan.textSubtitles) args.push('-map', `0:${stream.index}`, ...skip, '-c:s', 'webvtt', '-output_ts_offset', String(-plan.startTime), '-flush_packets', '1', '-method', 'PUT', '-f', 'webvtt', output(`subtitle${stream.index}.vtt`));
+  for (const stream of plan.textSubtitles) args.push('-map', `0:${stream.index}`, ...clock, '-c:s', 'webvtt', '-flush_packets', '1', '-method', 'PUT', '-f', 'webvtt', output(`subtitle${stream.index}.vtt`));
   return args;
 }
 
-/** The time that players line up with zero: the earliest first timestamp of any track in an MPEG-TS segment. */
+/** The time that players line up with zero: the earliest timestamp in an MPEG-TS segment, which need not be the first. */
 export function firstTimestamp(ts) {
-  const seen = new Map();
+  let earliest = Infinity;
   const read = at => (ts[at] >> 1 & 7) * 2 ** 30 + ((ts[at + 1] << 7 | ts[at + 2] >> 1) * 2 ** 15) + (ts[at + 3] << 7 | ts[at + 4] >> 1);
   for (let start = 0; start + 188 <= ts.length; start += 188) {
-    const pid = (ts[start + 1] & 31) << 8 | ts[start + 2];
-    if (ts[start] !== 0x47 || !(ts[start + 1] & 64) || seen.has(pid)) continue;
+    if (ts[start] !== 0x47 || !(ts[start + 1] & 64)) continue;
     let at = start + 4;
     if (ts[start + 3] & 32) at += 1 + ts[at];
-    if (at + 19 > start + 188 || ts.readUIntBE(at, 3) !== 1 || !(ts[at + 7] & 128)) continue;
-    seen.set(pid, read(ts[at + 7] & 64 ? at + 14 : at + 9) / 90000);
+    if (at + 14 > start + 188 || ts.readUIntBE(at, 3) !== 1 || !(ts[at + 7] & 128)) continue;
+    earliest = Math.min(earliest, read(at + 9) / 90000);
   }
-  return seen.size ? Math.min(...seen.values()) : null;
+  return Number.isFinite(earliest) ? earliest : null;
 }
 
 const trackDetails = stream => ({ id: String(stream.index), label: stream.tags?.title ?? stream.tags?.language ?? '', language: stream.tags?.language ?? '' });

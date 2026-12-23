@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, rm, open, readFile, stat, rename, writeFile } from 'node:fs/promises';
+import { mkdir, rm, open, stat, rename } from 'node:fs/promises';
 import { createWriteStream, createReadStream } from 'node:fs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -24,12 +24,6 @@ const ENCODERS = ['h264_videotoolbox', 'h264_nvenc', 'h264_qsv', 'h264_amf', 'h2
 const AHEAD_SECONDS = 32, BEHIND_SECONDS = 30, CACHE_BYTES = 384 * 1024 * 1024, SEGMENT_BYTES = 400 * 1024 * 1024;
 const MISSED_HEARTBEATS = 5;
 
-/** Sorts converter output into a cause. The text itself may hold provider links, so it goes no further. */
-function converterFailure(detail) {
-  if (/No space left/i.test(detail)) return 'disk';
-  if (/Unknown encoder|while opening encoder|initializing (output|encoder)|Cannot load|No (NVENC )?capable devices|Device creation failed|hwupload|VAAPI|Error submitting (video|a video) frame|encoding frame/i.test(detail)) return 'encoder';
-  return 'converter';
-}
 /** FFmpeg opens playlists itself, so only its output says how the provider answered. */
 function playlistStatus(detail) {
   const status = detail.match(/(?:HTTP(?: error)?|Server returned)\s*([45](?:\d|x){2})/i)?.[1];
@@ -38,7 +32,6 @@ function playlistStatus(detail) {
 const FAILURES = {
   conversionOff: 'This stream needs audio or video conversion. Enable conversion in device settings or choose another stream.',
   disk: 'This computer has run out of disk space for playback.',
-  encoder: 'This computer could not convert the video.',
   converter: 'This video could not be read or converted.',
   short: 'The video stopped before the end.',
   slow: 'The provider took too long to respond.',
@@ -46,9 +39,13 @@ const FAILURES = {
   start: 'Could not start the bundled media converter.',
 };
 
+const outOfSpace = error => ['ENOSPC', 'EDQUOT'].includes(error?.code);
+
 /** Saves an upload without ever pausing it: once FFmpeg hangs up, Node discards whatever a paused request had left. */
 function store(req, path, limit, signal) {
   return new Promise((resolve, reject) => {
+    // A converter that died while waiting has nothing left to send, or to say so with.
+    if (req.destroyed) { reject(new Error('The converter hung up')); return; }
     const out = createWriteStream(path);
     let bytes = 0;
     const end = error => { signal.removeEventListener('abort', cancel); if (error) { req.destroy(); out.destroy(); reject(error); } else resolve(bytes); };
@@ -62,21 +59,22 @@ function store(req, path, limit, signal) {
 
 export async function createMediaService({ directory, binaries, probeTimeout = 30000, stallMs, cacheBytes = CACHE_BYTES, heartbeatMs = 10000 }) {
   // Clearing what a crash left behind must not hold up the first window.
-  const cleared = rm(directory, { recursive:true, force:true }).then(() => mkdir(directory, { recursive:true }));
-  cleared.catch(() => {});
+  const cleared = rm(directory, { recursive:true, force:true }).catch(() => {});
   const suffix = process.platform === 'win32' ? '.exe' : '';
   const ffmpeg = join(binaries, 'ffmpeg'+suffix), ffprobe = join(binaries,'ffprobe'+suffix);
   const secret = randomBytes(32).toString('base64url');
   const producerSecret = randomBytes(32).toString('base64url');
   const jobs = new Map(), resources = new Map(), probeCache = new Map(), inputs = new Map();
   let closed = false, hardwareFailed = false;
-  const cancelled = new Set(), probes = new Map();
+  /** Sessions still being opened, each with the signal that cancels it. */
+  const opening = new Map();
 
   const wake = job => { const waiters = [...job.waiters]; job.waiters.clear(); for (const resolve of waiters) resolve(); };
   const changed = job => new Promise(resolve => { job.waiters.add(resolve); });
   const fail = (job, reason, retry = false) => {
     if (job.failure || !jobs.has(job.id)) return;
-    job.failure = reason; job.retry = retry; job.process?.kill('SIGKILL'); wake(job);
+    // Look at the file afresh next time, in case it is the file that changed.
+    job.failure = reason; job.retry = retry; probeCache.delete(job.key); job.process?.kill('SIGKILL'); wake(job);
   };
   const stop = async job => {
     if (!job) return;
@@ -85,17 +83,24 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
     if (job.resourceId) resources.delete(job.resourceId);
     // The output is about to be deleted, so there is nothing to finish politely.
     if (job.process && job.process.exitCode === null && job.process.signalCode === null) await new Promise(resolve => { job.process.once('close', resolve); job.process.once('error', resolve); job.process.kill('SIGKILL'); });
-    await rm(job.path,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+    // Anything Windows still holds open is cleared at the next launch instead.
+    await rm(job.path,{recursive:true,force:true,maxRetries:5,retryDelay:200}).catch(()=>{});
   };
 
   const ahead = job => job.segments.at(-1) ? job.segments.at(-1).end - job.position : 0;
+  const cachedBytes = job => job.segments.reduce((sum, segment) => sum + segment.bytes, 0);
   /** Enough is ready, counting bytes as well as seconds so a huge file cannot fill the disk. */
-  const full = job => ahead(job) >= AHEAD_SECONDS || ahead(job) >= 8 && job.segments.reduce((sum, segment) => sum + segment.bytes, 0) > cacheBytes;
+  const full = job => ahead(job) >= AHEAD_SECONDS || ahead(job) >= 8 && cachedBytes(job) > cacheBytes;
   async function prune(job) {
-    const total = job.segments.reduce((sum, segment) => sum + segment.bytes, 0);
-    const keepAfter = job.position - (total > cacheBytes ? 2 : BEHIND_SECONDS);
+    const keepAfter = job.position - (cachedBytes(job) > cacheBytes ? 2 : BEHIND_SECONDS);
     while (job.segments.length > 2 && job.segments[0].end < keepAfter) await rm(join(job.path, job.segments.shift().name), { force: true });
   }
+
+  /** Built here because only this service knows whether the converter reached the end or just lost its input. */
+  const playlist = job => ['#EXTM3U', '#EXT-X-VERSION:3',
+    // Players wait this long before looking for more, so ask for every second however far apart keyframes are.
+    '#EXT-X-TARGETDURATION:1', `#EXT-X-MEDIA-SEQUENCE:${job.segments[0]?.number ?? 0}`,
+    ...job.segments.map(({ name, start, end }) => `#EXTINF:${(end - start).toFixed(6)},\n${name}`), ...(job.finished ? ['#EXT-X-ENDLIST'] : []), ''].join('\n');
 
   async function receive(job, file, req, res) {
     if (file.endsWith('.vtt')) {
@@ -112,34 +117,32 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
     job.uploads = new Promise(resolve => { release = resolve; });
     await previous;
     try {
-      const segment = file !== 'index.m3u8';
-      if (segment) while (jobs.has(job.id) && full(job)) await changed(job);
-      if (!jobs.has(job.id)) { res.writeHead(410); res.end(); return; }
-      if (req.headers.expect === '100-continue') res.writeContinue();
-      const path = join(job.path, file);
-      const bytes = await store(req, path + '.upload', segment ? SEGMENT_BYTES : 256 * 1024, job.abort.signal);
-      if (segment) {
-        if (job.offset === null) await readOffset(job, path + '.upload');
-        job.sizes.set(file, bytes);
-        await rename(path + '.upload', path);
-      } else {
-        // Only this service knows whether the converter reached the end or just lost its input.
-        // The player waits a target duration before looking for more, which is too long when
-        // keyframes are far apart, so ask it to look every second.
-        const playlist = (await readFile(path + '.upload', 'utf8')).replace(/#EXT-X-ENDLIST\s*/, '').replace(/#EXT-X-TARGETDURATION:\d+/, '#EXT-X-TARGETDURATION:1');
-        for (const [, length, name] of playlist.matchAll(/#EXTINF:([\d.]+),[^\n]*\n(segment\d+\.ts)/g)) {
+      if (file === 'index.m3u8') {
+        if (req.headers.expect === '100-continue') res.writeContinue();
+        let text = '';
+        for await (const chunk of req.setEncoding('utf8')) text += chunk;
+        for (const [, length, name, number] of text.matchAll(/#EXTINF:([\d.]+),[^\n]*\n(segment(\d+)\.ts)/g)) {
           if (!job.sizes.has(name)) continue;
-          job.producedEnd += Number(length);
-          job.segments.push({ name, end: job.producedEnd, bytes: job.sizes.get(name) }); job.sizes.delete(name);
+          const start = job.segments.at(-1)?.end ?? job.offset;
+          job.segments.push({ name, number, start, end: start + Number(length), bytes: job.sizes.get(name) }); job.sizes.delete(name);
         }
-        await writeFile(path + '.upload', playlist);
+        await prune(job); wake(job);
+      } else {
+        const hungUp = () => wake(job);
+        req.once('close', hungUp);
+        while (jobs.has(job.id) && full(job) && !req.destroyed) await changed(job);
+        req.off('close', hungUp);
+        if (!jobs.has(job.id)) { res.writeHead(410); res.end(); return; }
+        if (req.headers.expect === '100-continue') res.writeContinue();
+        const path = join(job.path, file);
+        const bytes = await store(req, path + '.upload', SEGMENT_BYTES, job.abort.signal);
+        if (job.offset === null) await readOffset(job, path + '.upload');
         await rename(path + '.upload', path);
-        await prune(job);
-        wake(job);
+        job.sizes.set(file, bytes);
       }
       res.writeHead(200); res.end();
     } catch (error) {
-      if (['ENOSPC', 'EDQUOT'].includes(error?.code)) fail(job, FAILURES.disk);
+      if (outOfSpace(error)) fail(job, FAILURES.disk);
       throw error;
     } finally { release(); }
   }
@@ -148,7 +151,7 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
     try {
       const { buffer, bytesRead } = await file.read(Buffer.alloc(4 * 1024 * 1024), 0, 4 * 1024 * 1024, 0);
       const first = firstTimestamp(buffer.subarray(0, bytesRead));
-      job.offset = first === null ? job.start : Math.max(0, first + job.timeBase);
+      job.offset = first ?? job.start;
     } finally { await file.close(); }
   }
 
@@ -184,8 +187,9 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
       if(kind!=='session'||!job||!/^index\.m3u8$|^segment\d+\.ts$|^subtitle\d+\.vtt$/.test(file??'')){res.writeHead(404);res.end();return;}
       job.idle=0;
       if(file.endsWith('.vtt')){res.setHeader('Content-Type','text/vtt; charset=utf-8');res.end(job.subtitles[file]||'WEBVTT\n\n');return;}
+      if(file==='index.m3u8'){res.setHeader('Content-Type','application/vnd.apple.mpegurl');res.end(playlist(job));return;}
       const path=join(job.path,file);
-      res.setHeader('Content-Type',file.endsWith('.m3u8')?'application/vnd.apple.mpegurl':'video/mp2t');
+      res.setHeader('Content-Type','video/mp2t');
       const info=await stat(path);res.setHeader('Content-Length',info.size);
       if(req.method==='HEAD')res.end();else await pipeline(createReadStream(path),res);
     } catch { if(res.headersSent)res.destroy();else{res.writeHead(404);res.end();} }
@@ -201,31 +205,32 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
     ...(source?.playlist ? ['-rw_timeout','15000000'] : []),
     ...(source?.playlist && forwardedHeaders(input.headers).length ? ['-headers',forwardedHeaders(input.headers).map(([k,v])=>`${k}: ${v}\r\n`).join('')] : [])];
 
-  const probe = async (input, source) => {
-    const key=JSON.stringify([input.url,input.headers]);
+  const probe = async (input, source, key, signal) => {
     if(probeCache.has(key)){const {data,...facts}=probeCache.get(key);Object.assign(source,facts);return data;}
-    const controller = new AbortController(); probes.set(input.id, controller);
     try {
-      const inspect = address => execute(ffprobe,[...networkArgs(input, source),'-v','error','-show_streams','-show_format','-of','json',address],{signal:controller.signal,timeout:probeTimeout,maxBuffer:2*1024*1024,windowsHide:true});
+      const inspect = address => execute(ffprobe,[...networkArgs(input, source),'-v','error','-show_streams','-show_format','-of','json',address],{signal,timeout:probeTimeout,maxBuffer:2*1024*1024,windowsHide:true});
       let result;
       try { result = await inspect(inputUrl(input.id)); }
-      // Its headers must go to the provider rather than to this service, so open it again by name.
-      catch (error) { if (!source.playlist || controller.signal.aborted) throw error; result = await inspect(input.url); }
+      // FFmpeg opens a playlist by its own address, so that its headers go to the provider.
+      catch (error) { if (!source.playlist || signal.aborted) throw error; result = await inspect(input.url); }
       const data=JSON.parse(result.stdout);
       if (!data.streams?.some(stream => ['video','audio'].includes(stream.codec_type))) throw new Error('No media streams');
-      if(probeCache.size>=8)probeCache.delete(probeCache.keys().next().value);
-      probeCache.set(key,{data,seekable:source.seekable,playlist:source.playlist});
+      if (!source.playlist) await source.checkRanges(signal);
+      // A very short clip is often a "not ready yet" notice, which the video itself replaces later.
+      if(Number(data.format?.duration)>30){
+        if(probeCache.size>=8)probeCache.delete(probeCache.keys().next().value);
+        probeCache.set(key,{data,seekable:source.seekable,playlist:source.playlist});
+      }
       return data;
     } catch (error) {
-      if (controller.signal.aborted) throw new Error('Playback cancelled');
+      if (signal.aborted) throw new Error('Playback cancelled');
       const detail = String(error.stderr ?? '');
       const status = source.playlist && playlistStatus(detail);
       throw new Error(source.failure ?? (error.killed ? FAILURES.slow : status ? httpReason(status) : FAILURES.unreadable));
     }
-    finally { probes.delete(input.id); }
   };
 
-  const describe = (job, plan, url) => ({ id: job.id, url, duration: plan.duration, offset: job.offset ?? 0, position: job.begin, hasVideo: Boolean(plan.video), hasAudio: Boolean(plan.audio),
+  const describe = (job, plan, url) => ({ id: job.id, url, duration: plan.duration, offset: job.segments[0]?.start ?? 0, position: job.begin, hasVideo: Boolean(plan.video), hasAudio: Boolean(plan.audio),
     audioTracks: describeAudio(plan), selectedAudioTrackId: plan.audio ? String(plan.audio.index) : null, mode: plan.mode, live: job.source.playlist && !plan.duration,
     subtitles: describeSubtitles(plan).map(track => ({ ...track, url: track.text && plan.mode !== 'direct' ? `${base}/session/${job.id}/subtitle${track.id}.vtt` : null })) });
 
@@ -233,14 +238,15 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
     const plan = job.plan;
     const args = converterArgs(plan, {
       input: job.source.playlist ? input.url : inputUrl(job.id), network: networkArgs(input, job.source), encoder,
-      position: job.source.playlist && !plan.duration ? 0 : input.position, channels: input.audioChannels,
+      position: job.start, channels: input.audioChannels,
       // A local username activates FFmpeg's automatic Expect: 100-continue
       // handshake on each upload. The random path token authorizes this endpoint.
       output: file => `http://producer@${address}/${producerSecret}/${job.id}/${file}`,
     });
     // A failed attempt can leave an empty segment behind.
     job.segments=[];job.sizes.clear();job.offset=null;
-    const child=spawn(ffmpeg,args,{stdio:['ignore','ignore','pipe'],windowsHide:true});job.process=child;job.encoder=plan.video?(plan.copyVideo?'copy':encoder):null;
+    const converting=Boolean(plan.video)&&!plan.copyVideo, hardware=converting&&encoder!=='libx264';
+    const child=spawn(ffmpeg,args,{stdio:['ignore','ignore','pipe'],windowsHide:true});job.process=child;job.encoder=plan.video?(converting?encoder:'copy'):null;
     let detail = '';
     child.stderr.setEncoding('utf8').on('data', text => { detail = (detail + text).slice(-4096); });
     child.on('error',()=>fail(job, FAILURES.start));
@@ -250,52 +256,55 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
       if (job.failure || job.process !== child || !jobs.has(job.id)) return;
       // FFmpeg reports success when its input disappears, so ask the source first.
       if (job.source.failure) { fail(job, job.source.failure); return; }
+      const produced = job.segments.at(-1)?.end > job.segments[0]?.start;
       if (code !== 0) {
         const status = job.source.playlist && playlistStatus(detail);
         if (status) { fail(job, httpReason(status)); return; }
-        const cause = converterFailure(detail);
-        if (cause === 'encoder' && encoder !== 'libx264') {
-          hardwareFailed = true;
-          if (!job.producedEnd) { convert(job, input, 'libx264'); return; }
-        }
+        // Every system words a missing or busy encoder differently, so any early failure gets one try in software.
+        if (hardware && !produced) { job.replacedEncoder = true; convert(job, input, 'libx264'); return; }
+        if (hardware) hardwareFailed = true;
         // Some files cannot be copied as they are, such as H.264 in an AVI, but still convert.
-        if (cause === 'converter' && plan.copyVideo && !job.producedEnd) {
+        if (plan.copyVideo && !produced) {
           if (!input.conversionEnabled) { fail(job, FAILURES.conversionOff); return; }
-          job.plan = createPlan(job.data, { ...input, forceVideo: true }, job.source); convert(job, input, hardwareFailed ? 'libx264' : encoder); return;
+          job.plan = createPlan(job.data, { ...input, forceVideo: true }, plan); convert(job, input, encoder); return;
         }
-        fail(job, FAILURES[cause], cause !== 'disk'); return;
+        fail(job, FAILURES.converter, true); return;
       }
-      if (!job.producedEnd) { fail(job, FAILURES.unreadable); return; }
-      const end = (job.offset ?? job.start) + job.producedEnd;
-      if (plan.duration && end < plan.duration - Math.max(30, plan.duration * 0.02)) { fail(job, FAILURES.short); return; }
+      if (!produced) {
+        // Pictures often stop a little before the sound, leaving nothing to convert at the very end.
+        const earlier = Math.max(0, Math.min(job.start, plan.duration || job.start) - 10);
+        if (!job.steppedBack && earlier < job.start) { job.steppedBack = true; job.start = earlier; convert(job, input, encoder); return; }
+        fail(job, FAILURES.unreadable); return;
+      }
+      if (plan.duration && job.segments.at(-1).end < plan.duration - Math.max(30, plan.duration * 0.02)) { fail(job, FAILURES.short); return; }
       if (job.source.playlist && !plan.duration) { fail(job, 'The live stream stopped.', true); return; }
-      const path = join(job.path, 'index.m3u8');
-      try { await writeFile(path + '.upload', await readFile(path, 'utf8') + '#EXT-X-ENDLIST\n'); await rename(path + '.upload', path); } catch { fail(job, FAILURES.converter, true); return; }
       job.finished = true; wake(job);
     });
   }
 
-  const start = async payload => {
-    if(closed)throw new Error('App is closing');
-    await cleared;
-    const input=inputSchema.parse(payload), id=input.id;
-    if(cancelled.delete(id))throw new Error('Playback cancelled');
+  const start = async (input, signal) => {
+    const cancelled=()=>{if(signal.aborted||closed)throw new Error('Playback cancelled');};
+    await cleared; cancelled();
+    const id=input.id, key=JSON.stringify([input.url,input.headers]), path=join(directory,id);
     const source=createSource(input,{ stallMs }); inputs.set(id, source);
-    let data;
-    try { data=await probe(input, source); } catch (error) { inputs.delete(id); throw error; }
-    const plan=createPlan(data,input,source);
-    if (!input.conversionEnabled && plan.needsConversion) { inputs.delete(id); throw new Error(FAILURES.conversionOff); }
-    for(const job of jobs.values())await stop(job);
-    const path=join(directory,id);await mkdir(path);
+    let data, plan;
+    try {
+      data=await probe(input, source, key, signal); cancelled();
+      plan=createPlan(data,input,source);
+      if (!input.conversionEnabled && plan.needsConversion) throw new Error(FAILURES.conversionOff);
+      for(const job of jobs.values())await stop(job);
+      await mkdir(path,{recursive:true}).catch(error=>{throw new Error(outOfSpace(error)?FAILURES.disk:FAILURES.start);});
+      if(signal.aborted||closed)await rm(path,{recursive:true,force:true});
+      cancelled();
+    } catch (error) { inputs.delete(id); throw error; }
     // Nothing waits between here and the job existing, so no stop can be missed.
-    if(closed||cancelled.delete(id)){inputs.delete(id);await rm(path,{recursive:true,force:true});throw new Error('Playback cancelled');}
     const position=source.playlist&&!plan.duration?0:input.position;
-    const job={id,path,source,data,plan,idle:0,failure:null,retry:false,finished:false,process:null,encoder:null,abort:new AbortController(),waiters:new Set(),uploads:Promise.resolve(),
-      // `offset` is where the session really begins in the video. Without byte ranges the converter restarts its clock at the position.
-      start:position,offset:null,timeBase:plan.seekable||!position?-plan.startTime:position,position:0,producedEnd:0,segments:[],sizes:new Map(),subtitles:{}};
+    // Every time here is a time in the film. The converter begins at `start` or the keyframe before it, which `offset` then records.
+    const job={id,key,path,source,data,plan,idle:0,failure:null,retry:false,finished:false,process:null,encoder:null,abort:new AbortController(),waiters:new Set(),uploads:Promise.resolve(),
+      start:position,offset:null,position,begin:null,segments:[],sizes:new Map(),subtitles:{}};
     jobs.set(id,job);
     if(plan.mode==='direct') {
-      job.offset=0;job.resourceId=randomUUID();resources.set(job.resourceId,{source,touched:Date.now()});
+      job.begin=plan.duration?Math.min(position,Math.max(0,plan.duration-1)):position;job.resourceId=randomUUID();resources.set(job.resourceId,{source,touched:Date.now()});
       return describe(job,plan,`${base}/resource/${job.resourceId}`);
     }
     const encoder=process.env.WADI_VIDEO_ENCODER ?? (process.platform==='darwin'?'h264_videotoolbox':'libx264');
@@ -304,7 +313,7 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
     // Wait as long as something is still arriving, and no longer.
     let received=-1,quiet=0;
     const ticker=setInterval(()=>{
-      const total=source.received+job.producedEnd;
+      const total=source.received+job.segments.length;
       quiet=total===received&&!job.source.playlist?quiet+1:0;received=total;
       if(quiet>=20||(job.waited=(job.waited??0)+1)>=90)fail(job,FAILURES.slow);
     },1000);
@@ -312,10 +321,12 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
       for(;;){
         if(!jobs.has(id)||closed)throw new Error('Playback cancelled');
         if(job.failure){const reason=job.failure;await stop(job);throw new Error(reason);}
-        if(job.finished||job.producedEnd&&job.offset+job.producedEnd>position){
+        const end=job.segments.at(-1)?.end;
+        if(job.finished||end>position){
           // The real end can come a little before the reported length.
-          job.begin=job.finished?Math.max(job.offset,Math.min(position,job.offset+job.producedEnd-1)):position;
-          job.position=job.begin-job.offset;
+          job.begin=job.position=job.finished?Math.max(job.segments[0].start,Math.min(position,end-1)):position;
+          job.idle=0;
+          if(job.replacedEncoder)hardwareFailed=true;
           return describe(job,job.plan,`${base}/session/${id}/index.m3u8`);
         }
         await changed(job);
@@ -327,7 +338,7 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
   const serialized=action=>{const next=operations.then(action);operations=next.catch(()=>{});return next;};
   // Counted rather than timed, so sleeping does not look like a missing player.
   const timer=setInterval(()=>{
-    for(const job of jobs.values())if(++job.idle>=MISSED_HEARTBEATS)void serialized(()=>stop(job));
+    for(const job of jobs.values())if(job.begin!==null&&++job.idle>=MISSED_HEARTBEATS)void serialized(()=>stop(job));
     for(const [id,resource]of resources)if(Date.now()-resource.touched>3600000&&![...jobs.values()].some(job=>job.resourceId===id))resources.delete(id);
   },heartbeatMs);timer.unref();
   const ended={error:'Playback session ended',retry:true};
@@ -337,15 +348,21 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
     const watched=Boolean(job.resourceId)||ahead(job)<2;
     return { error:failure&&watched?failure:null, ...(failure&&watched&&job.retry?{retry:true}:{}), ...(job.source.reconnecting||failure&&!watched?{reconnecting:true}:{}) };
   };
+  /** Ends every session, open or still opening, such as when the window showing them has crashed. */
+  const stopAll=async()=>{for(const controller of opening.values())controller.abort();await Promise.all([...jobs.values()].map(stop));};
   return {
     command: async(action,payload)=>{
-      if(action==='start')return serialized(()=>start(payload));
-      if(action==='stop'){const id=z.string().uuid().parse(payload);cancelled.add(id);if(cancelled.size>100)cancelled.delete(cancelled.values().next().value);probes.get(id)?.abort();return stop(jobs.get(id));}
+      if(action==='start'){
+        if(closed)throw new Error('App is closing');
+        const input=inputSchema.parse(payload),controller=new AbortController();opening.set(input.id,controller);
+        return serialized(()=>start(input,controller.signal)).finally(()=>opening.delete(input.id));
+      }
+      if(action==='stop'){const id=z.string().uuid().parse(payload);opening.get(id)?.abort();return stop(jobs.get(id));}
       if(action==='progress') {
         const input=progressSchema.parse(payload);
         const job=jobs.get(input.id);
         if(!job)return ended;
-        job.idle=0; job.position=Math.max(0,input.position-(job.offset??0));
+        job.idle=0; job.position=input.position;
         await prune(job); wake(job);
         return report(job);
       }
@@ -353,8 +370,7 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
       if(action==='resource'){const input=sourceSchema.parse(payload);if(resources.size>=200)resources.delete(resources.keys().next().value);const id=randomUUID();resources.set(id,{source:createSource(input,{video:false}),touched:Date.now()});return `${base}/resource/${id}`;}
       throw new Error('Unknown media operation');
     },
-    /** Ends every session, such as when the window showing them has crashed. */
-    stopAll:async()=>{await Promise.all([...jobs.values()].map(stop));},
-    close:async()=>{closed=true;for(const controller of probes.values())controller.abort();clearInterval(timer);server.closeAllConnections();server.close();await Promise.all([...jobs.values()].map(stop));resources.clear();},
+    stopAll,
+    close:async()=>{closed=true;clearInterval(timer);server.closeAllConnections();server.close();await stopAll();await operations;resources.clear();},
   };
 }

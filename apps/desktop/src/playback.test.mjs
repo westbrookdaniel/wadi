@@ -1,7 +1,7 @@
 // Whole sessions against a provider that misbehaves the way real ones do.
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm, readdir, stat } from 'node:fs/promises';
+import { mkdtemp, writeFile, readFile, rm, readdir, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,8 +26,20 @@ before(async () => {
     '-map', '0:v', '-map', '1:a', '-map', '1:a', '-map', '1:a', '-map', '2:s', '-c:v', 'libx264', '-preset', 'ultrafast', '-b:v', '1600k', '-g', '100', '-keyint_min', '100', '-sc_threshold', '0', '-c:a', 'aac', '-c:s', 'srt',
     '-metadata:s:a:0', 'language=eng', '-metadata:s:a:0', 'title=Director commentary', '-metadata:s:a:1', 'language=jpn', '-disposition:a:1', 'default', '-metadata:s:a:2', 'language=eng', '-metadata:s:s:0', 'language=eng', film]);
   assert.ok((await stat(film)).size > 1e7, 'the film is long enough to interrupt');
+  await make('small.mkv', ...clip(60), '-c:v', 'libx264', '-g', '20', '-c:a', 'aac');
 });
 after(async () => { await rm(directory, { recursive: true, force: true }); });
+
+const make = (name, ...args) => run(join(binaries, 'ffmpeg' + exe), ['-v', 'error', '-y', ...args, join(directory, name)]);
+const clip = (seconds, sound = seconds) => ['-f', 'lavfi', '-i', `testsrc2=size=64x64:rate=10:duration=${seconds}`, '-f', 'lavfi', '-i', `sine=duration=${sound}`, '-pix_fmt', 'yuv420p'];
+/** Serves one generated file in place of the film. */
+const serving = (name, options = {}) => ({ answer: async (req, res) => {
+  const body = typeof name === 'string' ? await readFile(join(directory, name)) : name();
+  const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ''), first = range ? Number(range[1]) : 0, end = range?.[2] ? Number(range[2]) + 1 : body.length;
+  const whole = !range || options.wholeFromStart && !first;
+  if (first >= body.length) { res.writeHead(416).end(); return; }
+  res.writeHead(whole ? 200 : 206, { 'Content-Type': options.type ?? 'video/x-matroska', 'Accept-Ranges': 'bytes', 'Content-Length': end - first, ...(whole ? {} : { 'Content-Range': `bytes ${first}-${end - 1}/${body.length}` }) }).end(body.subarray(first, end));
+} });
 
 /** Runs one session with its own rules, as if that were the only link the provider has. */
 async function session(rules, input, check, options = {}) {
@@ -163,6 +175,105 @@ test('a full cache slows the converter down instead of ending playback', { timeo
   assert.equal(error, undefined);
   assert.ok(length > 59);
 }, { cacheBytes: 1e6 }));
+
+test('subtitles inside the file keep their times on a host without byte ranges', { timeout: 30000 }, () => session({ noRange: true }, { position: 30 }, async ({ start }) => {
+  const { subtitles } = await start();
+  let text = '';
+  for (let i = 0; i < 60 && !text.includes('Line 32'); i++) { await sleep(50); text = await (await fetch(subtitles[0].url)).text(); }
+  assert.match(text, /00:32\.0\d\d --> 00:32\.9\d\d[^\n]*\nLine 32/);
+}));
+
+test('a recording whose clock starts over still counts from the beginning', { timeout: 30000 }, async () => {
+  await make('recording.ts', '-i', join(directory, 'small.mkv'), '-c', 'copy', '-output_ts_offset', '95410');
+  await session(serving('recording.ts', { type: 'video/mp2t' }), {}, async ({ start }) => {
+    const { offset } = await start();
+    assert.ok(offset < .2, `began at ${offset}`);
+  });
+});
+
+test('starting in the very last moment still finds a picture', { timeout: 30000 }, async () => {
+  await make('uneven.mkv', ...clip(18, 20), '-c:v', 'libx264', '-c:a', 'aac');
+  for (const position of [19.5, 25]) await session(serving('uneven.mkv'), { position, forceVideo: true }, async ({ start }) => {
+    const { offset, position: begin } = await start();
+    assert.ok(begin > 16 && begin < 20 && offset < begin, `began at ${begin}`);
+  });
+});
+
+test('a session that has to begin long before the position still starts, without its lead-in', { timeout: 30000 }, async () => {
+  // Only the first and last keyframes stay listed in the index.
+  const film = await readFile(join(directory, 'small.mkv'));
+  const cues = film.lastIndexOf(Buffer.from([0x1c, 0x53, 0xbb, 0x6b])), points = [];
+  for (let at = film.indexOf(0xbb, cues + 4); at > 0; at = film.indexOf(Buffer.from([0xbb]), at + 1)) if (film[at + 2] === 0xb3) points.push(at);
+  for (const at of points.slice(1, -1)) film[at] = 0xec;
+  await session(serving(() => film), { position: 54 }, async ({ service, start }) => {
+    const opened = await start(), text = await (await fetch(opened.url)).text();
+    assert.equal(opened.position, 54);
+    assert.ok(opened.offset >= 20 && opened.offset <= 54, `began at ${opened.offset}`);
+    assert.doesNotMatch(text, /segment0\.ts/);
+    const { length } = await watch(service, opened);
+    assert.ok(Math.abs(opened.offset + length - 60) < .5, `ended at ${opened.offset + length}`);
+  });
+});
+
+test('open-GOP video carries the headers a decoder needs wherever it starts', { timeout: 30000 }, async () => {
+  await make('open.mkv', ...clip(20), '-c:v', 'libx264', '-x264-params', 'open-gop=1:keyint=50:min-keyint=50:bframes=3:b-adapt=0:scenecut=0', '-c:a', 'aac');
+  await session(serving('open.mkv'), { position: 12 }, async ({ start }) => {
+    const { url } = await start(), ts = Buffer.from(await (await fetch(new URL('segment0.ts', url))).arrayBuffer());
+    assert.ok(ts.includes(Buffer.from([0, 0, 1, 0x67])), 'has a sequence header');
+  });
+});
+
+test('HDR converts even when the file leaves out some colour details', { timeout: 30000 }, async () => {
+  await make('hdr.mkv', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=10:duration=2', '-pix_fmt', 'yuv420p10le', '-c:v', 'libx265', '-x265-params', 'log-level=none:transfer=smpte2084');
+  await session(serving('hdr.mkv'), {}, async ({ start }) => assert.equal((await start()).mode, 'video'));
+});
+
+test('a host that sends everything for "from the start" can still be skipped through', () => session(serving('small.mkv', { wholeFromStart: true }), { position: 41 }, async ({ start }) => {
+  const { offset } = await start();
+  assert.ok(offset > 38 && offset <= 41, `began at ${offset}`);
+}));
+
+test('playlists and videos are known by what they hold, not what the host calls them', { timeout: 30000 }, async () => {
+  await make('list.m3u8', '-i', join(directory, 'small.mkv'), '-c', 'copy', '-f', 'hls', '-hls_time', '10', '-hls_list_size', '0');
+  await session({ answer: async (req, res) => res.writeHead(200, { 'Content-Type': 'text/plain' }).end((await readFile(join(directory, 'list.m3u8'), 'utf8')).replace(/^list/gm, 'part-list')) }, {}, async ({ host, start }) => {
+    for (let i = 0; i < 6; i++) host.rules[`part-list${i}.ts`] = serving(`list${i}.ts`, { type: 'video/mp2t' });
+    assert.equal(Math.round((await start()).duration), 60);
+  });
+  await session(serving('small.mkv', { type: 'text/html' }), {}, async ({ start }) => assert.equal((await start()).mode, 'remux'));
+});
+
+test('a notice clip is looked at again once the video replaces it', { timeout: 30000 }, async () => {
+  await make('notice.mkv', ...clip(6), '-c:v', 'libx264', '-c:a', 'aac');
+  await session(serving('notice.mkv'), {}, async ({ host, start }) => {
+    assert.equal(Math.round((await start()).duration), 6);
+    host.rules.film = serving('small.mkv');
+    assert.equal(Math.round((await start({ id: randomUUID() })).duration), 60);
+  });
+});
+
+test('a converter that dies while playback is paused is noticed', { timeout: 30000, skip: process.platform === 'win32' }, () => session({}, {}, async ({ service, cache, start }) => {
+  const opened = await start();
+  await sleep(500);
+  await run('pkill', ['-9', '-f', `${binaries}/ffmpeg .*${opened.id}`]);
+  const { length, ...report } = await watch(service, opened);
+  assert.deepEqual(report, { error: 'This video could not be read or converted.', retry: true });
+  assert.ok(length < 60);
+  assert.equal((await readdir(cache)).length, 1);
+}));
+
+test('a reloaded window cancels what it was still opening', { timeout: 10000 }, () => session({ stallAt: 1000 }, {}, async ({ service, host, start }) => {
+  const opening = assert.rejects(start(), { message: 'Playback cancelled' }), waiting = assert.rejects(start({ id: randomUUID() }), { message: 'Playback cancelled' });
+  while (!host.requests.length) await sleep(5);
+  const at = Date.now();
+  await service.stopAll();
+  await Promise.all([opening, waiting]);
+  assert.ok(Date.now() - at < 700, 'without waiting for the provider');
+}));
+
+test('a slow start is not mistaken for a player that went away', { timeout: 30000 }, () => session({ noRange: true, rate: 1.2e7 }, { position: 50 }, async ({ service, id, start }) => {
+  await start();
+  assert.deepEqual(await service.command('progress', { id, position: 50 }), { error: null });
+}, { heartbeatMs: 60 }));
 
 test('stopAll leaves nothing behind for a crashed window', () => session({}, {}, async ({ service, start, cache }) => {
   const opened = await start();

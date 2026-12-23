@@ -17,6 +17,7 @@ const writable = res => new Promise(resolve => {
  *   noRange      ignore Range and always send the whole file
  *   html         answer 200 with a web page instead of video
  *   rate         bytes per second
+ *   answer       (req, res, name) => void, to take over completely
  */
 export async function createProvider(files) {
   const rules = {}, requests = [];
@@ -24,6 +25,7 @@ export async function createProvider(files) {
     const name = new URL(req.url, 'http://localhost').pathname.slice(1), rule = rules[name] ?? {};
     const seen = requests.filter(request => request.name === name).length;
     requests.push({ name, range: req.headers.range ?? null, headers: req.headers, at: Date.now() });
+    if (rule.answer) { await rule.answer(req, res, name); return; }
     if (!files[name]) { res.writeHead(404).end(); return; }
     if (rule.status) { res.writeHead(rule.status).end('unavailable'); return; }
     if (rule.expireAfter !== undefined && seen >= rule.expireAfter) { res.writeHead(rule.expiredStatus ?? 410).end('expired'); return; }
