@@ -41,6 +41,8 @@ export function failureDetail(reason: string) {
   if (needsConversion(reason)) return 'Needs conversion, which is turned off'
   if (/before the end/i.test(reason)) return 'Stopped before the end'
   if (/live stream|channel/i.test(reason)) return 'The channel stopped'
+  if (/replaced the video/i.test(reason)) return 'Changed the video partway through'
+  if (/read or converted/i.test(reason)) return "Couldn't be read or converted"
   if (/convert|decode|codec/i.test(reason)) return "This device can't play its format"
   if (/readable/i.test(reason)) return "Didn't send a readable video"
   return "Couldn't play this video"

@@ -29,7 +29,9 @@ export function useSourceRecovery({ episodeKey, source, state, candidates, enabl
     const reason = text.replace(/https?:\/\/\S+?(?=:?(?:\s|$))/gi, 'the video link')
     setSwitching({ from: stream, reason })
     const source = [stream.name, stream.title].filter(Boolean).join(' · ') || 'Source'
-    setFailures(previous => previous.some(item => item.url === stream.url && item.reason === reason) ? previous : [...previous, { url: stream.url, stream, source, reason }])
+    const failure = { url: stream.url, stream, source, reason }
+    // A source tried again keeps its place, with what went wrong last.
+    setFailures(previous => previous.some(item => item.url === stream.url) ? previous.map(item => item.url === stream.url ? failure : item) : [...previous, failure])
   }, [])
   const [exhausted, setExhausted] = useState(false)
   const snapshot = useRef({ source, state, candidates, enabled, attempts, onSwitch, onFailure, savedPosition })
@@ -115,11 +117,10 @@ export function useSourceRecovery({ episodeKey, source, state, candidates, enabl
   }, [tryAnother])
 
   useEffect(() => {
-    const failed = state.status === 'error' && (!state.sourceUrl || state.sourceUrl === source.url) && !sourcePhase.current.awaitingLoad
-    if (failed) recordFailure(source, state.error ?? 'The provider could not play this source.')
     // Another source would hit the same problem on this computer.
-    if (failed && localFailure(state.error ?? '')) setExhausted(true)
-    else if (failed && enabled) recover()
+    const failed = state.status === 'error' && !localFailure(state.error ?? '') && (!state.sourceUrl || state.sourceUrl === source.url) && !sourcePhase.current.awaitingLoad
+    if (failed) recordFailure(source, state.error ?? 'The provider could not play this source.')
+    if (failed && enabled) recover()
   }, [enabled, attempts, state.status, state.sourceUrl, source, state.error, recordFailure, recover])
   useEffect(() => {
     if (!enabled || state.status !== 'loading' || state.duration > 0) return

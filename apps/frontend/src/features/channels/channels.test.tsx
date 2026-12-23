@@ -260,6 +260,13 @@ describe('watching', () => {
     watch(); await player(); act(() => drive({ failed: true }))
     expect(screen.getByText('Orchard can’t be played right now')).toBeInTheDocument()
   })
+  it('does not blame the addons, or offer another programme, for a problem on this computer', async () => {
+    watch(); await player(); act(() => drive({ failed: true, error: 'This computer is offline.' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('You\'re offline')
+    expect(screen.queryByText(/None of your addons/)).toBeNull()
+    expect(screen.queryByRole('button', { name: /instead/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
   it('keeps the picture while the source changes, once the programme has begun', async () => {
     watch(); await player()
     expect(screen.getByText('Tuning in…')).toBeInTheDocument()

@@ -32,6 +32,15 @@ it('lists what was tried, why it failed and what is left', () => {
   expect(onAllSources).toHaveBeenCalledOnce()
 })
 
+it.each([
+  ['The provider replaced the video while it was playing.', 'Changed the video partway through'],
+  ['This video could not be read or converted.', "Couldn't be read or converted"],
+  ['This video could not be decoded on this computer.', "This device can't play its format"],
+])('says what "%s" means', (reason, words) => {
+  show({ tried: [{ stream: stream('2160p'), reason }] })
+  expect(screen.getByRole('listitem')).toHaveTextContent(words)
+})
+
 it('says so when the external player does not open, without its link', async () => {
   window.wadiDesktop = { openExternal: async (url: string) => { throw new Error(`Failed to open ${url}`) } } as unknown as DesktopBridge
   const { container } = show()

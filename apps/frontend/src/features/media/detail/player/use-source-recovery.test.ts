@@ -130,5 +130,16 @@ it('does not go through every source for a problem on this computer', () => {
   hook.rerender({ ...input, state: { ...input.state, status: 'error', error: 'This computer is offline.' } })
   expect(input.onSwitch).not.toHaveBeenCalled()
   expect(input.onFailure).not.toHaveBeenCalled()
-  expect(hook.result.current.exhausted).toBe(true)
+  // Nor is it held against the source once the computer is back.
+  expect(hook.result.current).toMatchObject({ exhausted: false, failures: [] })
+})
+
+it('lists each source once, with what went wrong last', () => {
+  const input = { ...base(), enabled: false }
+  const hook = renderHook(props => useSourceRecovery(props), { initialProps: input })
+  for (const error of ['HTTP 503', 'The video stopped before the end.']) {
+    hook.rerender({ ...input, state: { ...input.state, status: 'loading' } })
+    hook.rerender({ ...input, state: { ...input.state, status: 'error', error } })
+  }
+  expect(hook.result.current.failures.map(item => item.reason)).toEqual(['The video stopped before the end.'])
 })

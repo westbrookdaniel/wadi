@@ -96,6 +96,20 @@ it('converts quietly once when the player cannot decode what it was sent', async
   expect(result.current.state.error).toBeNull()
 })
 
+it('converts when a video plays its sound but has no picture', async () => {
+  const { result, video, starts, ready } = play({ session: input => ({ mode: input.forceVideo ? 'video' : 'direct' }) })
+  let width = 0
+  Object.defineProperty(video, 'videoWidth', { get: () => width })
+  await waitFor(() => expect(video.onloadedmetadata).toBeTruthy())
+  await act(async () => { video.dispatchEvent(new Event('loadedmetadata')); video.dispatchEvent(new Event('loadeddata')) })
+  await waitFor(() => expect(starts.map(start => start.forceVideo)).toEqual([false, true]))
+  await ready()
+  width = 1920
+  await act(async () => video.dispatchEvent(new Event('loadeddata')))
+  expect(result.current.state).toMatchObject({ error: null, hasFrame: false })
+  expect(starts).toHaveLength(2)
+})
+
 it('explains a decoding failure when conversion is off', async () => {
   useDeviceStore.setState({ conversionEnabled: false })
   const { result, starts, ready } = play()

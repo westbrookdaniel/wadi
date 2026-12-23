@@ -5,6 +5,9 @@ import { StreamPlaybackPage } from '../stream-playback-page'
 import type { PlaybackTarget } from '../types'
 import { useAppStore } from '@/store/app-store'
 import type { DesktopBridge } from '@/lib/desktop'
+import { useSourceHistory } from '@/store/source-history'
+import { ChannelPlaybackContext, type ChannelPlayer } from './channel-playback'
+import { MediaPlayerPage } from './media-player-page'
 
 // The real page, opening screen, recovery and desktop session hook. Only the API, the desktop
 // bridge and the browser's media decoder are replaced, each held until a test lets it go.
@@ -221,5 +224,47 @@ it('hands a copied link over without dressing up as the player', async () => {
   expect(await screen.findByRole('textbox', { name: 'Stream link' })).toBeInTheDocument()
   expect(opening()).toBeNull()
   expect(mocks.starts).toHaveLength(0)
+  view.close()
+})
+
+function watchChannel() {
+  mocks.watch.resolve(); mocks.preferences.resolve()
+  const onEnded = vi.fn(), client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const card = ({ failed, state }: ChannelPlayer) => failed ? <p>Channel card: {state.error}</p> : null
+  const view = render(<QueryClientProvider client={client}><ChannelPlaybackContext value={{ startAt: 60, onEnded, render: card }}>
+    <MediaPlayerPage sourcesOpen={false} onSourcesOpenChange={() => {}} onOpeningChange={() => {}} media={{ id: 'show', type: 'series', name: 'The Long Tide', raw: {} }} target={{ ...episode('one', 1), channel: true }} stream={streams[0]} onBack={() => {}} />
+  </ChannelPlaybackContext></QueryClientProvider>)
+  return { onEnded, close() { view.unmount(); client.clear() } }
+}
+
+it('leaves a failed channel to its own card, once every source has had its turn', async () => {
+  mocks.start = async () => { throw new Error('The link has expired (HTTP 410).') }
+  const view = watchChannel()
+  expect(await screen.findByText('Channel card: The link has expired (HTTP 410).')).toBeInTheDocument()
+  expect(mocks.starts.map(start => [start.url, start.position])).toEqual([[streams[0].url, 60], [streams[1].url, 60]])
+  expect(document.querySelector('.failed-screen')).toBeNull()
+  view.close()
+})
+
+it('moves a channel on once at the end, however the end is reached', async () => {
+  const view = watchChannel()
+  await screen.findByRole('button', { name: 'Pause' })
+  const video = document.querySelector('video')!
+  await act(async () => { video.currentTime = 119.9; video.dispatchEvent(new Event('ended')) })
+  expect(view.onEnded).toHaveBeenCalledOnce()
+  expect(screen.queryByText(/Channel card/)).toBeNull()
+  view.close()
+})
+
+it('does not hold a problem on this computer against the source, and says so once', async () => {
+  mocks.start = async () => { throw new Error('This computer has run out of disk space for playback.') }
+  const record = vi.spyOn(useSourceHistory.getState(), 'record')
+  mocks.chunk.resolve(); mocks.preferences.resolve(); mocks.watch.resolve()
+  const view = show()
+  expect(await screen.findByRole('heading', { name: 'This computer is out of space' })).toBeInTheDocument()
+  await settle()
+  expect(mocks.starts).toHaveLength(1)
+  expect(record).not.toHaveBeenCalled()
+  expect(document.body).not.toHaveTextContent('Playback error')
   view.close()
 })

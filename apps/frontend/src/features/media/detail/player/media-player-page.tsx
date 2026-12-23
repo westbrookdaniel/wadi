@@ -6,7 +6,7 @@ import { formatTimestamp } from './format-timestamp'
 import { ProgressScrubber } from './progress-scrubber'
 import { useFrozenFrame } from './use-frozen-frame'
 import { streamAddon } from '../addon-name'
-import { failureDetail, recoveryLine } from '../provider-status'
+import { localFailure, recoveryLine } from '../provider-status'
 import type { OpeningState } from '../opening-screen'
 import { FailedScreen } from '../failed-screen'
 import { useMediabunnyPlayer } from './use-mediabunny-player'
@@ -337,7 +337,8 @@ export function MediaPlayerPage({
   // Opening ends at the first frame of an episode. Any later wait keeps the video on screen.
   const [shownEpisode, setShownEpisode] = useState<string | null>(null)
   if (player.state.hasFrame && player.state.sourceUrl === streamUrl && shownEpisode !== episodeKey) setShownEpisode(episodeKey)
-  const recovering = player.state.status === 'error' && canRecover && !recovery.exhausted && (alternativesReady || currentSources.isFetching)
+  const local = Boolean(localFailure(player.state.error ?? ''))
+  const recovering = player.state.status === 'error' && !local && canRecover && !recovery.exhausted && (alternativesReady || currentSources.isFetching)
   const failed = Boolean(player.state.error) && !recovering
   const opening = Boolean(streamUrl) && shownEpisode !== episodeKey && !failed && !castConnected
   if (failed && !needsSources) setNeedsSources(true)
@@ -362,7 +363,7 @@ export function MediaPlayerPage({
   useEffect(() => {
     if (sourceProgress.current.url !== streamUrl) sourceProgress.current = { url: streamUrl, position: player.state.currentTime, elapsed: 0 }
     if (player.state.sourceUrl && player.state.sourceUrl !== streamUrl) return
-    if (player.state.status === 'error') onSourceFailure(activeStream)
+    if (player.state.status === 'error' && !local) onSourceFailure(activeStream)
     if (player.state.status !== 'ready' || !player.state.playing || castConnected) return
     const delta = player.state.currentTime - sourceProgress.current.position
     sourceProgress.current.position = player.state.currentTime
@@ -372,7 +373,7 @@ export function MediaPlayerPage({
       if (autoSettings.learnSourceReliability) recordResult(profileId, activeStream, true)
       if (keepFamily) rememberFamily(profileId, activeTarget, activeStream)
     }
-  }, [streamUrl, player.state.status, player.state.playing, player.state.currentTime, player.state.sourceUrl, activeStream, activeTarget, castConnected, onSourceFailure, recordResult, profileId, autoSettings.learnSourceReliability, keepFamily, rememberFamily])
+  }, [streamUrl, player.state.status, player.state.playing, player.state.currentTime, player.state.sourceUrl, activeStream, activeTarget, castConnected, local, onSourceFailure, recordResult, profileId, autoSettings.learnSourceReliability, keepFamily, rememberFamily])
   const prefetchedNext = useRef<string | null>(null)
   useEffect(() => {
     if (!defaultsReady || !autoSettings.prefetchNext || !autoSettings.autoplayNext || !nextEpisode || castConnected || (!tvMode && externalPreferences.data?.stream_action !== 'internal')) return
@@ -726,10 +727,10 @@ export function MediaPlayerPage({
             </div>
           ) : null}
 
-          {failed ? (
+          {failed && !channel ? (
             <FailedScreen
               media={media}
-              tried={recovery.failures.length ? recovery.failures : [{ stream: describedStream, reason: player.state.error ?? '' }]}
+              tried={recovery.failures.length && !local ? recovery.failures : [{ stream: describedStream, reason: player.state.error ?? '' }]}
               untried={eligibleSources.filter(candidate => candidate.url && candidate.url !== streamUrl && !recovery.failures.some(item => item.url === candidate.url)).slice(0, 3)}
               loadingSources={currentSources.isFetching}
               stopped={shownEpisode !== episodeKey ? null : player.state.live ? 'The channel stopped' : `Playback stopped at ${formatTimestamp(shownState.currentTime)}`}
@@ -854,7 +855,7 @@ export function MediaPlayerPage({
             onTryAnother={() => { recovery.tryAnother() }} keepFamily={keepFamily} onKeepFamily={keep => { setFamilyChoice(profileId, activeTarget, keep); if (keep) rememberFamily(profileId, activeTarget, activeStream) }} />
           {recovery.exhausted && !failed && !opening ? <div className="absolute inset-x-4 top-24 z-[6] rounded bg-black/80 p-3 text-sm" role="status">{recovery.notice}<Button className="ml-3" onClick={() => setSourceSheetOpen(true)}>Choose source</Button></div> : null}
           {upNext && autoSettings.autoplayNext && (tvMode || externalPreferences.data?.stream_action === 'internal') ? <NextEpisodePrompt key={upNext.id} episode={upNext} seconds={autoSettings.countdownSeconds} paused={autoSettings.nextEpisodeLeadSeconds > 0 && player.state.currentTime < player.state.duration - 2 && (!player.state.playing || player.state.status !== 'ready')} onCancel={() => setUpNext(null)} onContinue={() => { setPendingEpisode(upNext); setUpNext(null); setEpisodeSheetOpen(true) }} /> : null}
-          {channel?.render({ state: castConnected && castUrl !== activeStream.url ? { ...player.state, duration: 0 } : effectiveState, seek: onSeek, controlsVisible: controlsVisible || !player.state.playing, failed: recovery.exhausted || Boolean(player.state.error) && !autoSettings.autoRecover, casting: castConnected })}
+          {channel?.render({ state: castConnected && castUrl !== activeStream.url ? { ...player.state, duration: 0 } : effectiveState, seek: onSeek, controlsVisible: controlsVisible || !player.state.playing, failed: failed || recovery.exhausted, casting: castConnected })}
           <Dialog open={episodeSheetOpen} onOpenChange={open => { setEpisodeSheetOpen(open); if (!open) setPendingEpisode(null) }}>
             <DialogContent
               showCloseButton
@@ -879,7 +880,6 @@ export function MediaPlayerPage({
           <span className="absolute size-px overflow-hidden whitespace-nowrap [clip:rect(0,0,0,0)]" aria-live="polite">
 
             {effectiveState.status === 'ready' ? `Playing ${media.name}, ${formatDuration(effectiveState.duration)}` : null}
-            {failed ? `Playback error: ${failureDetail(player.state.error ?? '')}` : null}
           </span>
         </div>
       </div>

@@ -7,6 +7,7 @@ import { ErrorState } from '@/components/status'
 import { Button } from '@/components/ui/button'
 import { rankStreams } from '@/features/media/detail/auto-pick'
 import { ChannelPlaybackContext, type ChannelPlayer } from '@/features/media/detail/player/channel-playback'
+import { localFailure } from '@/features/media/detail/provider-status'
 import type { PlayableStream, PlaybackTarget } from '@/features/media/detail/types'
 import { useSourceRanking } from '@/features/media/detail/use-source-ranking'
 import { useStreams } from '@/features/media/detail/use-streams'
@@ -164,7 +165,7 @@ function Overlay({ player, tuned, channel, startAt, finishRemaining, send, onNot
 
   const next = lineup(channel, now).find(entry => entry.id > item.id)
   const behind = channel.mode === 'going' && ready && now - item.start - position > 60
-  if (failed) return <><Failure tuned={tuned} channel={channel} {...shared} /><ChannelList {...shared} open={shared.surfing.listOpen} /></>
+  if (failed) return <><Failure problem={localFailure(state.error ?? '')} tuned={tuned} channel={channel} {...shared} /><ChannelList {...shared} open={shared.surfing.listOpen} /></>
   return <>
     {!begun ? <Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} /> : null}
     <ChannelList {...shared} open={shared.surfing.listOpen} />
@@ -196,12 +197,13 @@ function Cover({ channel, title, detail, note, onBack }: { channel?: Channel; ti
   </div>
 }
 
-function Failure({ tuned, channel, surfing, onBack, onNext, onRetry }: Shared & { tuned: Tuned; channel: Channel }) {
-  const next = lineup(channel, unixTime()).find(entry => entry.id > tuned.item.id)
+/** `problem` is one on this computer, which the next programme would only run into as well. */
+function Failure({ problem, tuned, channel, surfing, onBack, onNext, onRetry }: Shared & { problem?: ReturnType<typeof localFailure>; tuned: Tuned; channel: Channel }) {
+  const next = problem ? undefined : lineup(channel, unixTime()).find(entry => entry.id > tuned.item.id)
   return <div className={cn('absolute inset-0 z-[6] grid place-content-center justify-items-center gap-3 bg-black/95 px-6 text-center', surfing.listOpen && 'min-[1100px]:pl-[560px]')} role="alert">
     <BackButton onBack={onBack} />
-    <p className="text-2xl font-semibold tracking-tight">{tuned.item.media.name} can’t be played right now</p>
-    <p className="max-w-md text-sm leading-6 text-white/65">None of your addons gave a source that works for {tuned.item.label && tuned.item.video ? tuned.item.label : 'it'}.</p>
+    <p className="text-2xl font-semibold tracking-tight">{problem?.title ?? <>{tuned.item.media.name} can’t be played right now</>}</p>
+    <p className="max-w-md text-sm leading-6 text-white/65">{problem?.advice ?? <>None of your addons gave a source that works for {tuned.item.label && tuned.item.video ? tuned.item.label : 'it'}.</>}</p>
     <div className="mt-3 flex flex-wrap justify-center gap-2.5">
       {next ? <Button onClick={() => void onNext(false)}>Play {next.media.name} instead</Button> : null}
       <Button variant="secondary" onClick={surfing.openList}>Another channel</Button>

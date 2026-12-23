@@ -52,7 +52,7 @@ export function useDesktopPlayer({ audioLanguage = null, videoRef, source, hints
   const autoPlayRef=useRef(autoPlay)
   useEffect(()=>{autoPlayRef.current=autoPlay},[autoPlay])
   const job=useRef<string|null>(null)
-  const session=useRef<{offset:number;direct:boolean;placed:boolean}|null>(null)
+  const session=useRef<{offset:number;direct:boolean;placed:boolean;picture:boolean}|null>(null)
   const activeSource=useRef<string|null>(null)
   const endedCallback = useRef(onEnded)
   useEffect(() => { endedCallback.current = onEnded }, [onEnded])
@@ -153,6 +153,9 @@ export function useDesktopPlayer({ audioLanguage = null, videoRef, source, hints
     const waiting=()=>{if(playable&&!video.paused)update({buffering:true})}
     const flowing=()=>{if(stateRef.current.buffering)update({buffering:false})}
     const framed=()=>{if(playable && !stateRef.current.hasFrame && !video.seeking && video.readyState>=2)update({hasFrame:true})}
+    // Chromium plays the sound alone when it cannot decode a picture, and reports no error.
+    const pictured=()=>{if(session.current?.picture&&!video.videoWidth)broken()}
+    video.addEventListener('loadeddata',pictured)
     video.addEventListener('seeking',seeking)
     for(const event of ['loadeddata','seeked','playing'])video.addEventListener(event,framed)
     video.addEventListener('error',broken)
@@ -172,7 +175,7 @@ export function useDesktopPlayer({ audioLanguage = null, videoRef, source, hints
       const placeholder = useDeviceStore.getState().detectPlaceholderClips ? placeholderReason(provider.current, result.duration) : null
       if (placeholder) { await desktop.media('stop', id); throw new Error(placeholder) }
       job.current=id;offset=result.offset;launchPosition=result.position??launchPosition;duration=result.duration;mode=result.mode
-      live=result.live;session.current={offset,direct:result.mode==='direct',placed:live}
+      live=result.live;session.current={offset,direct:result.mode==='direct',placed:live,picture:result.hasVideo}
       const ready=()=>{
         if(cancelled)return
         playable=true;update({status:'ready'});report()
@@ -196,7 +199,7 @@ export function useDesktopPlayer({ audioLanguage = null, videoRef, source, hints
     return ()=>{
       // Removing the source blanks the video element, so copy its picture first.
       teardown.current?.()
-      cancelled=true;playable=false;video.removeEventListener('error',broken);video.removeEventListener('waiting',waiting);for(const event of ['playing','canplay','pause','seeked'])video.removeEventListener(event,flowing);video.removeEventListener('seeking',seeking);for(const event of ['loadeddata','seeked','playing'])video.removeEventListener(event,framed);clearInterval(heartbeat);hls?.destroy();video.onloadedmetadata=null;video.pause();video.removeAttribute('src');video.load()
+      cancelled=true;playable=false;video.removeEventListener('error',broken);video.removeEventListener('loadeddata',pictured);video.removeEventListener('waiting',waiting);for(const event of ['playing','canplay','pause','seeked'])video.removeEventListener(event,flowing);video.removeEventListener('seeking',seeking);for(const event of ['loadeddata','seeked','playing'])video.removeEventListener(event,framed);clearInterval(heartbeat);hls?.destroy();video.onloadedmetadata=null;video.pause();video.removeAttribute('src');video.load()
       video.removeEventListener('play',playbackChanged);video.removeEventListener('pause',playbackChanged);video.removeEventListener('timeupdate',sync);video.removeEventListener('volumechange',sync);video.removeEventListener('ended',ended)
       if(id){void desktop.media('stop',id).catch(()=>{});if(job.current===id){job.current=null;session.current=null}}
       if(duration)commit.current(position.current,duration)
