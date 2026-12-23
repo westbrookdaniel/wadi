@@ -39,7 +39,7 @@ export function GuidePage(handlers: Handlers) {
 function useChannelActions() {
   const client = useQueryClient()
   const { toast } = useToast()
-  const failed = () => toast({ title: 'That did not work. Try again.' })
+  const failed = () => toast({ title: 'That did not work. Try again.', tone: 'error' })
   const keep = useMutation({ mutationFn: (channel: Channel) => keepChannel(channel.id), onSuccess: saved => { updateGuide(client, saved); toast({ title: `${saved.name} is now one of your channels` }) }, onError: failed })
   const swap = useMutation({ mutationFn: (channel: Channel) => somethingElse(channel.id), onSuccess: saved => updateGuide(client, saved), onError: failed })
   return { keep, swap }
