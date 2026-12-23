@@ -52,5 +52,7 @@ export async function openExternalPlayback(source:string,preferences:PlaybackPre
   const url=externalPlayerLink(source,preferences)
   if(!url)throw new Error('Choose another player or update your custom template in Settings')
   const desktop=desktopBridge()
-  if(desktop)await desktop.openExternal(url);else window.location.assign(url)
+  if(!desktop){window.location.assign(url);return}
+  // The system's own message can repeat the private link.
+  try{await desktop.openExternal(url)}catch{throw new Error('Could not open that player. Check that it is installed, or choose another one in Settings.')}
 }
