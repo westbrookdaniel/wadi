@@ -21,8 +21,8 @@ export function useContinueActions() {
     mutationKey,
     mutationFn: async ({ item, action, undo }: Change) => {
       const identity = { media_type: item.media_type, media_id: item.media_id, video_id: item.video_id ?? null }
-      if (action === 'dismiss') await setContinueDismissed({ ...identity, dismissed: !undo })
-      else await setWatchState({ ...identity, watched: !undo, ...(undo ? { position_seconds: item.position_seconds } : {}) })
+      if (action === 'dismiss') return setContinueDismissed({ ...identity, dismissed: !undo })
+      return setWatchState({ ...identity, watched: !undo, ...(undo ? { position_seconds: item.position_seconds } : {}) })
     },
     onMutate: async ({ item, undo }: Change) => {
       const profileId = useAppStore.getState().activeProfileId
@@ -40,14 +40,16 @@ export function useContinueActions() {
       })
       toast({ title: `Could not update ${name}. ${error.message}` })
     },
-    onSuccess: (_, { item, action, undo, name }, context) => {
+    onSuccess: (saved, { item, action, undo, name }, context) => {
       if (undo) return
+      // This page may be older than what another tab or device played since. Undo returns to the place the server had.
+      const before = { ...item, position_seconds: saved?.position_seconds ?? item.position_seconds }
       toast({
         title: action === 'dismiss' ? `Removed ${name} from Continue Watching.` : `Marked ${name} as watched.`,
         action: {
           label: 'Undo',
           // Requests go to the active profile, so an undo must not follow the viewer to another one.
-          onClick: () => { if (useAppStore.getState().activeProfileId === context.profileId) change.mutate({ item, action, undo: true, name }) },
+          onClick: () => { if (useAppStore.getState().activeProfileId === context.profileId) change.mutate({ item: before, action, undo: true, name }) },
         },
       })
     },

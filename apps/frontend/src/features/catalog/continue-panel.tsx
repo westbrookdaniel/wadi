@@ -36,14 +36,16 @@ function ContinueItem({ item, onOpen, onAction }: { item: ContinueWatchingItem; 
   const query = useQuery(metaQuery(item.media_type, item.media_id))
   const media = mediaPreviewFromMeta(item, query.data)
   const loading = !media && query.isFetching
-  const name = media?.name ?? 'this title'
+  const episode = episodeNumber(media, item.video_id)
+  // A series can have several episodes here, and each button acts on one of them.
+  const name = [media?.name ?? 'this title', episode].filter(Boolean).join(' ')
   const progress = item.duration_seconds && item.duration_seconds > 0 ? Math.min(100, item.position_seconds / item.duration_seconds * 100) : 0
   return <li className="flex min-w-0 items-center gap-1 rounded-lg p-1 transition hover:bg-foreground/5">
-    <button type="button" disabled={loading} onClick={() => media ? onOpen(media, item.video_id) : void query.refetch()} className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-2 focus-visible:outline-primary" aria-label={media ? `Continue ${media.name}` : loading ? 'Loading title' : 'Title unavailable, try again'}>
+    <button type="button" disabled={loading} onClick={() => media ? onOpen(media, item.video_id) : void query.refetch()} className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-2 focus-visible:outline-primary" aria-label={media ? `Continue ${name}` : loading ? 'Loading title' : 'Title unavailable, try again'}>
       {loading ? <Skeleton className="h-24 w-16 shrink-0 rounded-md" /> : <Artwork src={media?.poster} className="h-24 w-16 shrink-0 rounded-md" />}
       <span className="block min-w-0 flex-1">
         {loading ? <Skeleton className="h-5 w-3/4 rounded-md" /> : <span className="line-clamp-2 text-sm font-medium">{media?.name ?? 'Title unavailable'}</span>}
-        <span className="mt-1.5 block text-xs text-muted-foreground">{!media && !loading ? 'Try again' : item.duration_seconds ? `${Math.max(0, Math.ceil((item.duration_seconds - item.position_seconds) / 60))} min left` : 'Ready to continue'}</span>
+        <span className="mt-1.5 block text-xs text-muted-foreground">{episode ? `${episode} · ` : ''}{!media && !loading ? 'Try again' : item.duration_seconds ? `${Math.max(0, Math.ceil((item.duration_seconds - item.position_seconds) / 60))} min left` : 'Ready to continue'}</span>
         <span className="mt-3 block h-1 w-full max-w-48 overflow-hidden rounded-full bg-foreground/10"><span className="block h-full bg-primary" style={{ width: `${progress}%` }} /></span>
       </span>
     </button>
@@ -52,4 +54,11 @@ function ContinueItem({ item, onOpen, onAction }: { item: ContinueWatchingItem; 
       <Button data-action="dismiss" variant="ghost" size="icon" className="pointer-coarse:size-11" aria-label={`Remove ${name} from Continue Watching`} title="Remove from Continue Watching" onClick={() => onAction('dismiss', name)}><X aria-hidden="true" /></Button>
     </span>
   </li>
+}
+
+function episodeNumber(media: MediaPreview | null, videoId: string | null) {
+  const videos = Array.isArray(media?.raw.videos) ? media.raw.videos as ({ id?: unknown; season?: unknown; episode?: unknown; number?: unknown } | null)[] : []
+  const video = videoId ? videos.find(value => value?.id === videoId) : undefined
+  const number = video?.episode ?? video?.number
+  return typeof video?.season === 'number' && typeof number === 'number' ? `S${video.season} E${number}` : ''
 }

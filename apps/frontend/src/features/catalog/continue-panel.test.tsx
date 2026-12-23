@@ -51,6 +51,22 @@ it('marks as watched and restores the saved place on undo', async () => {
   await waitFor(() => expect(write).toHaveBeenLastCalledWith('/api/watch-state', { media_type: 'movie', media_id: 'one', video_id: null, watched: false, position_seconds: 600 }))
 })
 
+it('tells apart two episodes of one series', async () => {
+  const episodes = [1, 2].map(number => ({ ...items[0], media_type: 'series', media_id: 'show', video_id: `show:1:${number}` }))
+  request.mockResolvedValue({ responses: [{ response: { meta: { name: 'Synthetic show', videos: [1, 2].map(episode => ({ id: `show:1:${episode}`, season: 1, episode })) } } }] })
+  render(<QueryClientProvider client={new QueryClient()}><ToastProvider><ContinuePanel items={episodes} onOpen={() => {}} /></ToastProvider></QueryClientProvider>)
+  expect(await screen.findByRole('button', { name: 'Mark Synthetic show S1 E1 as watched' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Remove Synthetic show S1 E2 from Continue Watching' })).toBeInTheDocument()
+})
+
+it('undoes to the place the server had, not an older one still on screen', async () => {
+  const write = vi.fn().mockResolvedValue({ position_seconds: 2400 })
+  setup(write)
+  await userEvent.click(await screen.findByRole('button', { name: 'Mark Synthetic one as watched' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+  await waitFor(() => expect(write).toHaveBeenLastCalledWith('/api/watch-state', expect.objectContaining({ watched: false, position_seconds: 2400 })))
+})
+
 it('puts the row back when the request fails', async () => {
   setup(() => Promise.reject(new Error('Offline')))
   await userEvent.click(await screen.findByRole('button', { name: 'Remove Synthetic one from Continue Watching' }))
