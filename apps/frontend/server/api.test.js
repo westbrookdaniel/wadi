@@ -45,8 +45,10 @@ test('Node API preserves auth, profile isolation, lists, progress, addons withou
  assert.ok(Date.parse(renewed.expires_at) > Date.now() + 20 * 86400000, 'active session renews near expiry');
  const saved=(await request('/api/lists')).items[0];assert.equal(saved.is_default,true);
  await request(`/api/lists/${saved.id}`,'DELETE',undefined,400);
- await request(`/api/lists/${saved.id}/items`,'POST',{media_type:'movie',media_id:'test:film',title:'Film'},201);
- assert.equal((await request(`/api/lists/${saved.id}/items`)).items.length,1);
+ await request(`/api/lists/${saved.id}/items`,'POST',{media_type:'movie',media_id:'test:film',title:'Film',meta:{name:'Film',videos:['episode']}},201);
+ const savedItems=(await request(`/api/lists/${saved.id}/items`)).items;
+ assert.equal(savedItems.length,1);assert.equal(savedItems[0].title,'Film');assert.equal(savedItems[0].meta,null,'lists leave out stored metadata');
+ assert.match((await db.get('SELECT meta_json FROM list_items WHERE id=?',savedItems[0].id)).meta_json,/episode/);
  await request('/api/watch-progress','PUT',{media_type:'movie',media_id:'test:film',position_seconds:12,duration_seconds:60});
  assert.equal((await request('/api/continue-watching')).items[0].position_seconds,12);
  const timing = {media_type:'series',media_id:'timing:test',video_id:'ep:1',duration_seconds:3600,ignore_start_seconds:15,finish_remaining_seconds:120};
