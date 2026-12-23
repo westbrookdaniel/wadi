@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { PlaybackPreferences, PlayerOverride, PlayerPreferences } from '@/api/types'
+import type { PlaybackPreferences, PlayerOverride, PlayerPreferences, SubtitleStyle } from '@/api/types'
 import { normalizePlaybackPreferences } from '@/features/media/detail/stream-playback'
 
 const playbackSchema = z.object({
@@ -54,8 +54,17 @@ export async function devicePlayer(key: string, loadLegacy: () => Promise<Player
   if (latest.success) return latest.data
   save(key, imported); return imported
 }
-export async function saveDevicePlayer(key: string, value: PlayerPreferences) {
-  const parsed = playerSchema.parse(value); save(key, parsed); return parsed
+const styleSchema = playerSchema.pick({
+  subtitle_size: true, subtitle_text_color: true, subtitle_background_color: true, subtitle_background_opacity: true,
+  subtitle_outline_color: true, subtitle_outline_width: true, subtitle_outline_style: true, subtitle_font_family: true,
+})
+export function subtitleStyleOf(value: PlayerPreferences): SubtitleStyle { return styleSchema.parse(value) }
+// A copy of each profile's style, for when its settings cannot be reached.
+const styleKey = (profileId: string | null) => JSON.stringify(['wadi.profile.subtitle-style.v1', profileId])
+export function rememberSubtitleStyle(profileId: string | null, style: SubtitleStyle | null) { save(styleKey(profileId), style) }
+export function rememberedSubtitleStyle(profileId: string | null) {
+  const stored = styleSchema.safeParse(read(styleKey(profileId)))
+  return stored.success ? stored.data : null
 }
 export async function deviceOverride(key: string, loadLegacy: () => Promise<PlayerOverride>) {
   const stored = overrideSchema.safeParse(read(key))

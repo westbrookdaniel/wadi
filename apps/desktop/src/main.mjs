@@ -161,6 +161,17 @@ for (const [name, handler] of Object.entries({
 window = new BrowserWindow({ fullscreen: process.argv.includes('--fullscreen') || startFullscreen, icon: join(here, '../resources/icon.png'), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 }, width: 1440, height: 900, minWidth: 760, minHeight: 520, backgroundColor:'#090909', autoHideMenuBar:true, webPreferences: { backgroundThrottling:false, preload: join(here,'preload.cjs'), nodeIntegration:false, contextIsolation:true, sandbox:true } });
 window.webContents.on('will-navigate', (event, url) => { if (!url.startsWith('wadi://app/')) event.preventDefault(); });
 window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+// A page that reloads or crashes cannot stop its own playback session.
+window.webContents.on('did-navigate', () => media.stopAll());
+let crashes = [];
+window.webContents.on('render-process-gone', (_event, { reason }) => {
+  media.stopAll();
+  if (reason === 'clean-exit' || window.isDestroyed()) return;
+  crashes = [...crashes.filter(time => Date.now() - time < 60000), Date.now()];
+  // Reloading returns to the same page and saved position. Stop if that only crashes it again.
+  if (crashes.length <= 3) window.webContents.reload();
+  else dialog.showErrorBox('Wadi keeps closing unexpectedly', 'Restart Wadi. If it happens again, choose another source for this video.');
+});
 await window.loadURL('wadi://app/');
 updates = createUpdates({
   repository: config.releaseRepository || 'westbrookdaniel/wadi', currentVersion: app.getVersion(),
@@ -172,7 +183,7 @@ updates = createUpdates({
 if (process.platform !== 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Wadi', submenu: [{ label: 'Check for Updates…', click: () => void updates.check(true) }, { type: 'separator' }, { role: 'quit' }] }, { role: 'editMenu' }, { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }, fullscreenPreference()] }]));
 app.on('window-all-closed', () => app.quit());
 let quitting = false;
-app.on('before-quit', event => { if (quitting) return; event.preventDefault(); apiRequests.dispose(); updates?.dispose(); quitting = true; authServer?.close(); void media.close().finally(() => app.exit(0)); });
+app.on('before-quit', event => { if (quitting) return; event.preventDefault(); updates?.dispose(); quitting = true; authServer?.close(); void Promise.allSettled([apiRequests.dispose(), media.close()]).finally(() => app.exit(0)); });
 
 }
 void app.whenReady().then(startDesktop).catch(error => { console.error(error); app.exit(1); });

@@ -10,13 +10,16 @@ export function parseSegments(body) {
 }
 
 export function addIntroDbRoutes(app, { db, fetchImpl = fetch, now = Date.now }) {
-    const readEnabled = async userId => (await db.get('SELECT introdb_enabled FROM users WHERE id=?', userId))?.introdb_enabled === true;
+    // Profiles that never chose keep the earlier account-wide answer.
+    const readEnabled = async user => (await db.get(`SELECT COALESCE(
+        (SELECT skip_segments_enabled FROM user_settings WHERE user_id=users.id AND profile_id=?),
+        introdb_enabled) AS enabled FROM users WHERE id=?`, user.profile_id, user.id))?.enabled === true;
     app.get('/api/settings/introdb', async (req, res) => {
-        res.json({ enabled: await readEnabled(req.user.id) });
+        res.json({ enabled: await readEnabled(req.user) });
     });
     app.put('/api/settings/introdb', async (req, res) => {
         if (typeof req.body?.enabled !== 'boolean') return res.status(400).json({ error: 'Enabled must be a boolean' });
-        await db.run('UPDATE users SET introdb_enabled=? WHERE id=?', req.body.enabled, req.user.id);
+        await db.run('INSERT INTO user_settings(user_id,profile_id,skip_segments_enabled) VALUES(?,?,?) ON CONFLICT(user_id,profile_id) DO UPDATE SET skip_segments_enabled=excluded.skip_segments_enabled,updated_at=wadi_now()', req.user.id, req.user.profile_id, req.body.enabled);
         res.json({ enabled: req.body.enabled });
     });
     const cache = new Map();
@@ -30,8 +33,8 @@ export function addIntroDbRoutes(app, { db, fetchImpl = fetch, now = Date.now })
                 : !integer(season) || !integer(episode) || Number(episode) < 1)) {
             return res.status(400).json({ error: 'Provide an IMDb ID and valid episode numbers, or is_movie=true' });
         }
-        // Check the current account before returning shared cache entries or calling IntroDB.
-        if (!await readEnabled(req.user.id)) return res.json({ items: [] });
+        // Check the current profile before returning shared cache entries or calling IntroDB.
+        if (!await readEnabled(req.user)) return res.json({ items: [] });
         const params = new URLSearchParams({ imdb_id, ...(is_movie === 'true'
             ? { is_movie: 'true' } : { season: String(Number(season)), episode: String(Number(episode)) }) });
         const key = params.toString();

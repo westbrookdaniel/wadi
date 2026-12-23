@@ -9,6 +9,7 @@ import {
   createRouter,
   defaultParseSearch,
   useLocation,
+  useMatches,
   useNavigate,
 } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -20,11 +21,11 @@ import { Button } from '@/components/ui/button'
 import { SettingsSelect } from '@/components/ui/settings-select'
 import { readPlaybackSession, savePlaybackSession } from '@/features/media/detail/playback-session'
 
-import { episodesQuery, meQuery, metaQuery, playbackPreferencesQuery, queryKeys } from '@/api/queries'
+import { episodesQuery, metaQuery, playbackPreferencesQuery, queryKeys } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 import { AppShell } from '@/features/app-shell/app-shell'
 import type { NavPath } from '@/features/app-shell/nav-items'
-import { ErrorState, LoadingState } from '@/components/status'
+import { ErrorState } from '@/components/status'
 import { ProtectedRoute } from '@/features/app-shell/protected-route'
 import { AuthPage } from '@/features/auth/auth-pages'
 import { discoverSearchSchema, type DiscoverSearch } from '@/features/catalog/discover'
@@ -47,14 +48,12 @@ const MediaDetailPage = lazyPage(() => import('@/features/media/detail').then(mo
 const SearchPage = lazyPage(() => import('@/features/catalog/search-page').then(module => module.SearchPage))
 const DiscoverPage = lazyPage(() => import('@/features/catalog/discover-page').then(module => module.DiscoverPage))
 const WatchlistsPage = lazyPage(() => import('@/features/watchlists/watchlists-page').then(module => module.WatchlistsPage))
-const ProfileSettingsPage = lazyPage(() => import('@/features/app-shell/settings-page').then(module => module.ProfileSettingsPage))
-const AccountSettingsPage = lazyPage(() => import('@/features/app-shell/settings-page').then(module => module.AccountSettingsPage))
+const SettingsArea = lazyPage(() => import('@/features/settings/settings-area').then(module => module.SettingsArea))
 // Only for those who open it: not preloaded, so other pages carry none of it.
 const ChannelsArea = lazyPage(() => import('@/features/channels/channels-area').then(module => module.ChannelsArea))
-const AddAddonPage = lazyPage(() => import('@/features/app-shell/settings-page').then(module => module.AddAddonPage))
 
 export async function preloadPages() {
-  for (const page of [MediaDetailPage, SearchPage, DiscoverPage, WatchlistsPage, ProfileSettingsPage]) {
+  for (const page of [MediaDetailPage, SearchPage, DiscoverPage, WatchlistsPage, SettingsArea]) {
     // A failed preload is tried again when the page is opened.
     await page.preload().catch(() => {})
   }
@@ -94,7 +93,7 @@ const homeRoute = createRoute({
       {(openMedia, navigate) => (
         <HomePage
           onOpenMedia={openMedia}
-          onOpenSettings={() => navigate({ to: '/settings' })}
+          onOpenAddons={() => navigate({ to: '/settings/addons' })}
         />
       )}
     </BrowseRoute>
@@ -157,29 +156,28 @@ function ChannelsRoute({ path = '', search = {} }: { path?: string; search?: Cha
   </AppShell>}</ProtectedRoute>
 }
 
-const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/settings',
-  component: ProfileSettingsRoute,
-})
-
-const accountSettingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/settings/account',
-  component: AccountSettingsRoute,
-})
-
-const pluginsSettingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/settings/plugins",
-  component: () => <AccountSettingsRoute view="plugins" />,
-})
-
-const addAddonRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/settings/account/add-addon',
-  component: AddAddonRoute,
-})
+const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsRoute })
+// SettingsRoute draws the page itself, so its frame stays in place from one page to the next.
+const settingsRoutes = [
+  createRoute({ getParentRoute: () => settingsRoute, path: '/', beforeLoad: async ({ location }) => {
+    if (!location.hash) return
+    // Links into the old one-page settings.
+    const { fromHash } = await import('@/features/settings/settings-index')
+    const link = fromHash(location.hash)
+    if (link) throw redirect({ to: `/settings/${link.page}`, hash: link.id, replace: true })
+  } }),
+  createRoute({ getParentRoute: () => settingsRoute, path: '/home' }),
+  createRoute({ getParentRoute: () => settingsRoute, path: '/playback' }),
+  createRoute({ getParentRoute: () => settingsRoute, path: '/playback/fine-tuning' }),
+  createRoute({ getParentRoute: () => settingsRoute, path: '/subtitles' }),
+  createRoute({ getParentRoute: () => settingsRoute, path: '/subtitles/exact' }),
+  createRoute({ getParentRoute: () => settingsRoute, path: '/addons' }),
+  createRoute({ getParentRoute: () => settingsRoute, path: '/account' }),
+  createRoute({ getParentRoute: () => settingsRoute, path: '/device' }),
+  // Links from before settings had their own pages.
+  createRoute({ getParentRoute: () => settingsRoute, path: '/plugins', beforeLoad: () => { throw redirect({ to: '/settings/addons', replace: true }) } }),
+  createRoute({ getParentRoute: () => settingsRoute, path: '/account/add-addon', beforeLoad: () => { throw redirect({ to: '/settings/addons', hash: 'add-addon', replace: true }) } }),
+] as const
 
 const mediaRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -208,32 +206,19 @@ const routeTree = rootRoute.addChildren([
   channelRoute,
   moviesRoute,
   seriesRoute,
-  settingsRoute,
-  accountSettingsRoute,
-  pluginsSettingsRoute,
-  addAddonRoute,
+  settingsRoute.addChildren(settingsRoutes),
   mediaRoute,
 ])
 
 export const router = createRouter({ routeTree, scrollRestoration: true })
 
 declare module '@tanstack/react-router' {
+  interface HistoryState {
+    settingVisit?: number
+  }
   interface Register {
     router: typeof router
   }
-}
-
-function AddAddonRoute() {
-  const navigate = useNavigate()
-  return (
-    <ProtectedRoute>
-      {() => (
-        <AppShell activePath="/settings" label="add addon page" onNavigate={(path) => navigate({ to: path })}>
-          <AddAddonPage />
-        </AppShell>
-      )}
-    </ProtectedRoute>
-  )
 }
 
 function InviteRoute() {
@@ -260,42 +245,15 @@ function AuthRoute({ mode, inviteCode }: { mode: 'login' | 'register'; inviteCod
   )
 }
 
-function ProfileSettingsRoute() {
+function SettingsRoute() {
   const navigate = useNavigate()
+  const page = useMatches({ select: matches => matches.at(-1)?.pathname.replace(/^\/settings\/?|\/$/g, '') ?? '' })
 
   return (
     <ProtectedRoute>
       {() => (
-        <AppShell
-          activePath="/settings"
-          label="settings page"
-          onNavigate={(path) => navigate({ to: path })}
-        >
-          <ProfileSettingsPage />
-        </AppShell>
-      )}
-    </ProtectedRoute>
-  )
-}
-
-function AccountPending() {
-  const me = useQuery(meQuery(true))
-  if (!me.isError) return <LoadingState label="Loading account" />
-  return <div className="grid justify-items-start gap-4"><ErrorState error={me.error} /><Button size="sm" onClick={() => void me.refetch()}>Retry</Button></div>
-}
-
-function AccountSettingsRoute({ view = "account" }: { view?: "account" | "plugins" }) {
-  const navigate = useNavigate()
-
-  return (
-    <ProtectedRoute>
-      {(user) => (
-        <AppShell
-          activePath="/settings"
-          label="account settings page"
-          onNavigate={(path) => navigate({ to: path })}
-        >
-          {user ? <AccountSettingsPage user={user} view={view} /> : <AccountPending />}
+        <AppShell activePath="/settings" label="settings page" onNavigate={(path) => navigate({ to: path })}>
+          <SettingsArea page={page} />
         </AppShell>
       )}
     </ProtectedRoute>

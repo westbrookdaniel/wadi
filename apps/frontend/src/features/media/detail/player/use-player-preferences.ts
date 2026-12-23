@@ -52,7 +52,7 @@ export function usePlayerPreferences({
 }) {
   const profileId = useAppStore(state => state.activeProfileId)
   const queryClient = useQueryClient()
-  const playerDefaults = useQuery(playerDefaultsQuery)
+  const playerDefaults = useQuery(playerDefaultsQuery())
   const playerOverride = useQuery(
     playerOverrideQuery(mediaType, overrideMediaId, Boolean(overrideMediaId), profileId),
   )

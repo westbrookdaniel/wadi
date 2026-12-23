@@ -11,6 +11,7 @@ await cp('apps/frontend/.next/static', join(output, 'static'), { recursive: true
 await cp('apps/frontend/public', output, { recursive: true });
 await cp('apps/frontend/.next/server/pages/[[...path]].html', join(output, 'index.html'));
 await cp('scripts/browser-qa/server.mjs', join(output, 'server.mjs'));
+await cp('scripts/browser-qa/settings-api.mjs', join(output, 'settings-api.mjs'));
 await cp('scripts/browser-qa/README.md', join(output, 'README.md'));
 await cp('scripts/browser-qa/DETAIL-QA.md', join(output, 'DETAIL-QA.md'));
 await writeFile(join(output, 'REVISION'), revision + '\n');

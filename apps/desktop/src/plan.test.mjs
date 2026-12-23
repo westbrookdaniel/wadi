@@ -1,0 +1,42 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { converterArgs, createPlan, describeSubtitles } from './plan.mjs';
+const video = (codec_name, extra) => ({ index: 0, codec_type: 'video', codec_name, pix_fmt: 'yuv420p', height: 1080, ...extra });
+const audio = (codec_name, extra) => ({ index: 1, codec_type: 'audio', codec_name, channels: 6, ...extra });
+const plan = (format_name, streams, input = {}, source) => createPlan({ format: { format_name, duration: '60' }, streams }, { canPlay: [], ...input }, source);
+const args = (made, options = {}) => converterArgs(made, { input: 'in', network: [], output: file => file, encoder: 'libx264', position: 0, channels: 2, ...options }).join(' ');
+
+test('passes video through whenever this computer can decode it', () => {
+  const hdr = video('hevc', { pix_fmt: 'yuv420p10le', color_transfer: 'smpte2084' });
+  assert.equal(plan('matroska,webm', [hdr, audio('eac3')], { canPlay: ['hevc-10'] }).mode, 'audio');
+  assert.equal(plan('matroska,webm', [hdr, audio('eac3')], { canPlay: ['hevc'] }).mode, 'video');
+  assert.equal(plan('matroska,webm', [hdr, audio('eac3')], { canPlay: ['hevc-10'], forceVideo: true }).mode, 'video');
+  assert.equal(plan('matroska,webm', [video('h264', { pix_fmt: 'yuv422p' }), audio('aac')]).mode, 'video');
+});
+
+test('plays a file untouched only when nothing in it would be lost', () => {
+  assert.equal(plan('mov,mp4,m4a', [video('h264'), audio('aac')]).mode, 'direct');
+  assert.equal(plan('matroska,webm', [video('vp9'), audio('opus')], { canPlay: ['vp9'] }).mode, 'direct');
+  assert.equal(plan('mov,mp4,m4a', [video('h264'), audio('aac'), audio('aac', { index: 2 })]).mode, 'remux');
+  assert.equal(plan('mov,mp4,m4a', [video('h264'), audio('aac'), { index: 2, codec_type: 'subtitle', codec_name: 'mov_text' }]).mode, 'remux');
+  assert.equal(plan('mov,mp4,m4a', [video('h264'), audio('aac')], {}, { seekable: false }).mode, 'remux');
+});
+
+test('ignores cover art and copes without video or audio', () => {
+  const cover = { index: 3, codec_type: 'video', codec_name: 'mjpeg', disposition: { attached_pic: 1 } };
+  assert.equal(plan('mp3', [audio('mp3', { index: 0 }), cover]).video, undefined);
+  assert.equal(plan('mov,mp4', [video('h264')]).mode, 'direct');
+});
+
+test('scales and tone maps what it has to convert, and keeps surround only when asked', () => {
+  const made = plan('matroska', [video('hevc', { height: 2160, pix_fmt: 'yuv420p10le', color_transfer: 'smpte2084' }), audio('dts')]);
+  assert.match(args(made), /min\(1920,iw\).*tonemap=hable/);
+  assert.match(args(made), /-ac 2/);
+  assert.match(args(made, { channels: 6 }), /-b:a 448k -ac 6/);
+  assert.doesNotMatch(args(plan('matroska', [video('mpeg4'), audio('mp3')])), /tonemap/);
+});
+
+test('lists picture subtitles without offering them as text', () => {
+  const made = plan('matroska', [video('h264'), { index: 4, codec_type: 'subtitle', codec_name: 'hdmv_pgs_subtitle', tags: { language: 'eng', title: 'Forced' } }]);
+  assert.deepEqual(describeSubtitles(made), [{ id: '4', label: 'Forced', language: 'eng', forced: true, text: false }]);
+});

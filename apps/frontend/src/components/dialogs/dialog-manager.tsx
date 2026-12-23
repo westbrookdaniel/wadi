@@ -5,7 +5,7 @@ import { z } from 'zod'
 
 import type { AddonRecord, ConfigDecl } from '@/api/types'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, ReturnFocusDialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -295,10 +295,10 @@ function AddonConfigureDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onResolve({ action: 'cancel' })}>
-      <DialogContent>
+      <ReturnFocusDialogContent>
         <DialogHeader>
-          <DialogTitle>Configure {addon.manifest.name ?? 'addon'}</DialogTitle>
-          <DialogDescription>Update addon configuration values.</DialogDescription>
+          <DialogTitle className="[overflow-wrap:anywhere]">Set up {addon.manifest.name ?? 'addon'}</DialogTitle>
+          <DialogDescription>Choose how this addon works.</DialogDescription>
         </DialogHeader>
         <form
           className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] items-end gap-2.5"
@@ -354,7 +354,7 @@ function AddonConfigureDialog({
             </form.Subscribe>
           </DialogFooter>
         </form>
-      </DialogContent>
+      </ReturnFocusDialogContent>
     </Dialog>
   )
 }

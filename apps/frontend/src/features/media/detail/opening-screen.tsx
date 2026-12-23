@@ -109,7 +109,7 @@ function OpeningContent({ open, media, target, state, playsHere, onBack, onChang
 }
 
 /** Paints straight away when the detail page already loaded the picture, and fades in when it did not. */
-function Backdrop({ sources }: { sources: unknown[] }) {
+export function Backdrop({ sources }: { sources: unknown[] }) {
   const [failed, setFailed] = useState<string[]>([])
   const src = sources.find((source): source is string => typeof source === 'string' && Boolean(source) && !failed.includes(source))
   return (

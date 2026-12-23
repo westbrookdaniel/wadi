@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setKnownTitle } from '@/api/known-titles'
 import { localDay, queryKeys, updateWatchProgress } from '@/api/queries'
 import type { BrowseLayout, CatalogEntry, Pick, Picks } from '@/api/types'
-import { BrowseLayoutSettings } from '@/features/app-shell/browse-layout-settings'
 import { createDefaultBrowseLayout, normalizeBrowseLayout } from '@/features/catalog/browse-layout'
 import { HomePage } from '@/features/catalog/home-page'
 import { SearchPage } from '@/features/catalog/search-page'
+import { toast, useToastStore } from '@/components/ui/toast-context'
 import { useDeviceStore } from '@/store/device-store'
 
 import { readMadeForYou, useMadeForYou, writeMadeForYou } from './preferences'
@@ -42,7 +42,7 @@ function serve({ layout = {}, picks = names.map((name, index) => pick(name, inde
 const calls = (part: string) => api.mock.calls.filter(([path, options]) => `${options?.method ?? 'GET'} ${path}`.includes(part)).length
 let client: QueryClient
 const show = (page: React.ReactNode) => render(<QueryClientProvider client={client}>{page}</QueryClientProvider>)
-const home = () => show(<HomePage onOpenMedia={() => {}} onOpenSettings={() => {}} />)
+const home = () => show(<HomePage onOpenMedia={() => {}} onOpenAddons={() => {}} />)
 const heading = (name: string) => screen.findByRole('heading', { level: 2, name })
 
 beforeEach(() => { vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} })); client = new QueryClient({ defaultOptions: { queries: { retry: false } } }) })
@@ -210,27 +210,15 @@ describe('Made for you settings', () => {
     expect(normalizeBrowseLayout(quiet).madeForYou).toEqual({ search: false, channels: true })
   })
 
-  it('has one switch each, and the Home switch and Hero content always agree', async () => {
-    serve(); show(<BrowseLayoutSettings />)
-    const top = await screen.findByRole('checkbox', { name: /Top of Home/ })
-    await waitFor(() => expect(top).toBeEnabled())
-    expect(top).toBeChecked()
-    const content = screen.getByRole('combobox', { name: 'Hero content' })
-    expect(content).toHaveTextContent('For you')
-    await userEvent.click(top)
-    expect(content).toHaveTextContent('First available catalog')
-    await userEvent.click(screen.getByRole('checkbox', { name: /Suggestions in Search/ }))
-    await userEvent.click(screen.getByRole('checkbox', { name: /Ready-made channels/ }))
-    await userEvent.click(screen.getByRole('button', { name: 'Save layout' }))
-    await waitFor(() => expect(api).toHaveBeenCalledWith('/api/settings/browse-layout', expect.objectContaining({ method: 'PUT', body: expect.objectContaining({ hero: { hidden: false, source: 'first', rotate: true }, madeForYou: { search: false, channels: false } }) })))
-  })
-
   it('changes one choice without touching the rest of the layout', async () => {
     serve({ layout: { hero: { hidden: false, source: 'watchlist:1', rotate: false } } })
     function Probe() { const { choices, update } = useMadeForYou(); return <button onClick={() => update({ channels: false })}>{JSON.stringify(choices)}</button> }
     show(<Probe />)
+    // Undo from Settings holds the whole layout, so it would take this change back too.
+    toast({ title: 'Saved', kind: 'setting', action: { label: 'Undo', onClick: () => {} } })
     await userEvent.click(await screen.findByText(/watchlist:1/))
     await waitFor(() => expect(screen.getByRole('button')).toHaveTextContent('"channels":false'))
     expect(api).toHaveBeenCalledWith('/api/settings/browse-layout', expect.objectContaining({ method: 'PUT', body: expect.objectContaining({ hero: { hidden: false, source: 'watchlist:1', rotate: false }, madeForYou: { search: true, channels: false } }) }))
+    expect(useToastStore.getState().items).toEqual([])
   })
 })

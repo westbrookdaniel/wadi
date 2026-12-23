@@ -6,8 +6,9 @@ import { formatTimestamp } from './format-timestamp'
 import { ProgressScrubber } from './progress-scrubber'
 import { useFrozenFrame } from './use-frozen-frame'
 import { streamAddon } from '../addon-name'
-import { recoveryLine } from '../provider-status'
+import { localFailure, recoveryLine } from '../provider-status'
 import type { OpeningState } from '../opening-screen'
+import { FailedScreen } from '../failed-screen'
 import { useMediabunnyPlayer } from './use-mediabunny-player'
 import { usePlaybackResume } from './use-playback-resume'
 import { captionStyle, captionBackgroundStyle } from './caption-style'
@@ -30,8 +31,6 @@ import { addonsQuery, episodesQuery } from '@/api/queries'
 import { useDesktopPlayer } from './use-desktop-player'
 import { ChannelPlaybackContext } from './channel-playback'
 import { desktopBridge } from '@/lib/desktop'
-import { DesktopDownload } from '@/components/desktop-download'
-import { openExternalPlayback } from '../external-players'
 import { playbackPreferencesQuery } from '@/api/queries'
 import { normalizePlaybackPreferences } from '../stream-playback'
 import { useDeviceStore } from '@/store/device-store'
@@ -136,7 +135,8 @@ export function MediaPlayerPage({
   const keepFamily = rankingContext.preferBingeGroup ?? autoSettings.preferBingeGroup
   const [sourceResume, setSourceResume] = useState<{ url: string; position: number; playing: boolean } | null>(null)
   const streamUrl = activeStream.url
-  const currentSources = useStreams(activeTarget.mediaType, activeTarget.videoId ?? activeTarget.mediaId, defaultsReady && (autoSettings.autoRecover || sourceSheetOpen))
+  const [needsSources, setNeedsSources] = useState(false)
+  const currentSources = useStreams(activeTarget.mediaType, activeTarget.videoId ?? activeTarget.mediaId, defaultsReady && (autoSettings.autoRecover || sourceSheetOpen || needsSources))
   const eligibleSources = useMemo(() => rankStreams(currentSources.data ?? [], autoSettings, rankingContext)
     .filter(row => row.eligible).map(row => row.stream), [currentSources.data, autoSettings, rankingContext])
   const sourceCandidates = useMemo(() => eligibleSources.filter(candidate => quality === null || parseStreamMetadata(candidate).resolution.value === quality), [eligibleSources, quality])
@@ -151,6 +151,7 @@ export function MediaPlayerPage({
   const externalPreferences = useQuery(playbackPreferencesQuery)
   const desktop = desktopBridge()
   const conversionEnabled = useDeviceStore(state => state.conversionEnabled)
+  const setConversionEnabled = useDeviceStore(state => state.setConversionEnabled)
   const proxiedStreamUrl = desktop ? undefined : streamUrl ? buildStreamProxyUrl(streamUrl) : undefined
   const resume = usePlaybackResume(activeTarget)
   const subtitleRequestId = activeTarget.videoId ?? activeTarget.mediaId
@@ -201,17 +202,23 @@ export function MediaPlayerPage({
 
 
 
-  const streamSubtitleList = useMemo(
-    () => mergeSubtitleTracks(
+  // The player finds these once it opens the file, and only the desktop app can read them.
+  const [fileSubtitles, setFileSubtitles] = useState<PlayerState['subtitleTracks']>()
+  const streamSubtitleList = useMemo(() => {
+    const inFile = (forced: boolean) => (fileSubtitles ?? []).flatMap(track => track.url && track.forced === forced
+      ? [{ id: `file-${track.id}`, language: track.language, url: track.url, source: forced ? 'In this file, signs only' : 'In this file', growing: true }] : [])
+    const others = mergeSubtitleTracks(
       activeStream.subtitles,
       'Stream',
       (subtitleTracks.data ?? []).map((track) => ({
         ...track,
         source: 'Addon',
       })),
-    ),
-    [activeStream.subtitles, subtitleTracks.data],
-  )
+    )
+    // The first match in a language is chosen automatically. A file's own full subtitles always fit its timing.
+    return [...inFile(false), ...others, ...inFile(true)]
+  }, [activeStream.subtitles, subtitleTracks.data, fileSubtitles])
+  const pictureSubtitles = [...new Set((fileSubtitles ?? []).filter(track => !track.url).map(track => languageName(track.language)))]
 
   const { playbackState, updatePlaybackState, resetToDefaults } = usePlayerPreferences({
     mediaType: activeTarget.mediaType,
@@ -293,8 +300,9 @@ export function MediaPlayerPage({
     onTeardown: freezeFrame,
   })
 
-  const desktopPlayer = useDesktopPlayer({ providerStream: activeStream, videoRef, source: desktop && resume.ready ? streamUrl : undefined, hints: activeStream.behaviorHints, savedPosition: sourceResume && sourceResume.url === streamUrl ? sourceResume.position : resume.savedPosition, watched: sourceResume && sourceResume.url === streamUrl ? false : resume.watched, autoPlay: sourceResume && sourceResume.url === streamUrl ? sourceResume.playing : true, onProgressCommit: saveProgress, onEnded, onTeardown: freezeFrame })
+  const desktopPlayer = useDesktopPlayer({ audioLanguage: playbackState.preferredAudioLanguage, providerStream: activeStream, videoRef, source: desktop && resume.ready ? streamUrl : undefined, hints: activeStream.behaviorHints, savedPosition: sourceResume && sourceResume.url === streamUrl ? sourceResume.position : resume.savedPosition, watched: sourceResume && sourceResume.url === streamUrl ? false : resume.watched, autoPlay: sourceResume && sourceResume.url === streamUrl ? sourceResume.playing : true, onProgressCommit: saveProgress, onEnded, onTeardown: freezeFrame })
   const player = desktop ? desktopPlayer : webPlayer
+  if (player.state.subtitleTracks !== fileSubtitles) setFileSubtitles(player.state.subtitleTracks)
   const automaticAudioRef = useRef<string | null>(null)
   const manualSubtitleRef = useRef(false)
   const failedSources = useRef(new Set<string>())
@@ -329,10 +337,16 @@ export function MediaPlayerPage({
   // Opening ends at the first frame of an episode. Any later wait keeps the video on screen.
   const [shownEpisode, setShownEpisode] = useState<string | null>(null)
   if (player.state.hasFrame && player.state.sourceUrl === streamUrl && shownEpisode !== episodeKey) setShownEpisode(episodeKey)
-  const recovering = player.state.status === 'error' && canRecover && !recovery.exhausted && (alternativesReady || currentSources.isFetching)
+  const local = Boolean(localFailure(player.state.error ?? ''))
+  const recovering = player.state.status === 'error' && !local && canRecover && !recovery.exhausted && (alternativesReady || currentSources.isFetching)
   const failed = Boolean(player.state.error) && !recovering
   const opening = Boolean(streamUrl) && shownEpisode !== episodeKey && !failed && !castConnected
+  if (failed && !needsSources) setNeedsSources(true)
   const waiting = !opening && !failed && (recovering || !player.state.hasFrame)
+  const buffering = !waiting && !opening && !failed && !castConnected && Boolean(player.state.buffering)
+  // A new source for the same video starts out with no length or position of its own.
+  const [known, setKnown] = useState({ episodeKey, duration: 0 })
+  if (player.state.duration > 0 && (known.episodeKey !== episodeKey || known.duration !== player.state.duration)) setKnown({ episodeKey, duration: player.state.duration })
   const addons = useQuery(addonsQuery())
   const { switching } = recovery
   const recoveryMessage = switching && !recovery.exhausted
@@ -349,7 +363,7 @@ export function MediaPlayerPage({
   useEffect(() => {
     if (sourceProgress.current.url !== streamUrl) sourceProgress.current = { url: streamUrl, position: player.state.currentTime, elapsed: 0 }
     if (player.state.sourceUrl && player.state.sourceUrl !== streamUrl) return
-    if (player.state.status === 'error') onSourceFailure(activeStream)
+    if (player.state.status === 'error' && !local) onSourceFailure(activeStream)
     if (player.state.status !== 'ready' || !player.state.playing || castConnected) return
     const delta = player.state.currentTime - sourceProgress.current.position
     sourceProgress.current.position = player.state.currentTime
@@ -359,7 +373,7 @@ export function MediaPlayerPage({
       if (autoSettings.learnSourceReliability) recordResult(profileId, activeStream, true)
       if (keepFamily) rememberFamily(profileId, activeTarget, activeStream)
     }
-  }, [streamUrl, player.state.status, player.state.playing, player.state.currentTime, player.state.sourceUrl, activeStream, activeTarget, castConnected, onSourceFailure, recordResult, profileId, autoSettings.learnSourceReliability, keepFamily, rememberFamily])
+  }, [streamUrl, player.state.status, player.state.playing, player.state.currentTime, player.state.sourceUrl, activeStream, activeTarget, castConnected, local, onSourceFailure, recordResult, profileId, autoSettings.learnSourceReliability, keepFamily, rememberFamily])
   const prefetchedNext = useRef<string | null>(null)
   useEffect(() => {
     if (!defaultsReady || !autoSettings.prefetchNext || !autoSettings.autoplayNext || !nextEpisode || castConnected || (!tvMode && externalPreferences.data?.stream_action !== 'internal')) return
@@ -523,7 +537,7 @@ export function MediaPlayerPage({
     [playbackState.selectedSubtitleId, streamSubtitleList],
   )
 
-  const { cues: subtitleCues, error: subtitleDebugError } = useSubtitleTrack(activeSubtitleTrack?.url)
+  const { cues: subtitleCues, error: subtitleDebugError } = useSubtitleTrack(activeSubtitleTrack?.url, activeSubtitleTrack?.growing)
 
   const subtitleText = useMemo(() => {
     if (!playbackState.selectedSubtitleId || !subtitleCues.length) {
@@ -603,6 +617,12 @@ export function MediaPlayerPage({
     player.setPlaybackSpeed(speed)
   }, [castConnected, player, updatePlaybackState])
 
+  const shownState: PlayerState = {
+    ...player.state,
+    error: failed ? player.state.error : null,
+    duration: player.state.duration || (known.episodeKey === episodeKey && !player.state.live ? known.duration : 0),
+    currentTime: player.state.currentTime || (player.state.status !== 'ready' && sourceResume && sourceResume.url === streamUrl ? sourceResume.position : 0),
+  }
   const effectiveState: PlayerState = castConnected
     ? {
       ...player.state,
@@ -615,7 +635,7 @@ export function MediaPlayerPage({
             ? player.state.playing
             : !(castState.paused as boolean),
     }
-    : player.state
+    : shownState
 
   useEffect(() => {
     if (effectiveState.status !== 'ready') {
@@ -643,6 +663,11 @@ export function MediaPlayerPage({
       onToggleFullscreen: () => { if (!opening) toggleFullscreen(playerRef.current) },
     },
   )
+
+  const retryFailed = () => {
+    if (streamUrl) setSourceResume({ url: streamUrl, position: recovery.getPosition(), playing: true })
+    if (!recovery.startOver()) player.retry()
+  }
 
   if (!streamUrl) {
     return (
@@ -695,45 +720,43 @@ export function MediaPlayerPage({
             <div className="absolute inset-0 grid place-content-center text-center"><strong>{media.name}</strong><p className="text-white/50">Audio playback</p></div>
           ) : null}
 
-          {waiting ? (
+          {waiting || buffering ? (
             <div role="status" aria-label="Loading stream" className="player-waiting pointer-events-none absolute inset-0 z-[4] grid place-content-center justify-items-center gap-4 text-center">
               <LoaderCircle aria-hidden="true" className="size-9" />
-              {recoveryMessage && !recovery.exhausted ? <p>{recoveryMessage}</p> : null}
+              {recoveryMessage && !recovery.exhausted ? <p>{recoveryMessage}</p> : player.state.reconnecting ? <p>Connection lost. Reconnecting…</p> : null}
             </div>
           ) : null}
 
-          {failed ? (
-            <div className={cn(stateBlock, 'absolute inset-0 min-h-0 bg-black/92 px-6', tvMode && 'z-10')}>
-              <strong>Unable to play this stream</strong>
-              <p>{player.state.error}</p>
-              {recovery.notice ? <p role="status">{recovery.notice}</p> : null}
-              <Button onClick={() => setSourceSheetOpen(true)}>Choose another source</Button>
-              {tvMode ? <Button data-tv-back onClick={onBack}>Back to streams</Button> : null}
-              {desktop ? <Button onClick={desktopPlayer.retry}>{conversionEnabled ? 'Retry with full conversion' : 'Retry'}</Button> : tvMode ? <p>Try another stream supported by this browser.</p> : <><p>Web playback depends on the source and browser. Try the desktop app or an external player.</p><DesktopDownload /></>}
-              {!tvMode && streamUrl && <><Button onClick={() => { void openExternalPlayback(streamUrl, normalizePlaybackPreferences(externalPreferences.data)).catch(() => {}) }}>Open external player</Button></>}
-              {!tvMode && stream.externalUrl ? (
-                <Button size="sm" asChild>
-                  <a href={stream.externalUrl} target="_blank" rel="noreferrer">
-                    Open external stream
-                  </a>
-                </Button>
-              ) : null}
-            </div>
+          {failed && !channel ? (
+            <FailedScreen
+              media={media}
+              tried={recovery.failures.length && !local ? recovery.failures : [{ stream: describedStream, reason: player.state.error ?? '' }]}
+              untried={eligibleSources.filter(candidate => candidate.url && candidate.url !== streamUrl && !recovery.failures.some(item => item.url === candidate.url)).slice(0, 3)}
+              loadingSources={currentSources.isFetching}
+              stopped={shownEpisode !== episodeKey ? null : player.state.live ? 'The channel stopped' : `Playback stopped at ${formatTimestamp(shownState.currentTime)}`}
+              external={tvMode ? null : { stream: activeStream, preferences: normalizePlaybackPreferences(externalPreferences.data) }}
+              onEnableConversion={desktop && !conversionEnabled ? () => { setConversionEnabled(true); retryFailed() } : undefined}
+              onRetry={retryFailed}
+              onSelect={next => { setQuality(null); switchSource(next, recovery.getPosition(), true) }}
+              onAllSources={() => setSourceSheetOpen(true)}
+              onBack={() => { saveProgress(effectiveState.currentTime, effectiveState.duration); onBack() }}
+            />
           ) : null}
 
-          {opening ? null : <PlayerChrome
+          {opening || failed ? null : <PlayerChrome
             streamLink={activeStream.url}
             onOpenSources={!castConnected ? () => setSourceSheetOpen(true) : undefined}
             skipSegment={introDbEnabled && effectiveState.status === 'ready' ? activeSegment(segments.data ?? [], effectiveState.currentTime, effectiveState.duration) : undefined}
             playerRef={playerRef}
             mediaName={media.name}
-            state={recovering ? { ...effectiveState, error: null } : effectiveState}
+            state={effectiveState}
             warning={effectiveState.warning}
             episodeContext={activeTarget.episodeContext ?? null}
             hasEpisodeSwapper={Boolean(activeTarget.seriesEpisodes?.length)}
             forceVisible={controlsVisible || !player.state.playing || episodeSheetOpen}
             onOpenEpisodeSwapper={() => { setUpNext(null); setEpisodeSheetOpen(true) }}
             subtitleTracks={streamSubtitleList}
+            pictureSubtitles={pictureSubtitles}
             selectedSubtitleId={playbackState.selectedSubtitleId}
             onSelectSubtitle={(id) => {
               manualSubtitleRef.current = true
@@ -832,7 +855,7 @@ export function MediaPlayerPage({
             onTryAnother={() => { recovery.tryAnother() }} keepFamily={keepFamily} onKeepFamily={keep => { setFamilyChoice(profileId, activeTarget, keep); if (keep) rememberFamily(profileId, activeTarget, activeStream) }} />
           {recovery.exhausted && !failed && !opening ? <div className="absolute inset-x-4 top-24 z-[6] rounded bg-black/80 p-3 text-sm" role="status">{recovery.notice}<Button className="ml-3" onClick={() => setSourceSheetOpen(true)}>Choose source</Button></div> : null}
           {upNext && autoSettings.autoplayNext && (tvMode || externalPreferences.data?.stream_action === 'internal') ? <NextEpisodePrompt key={upNext.id} episode={upNext} seconds={autoSettings.countdownSeconds} paused={autoSettings.nextEpisodeLeadSeconds > 0 && player.state.currentTime < player.state.duration - 2 && (!player.state.playing || player.state.status !== 'ready')} onCancel={() => setUpNext(null)} onContinue={() => { setPendingEpisode(upNext); setUpNext(null); setEpisodeSheetOpen(true) }} /> : null}
-          {channel?.render({ state: castConnected && castUrl !== activeStream.url ? { ...player.state, duration: 0 } : effectiveState, seek: onSeek, controlsVisible: controlsVisible || !player.state.playing, failed: recovery.exhausted || Boolean(player.state.error) && !autoSettings.autoRecover, casting: castConnected })}
+          {channel?.render({ state: castConnected && castUrl !== activeStream.url ? { ...player.state, duration: 0 } : effectiveState, seek: onSeek, controlsVisible: controlsVisible || !player.state.playing, failed: failed || recovery.exhausted, casting: castConnected })}
           <Dialog open={episodeSheetOpen} onOpenChange={open => { setEpisodeSheetOpen(open); if (!open) setPendingEpisode(null) }}>
             <DialogContent
               showCloseButton
@@ -857,7 +880,6 @@ export function MediaPlayerPage({
           <span className="absolute size-px overflow-hidden whitespace-nowrap [clip:rect(0,0,0,0)]" aria-live="polite">
 
             {effectiveState.status === 'ready' ? `Playing ${media.name}, ${formatDuration(effectiveState.duration)}` : null}
-            {failed ? `Playback error: ${effectiveState.error}` : null}
           </span>
         </div>
       </div>
@@ -882,6 +904,7 @@ function DesktopPlayerChrome({
   forceVisible,
   onOpenEpisodeSwapper,
   subtitleTracks,
+  pictureSubtitles = [],
   selectedSubtitleId,
   onSelectSubtitle,
   subtitleDelay,
@@ -935,6 +958,8 @@ function DesktopPlayerChrome({
   onOpenEpisodeSwapper: () => void
   streamLink?: string | null
   subtitleTracks: Array<{ id: string; language: string; source: string }>
+  /** Languages the file only has as pictures, which cannot be drawn over the video. */
+  pictureSubtitles?: string[]
   selectedSubtitleId: string | null
   onSelectSubtitle: (id: string | null) => void
   subtitleDelay: number
@@ -1075,7 +1100,7 @@ function DesktopPlayerChrome({
           label={`Seek ${mediaName}`}
           value={state.currentTime}
           max={state.duration}
-          disabled={disabled}
+          disabled={disabled || state.duration <= 0}
           onChange={onSeek}
         />
 
@@ -1096,7 +1121,7 @@ function DesktopPlayerChrome({
           </TooltipButton>
 
           <span className="min-w-[104px] whitespace-nowrap text-sm font-medium tabular-nums text-white/86 max-[620px]:min-w-0">
-            {formatTimestamp(state.currentTime)} / {formatTimestamp(state.duration)}
+            {state.live ? 'Live' : `${formatTimestamp(state.currentTime)}${state.duration > 0 ? ` / ${formatTimestamp(state.duration)}` : ''}`}
           </span>
 
           <div className="flex items-center gap-2 max-[620px]:col-start-3 max-[620px]:row-start-1">
@@ -1276,6 +1301,7 @@ function DesktopPlayerChrome({
                         </button>
                       ))}
                     </div>
+                    {pictureSubtitles.length ? <p className="max-w-[250px] px-2 text-[11px] leading-snug text-white/55">{pictureSubtitleNote(pictureSubtitles)}</p> : null}
                     <Button
                       type="button"
                       variant="ghost"
@@ -1316,7 +1342,7 @@ function DesktopPlayerChrome({
             Subtitle settings
           </DialogTitle>
           <SubtitlePreview value={{ subtitleSize, subtitleTextColor, subtitleBackgroundColor, subtitleBackgroundOpacity, subtitleOutlineColor, subtitleOutlineWidth, subtitleOutlineStyle, subtitleFontFamily }} />
-          <Button type="button" onClick={onUseDefaults}>Use device defaults</Button>
+          <Button type="button" onClick={onUseDefaults}>Use my defaults</Button>
           <div className="grid gap-2 text-xs">
             <div className="grid grid-cols-2 gap-2">
               <LabeledNumberInput label="Delay" value={subtitleDelay} step={0.1} min={-30} max={30} onChange={onSubtitleDelayChange} />
@@ -1358,6 +1384,11 @@ function DesktopPlayerChrome({
     </div>
     </>
   )
+}
+
+function pictureSubtitleNote(languages: string[]) {
+  const names = languages.length > 3 ? `${languages.slice(0, 3).join(', ')} and ${languages.length - 3} more` : languages.join(', ')
+  return `This file also has ${names} as picture subtitles, which can't be shown here.`
 }
 
 function navigateTrackMenu(event: React.KeyboardEvent<HTMLDivElement>) {

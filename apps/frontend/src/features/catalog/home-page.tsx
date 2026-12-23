@@ -16,10 +16,10 @@ import { buildBrowseRowCandidates, createDefaultBrowseLayout, normalizeBrowseLay
 
 export function HomePage({
   onOpenMedia,
-  onOpenSettings,
+  onOpenAddons,
 }: {
   onOpenMedia: (media: MediaPreview, preferredVideoId?: string | null) => void
-  onOpenSettings: () => void
+  onOpenAddons: () => void
 }) {
   const tvMode = useDeviceStore(state => state.tvMode)
   const catalogs = useQuery(catalogsQuery())
@@ -66,7 +66,7 @@ export function HomePage({
     <header><p className="tv-eyebrow">Your next watch</p><h1>Make yourself comfortable.</h1></header>
     {errorState}
     {isLoading ? <div data-tv-loading role="status" aria-label="Loading your library" className="grid gap-6"><PosterSkeletonRow /><PosterSkeletonRow /></div> : null}
-    {showSetup ? <EmptyState title="Your library starts here" body="Add a catalog in Settings to start browsing." action={<Button onClick={onOpenSettings}>Open Settings</Button>} /> : null}
+    {showSetup ? <EmptyState title="Your library starts here" body="Add an addon with a catalog to start browsing." action={<Button onClick={onOpenAddons}>Open Addons</Button>} /> : null}
     {!isLoading && !showSetup ? <BrowseSections rows={[...rows.filter(row => row.kind === 'continue'), ...rows.filter(row => row.kind !== 'continue')]} continueItems={continueItems} listItemsByListId={listItemsByListId} onOpenMedia={onOpenMedia} /> : null}
   </div>
 
@@ -79,11 +79,11 @@ export function HomePage({
       ) : null}
       {showSetup ? (
         <EmptyState
-          title="Go to Settings to add addons"
+          title="Add an addon to get started"
           body="Install an addon to get catalogs, streams, and metadata to start browsing."
           action={
-            <Button size="sm" type="button" onClick={onOpenSettings}>
-              Open Settings
+            <Button size="sm" type="button" onClick={onOpenAddons}>
+              Open Addons
             </Button>
           }
         />

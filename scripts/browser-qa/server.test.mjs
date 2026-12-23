@@ -68,9 +68,26 @@ test('profile defaults fixture saves, reloads and clears overrides with the API 
   assert.deepEqual(await (await fetch(path)).json(),{settings:null});
   const save = await fetch(path,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(settings)});
   assert.equal(save.status,200);
-  assert.deepEqual(await save.json(),{settings});
-  assert.deepEqual(await (await fetch(path)).json(),{settings});
+  assert.deepEqual(await save.json(),{settings:{...settings,preset:null}});
+  assert.deepEqual(await (await fetch(path)).json(),{settings:{...settings,preset:null}});
   assert.equal((await fetch(path,{method:'DELETE'})).status,200);
   assert.deepEqual(await (await fetch(path)).json(),{settings:null});
   assert.deepEqual((await (await fetch(origin+'/qa/state')).json()).unexpected,[]);
+}));
+
+test('settings scenes keep each profile apart and reset on bootstrap', () => withServer(async origin => {
+  const call = async (path, method = 'GET', body, profile) => (await fetch(origin+path,{method,headers:{'content-type':'application/json',...(profile?{'X-Wadi-Profile':profile}:{})},body:body && JSON.stringify(body)})).json();
+  await fetch(origin+'/qa/bootstrap?scene=settings');
+  assert.equal((await call('/api/profiles')).items.length,3);
+  const layout={pages:{home:{order:[],hidden:['continue_watching']}}};
+  await call('/api/settings/browse-layout','PUT',layout,'qa-second');
+  assert.deepEqual(await call('/api/settings/browse-layout','GET',undefined,'qa-second'),layout);
+  assert.deepEqual((await call('/api/settings/browse-layout','GET',undefined,'qa-profile')).pages.home.hidden,[]);
+  await call('/api/profiles/qa-second/subtitle-style','PUT',{subtitle_size:2});
+  assert.deepEqual(await call('/api/profiles/qa-profile/subtitle-style'),{style:null});
+  const ids=(await call('/api/addons')).items.map(item=>item.id).reverse();
+  assert.deepEqual((await call('/api/addons/order','PUT',{ids})).items.map(item=>item.id),ids);
+  assert.deepEqual((await (await fetch(origin+'/qa/state')).json()).unexpected,[]);
+  await fetch(origin+'/qa/bootstrap?scene=empty');
+  assert.deepEqual((await call('/api/addons')).items,[]);
 }));

@@ -5,7 +5,6 @@ import { WebFullscreen } from '@/components/web-fullscreen'
 import { DesktopDownload } from '@/components/desktop-download'
 import { Suspense, type ReactNode } from "react";
 import { useLocation } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
 
 import { LoadingState } from "@/components/status";
 import { Button } from "@/components/ui/button";
@@ -14,14 +13,13 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { appBackground, appNavigation, appNavigationItem, appNavigationList, appPage, pagePadding } from "@/lib/styles";
+import { appBackground, appNavigation, appNavigationItem, appNavigationList, appPage, pagePadding, settingsPadding } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { useDynamicBackdropColor } from "@/hooks/use-dynamic-backdrop-color";
-import { profilesQuery } from "@/api/queries";
 import { useAppStore } from "@/store/app-store";
 
 import { navItems, type NavPath } from "./nav-items";
-import { ProfileAvatar } from "./profile-avatar";
+import { ProfileMenu } from "../settings/profile-menu";
 
 export function AppShell({
   activePath,
@@ -41,10 +39,9 @@ export function AppShell({
   const tvMode = useDeviceStore(state => state.tvMode);
   const location = useLocation();
   const backdrop = useDynamicBackdropColor(location.pathname);
-  const token = useAppStore((state) => state.token);
   const activeProfileId = useAppStore((state) => state.activeProfileId);
-  const profiles = useQuery({ ...profilesQuery(), enabled: Boolean(token) });
-  const activeProfile = (profiles.data ?? []).find((value) => value.id === activeProfileId) ?? null;
+  // The settings pages share one frame, so moving between them keeps it in place.
+  const inSettings = location.pathname.startsWith("/settings");
 
   if (tvMode) return <TvShell activePath={activePath} pageKey={String(activeProfileId) + ':' + location.pathname + (hideNavigation ? ':player' : '')} label={label} hideNavigation={hideNavigation} onNavigate={onNavigate}>
     <ReleaseProvider key={activeProfileId} enabled={['/home', '/discover', '/watchlists', '/search'].includes(location.pathname)}><Suspense fallback={<p data-tv-loading role="status">Loading…</p>}>{children}</Suspense></ReleaseProvider>
@@ -67,7 +64,7 @@ export function AppShell({
           <nav className={appNavigationList}>
             {navItems.map(({ path, label: itemLabel, icon: Icon }) => {
               const isActive = activePath === path;
-              const showProfileIcon = path === "/settings" && activeProfile;
+              if (path === "/settings") return <ProfileMenu key={path} active={isActive} />;
 
               return (
                 <Tooltip key={path}>
@@ -86,16 +83,7 @@ export function AppShell({
                       onClick={() => onNavigate(path)}
                       title={itemLabel}
                     >
-                      {showProfileIcon ? (
-                        <ProfileAvatar
-                          name={activeProfile.name}
-                          avatarKey={activeProfile.avatar_key}
-                          themeColor={activeProfile.theme_color}
-                          className="size-7 text-sm shadow-none"
-                        />
-                      ) : (
-                        <Icon aria-hidden="true" />
-                      )}
+                      <Icon aria-hidden="true" />
                     </Button>
                   </TooltipTrigger>
                   <TooltipContent side="right" className="max-[800px]:hidden">
@@ -112,14 +100,14 @@ export function AppShell({
       <main
         className={cn(
           appPage,
-          pagePadding,
+          inSettings ? settingsPadding : pagePadding,
           hideNavigation &&
             "p-0 max-[800px]:p-0 ml-0 mb-0 min-h-svh max-[800px]:mb-0",
           className,
         )}
         aria-label={label}
       >
-        <div key={location.pathname} className={hideNavigation ? undefined : "route-arrival"}><ReleaseProvider key={activeProfileId} enabled={['/home', '/discover', '/watchlists', '/search'].includes(location.pathname)}><Suspense fallback={<LoadingState />}>{children}</Suspense></ReleaseProvider></div>
+        <div key={inSettings ? "/settings" : location.pathname} className={hideNavigation ? undefined : "route-arrival"}><ReleaseProvider key={activeProfileId} enabled={['/home', '/discover', '/watchlists', '/search'].includes(location.pathname)}><Suspense fallback={<LoadingState />}>{children}</Suspense></ReleaseProvider></div>
       </main>
     </div>
   );

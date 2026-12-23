@@ -26,6 +26,14 @@ export type PlayerState = {
     language: string
   }>
   selectedAudioTrackId: string | null
+  /** Playback has run out of loaded video and is waiting for more. */
+  buffering?: boolean
+  /** The desktop service is trying to get a dropped connection back. */
+  reconnecting?: boolean
+  /** A channel or other stream with no end. */
+  live?: boolean
+  /** Subtitles inside the video file. Picture ones have no text and no link. */
+  subtitleTracks?: Array<{ id: string; label: string; language: string; forced: boolean; text: boolean; url: string | null }>
 }
 
 export type CastStateData = {

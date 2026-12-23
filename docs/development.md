@@ -67,7 +67,7 @@ Every account has a role in the `users.role` column: `member` (the default) or `
   1. Deploy and wait for it to finish.
   2. In a shell, set `DATABASE_URL` to the live database, plus `DATABASE_SSL_CA` and `DATABASE_SSL_SERVERNAME` if you use them.
   3. Run `node scripts/set-role.mjs you@example.com admin` with the email of an existing, verified account.
-  4. Reload Wadi. **Invite someone** is under Settings → Profiles.
+  4. Reload Wadi. **Invite someone** is in the menu under your profile picture. Members don’t see it, and it is not in TV mode.
 
 The script changes exactly one account, or nothing, and says which. If the connection drops while it is saving, it asks you to run it again, which is safe. Run it with `member` to take the role away; that person's links stop working on the next request. No API route, import, API key or connected app can change a role.
 
@@ -99,24 +99,33 @@ Updates use GitHub Releases; see Desktop updates below. Desktop cannot run the s
 
 ## Local media behavior
 
-The desktop media module lives entirely in `apps/desktop/src/media.mjs`. It probes the source and produces a short HLS buffer while continuing to fetch/convert the movie:
+`apps/desktop/src/media.mjs` runs one playback session at a time. `plan.mjs` decides how to play a file and builds the FFmpeg arguments, and `source.mjs` reads the provider link. A session probes the source and produces a short HLS buffer while continuing to fetch/convert the movie:
 
-- Compatible single-audio-track MP4 plays through a local byte proxy without conversion.
-- H.264 video and AAC audio in other containers are copied into HLS.
-- Compatible video is copied while unsupported audio is converted to AAC.
-- Unsupported video is converted to H.264. macOS first tries VideoToolbox; other platforms default to software unless an encoder is selected. Failed hardware startup retries software.
-- “Retry with full conversion” handles sources that probe as compatible but fail in the player.
+- A compatible MP4, or a VP9/AV1 WebM, with one audio track and no text subtitles plays through a local byte proxy without conversion.
+- H.264 video and AAC audio in other containers are copied into HLS. So is HEVC, including 10-bit and HDR, when the renderer reports that this computer decodes it. Chromium can only start H.264 at an IDR frame, so a segment that begins with any other keyframe (open GOP) switches that source to conversion.
+- Compatible video is copied while unsupported audio is converted to AAC, in 5.1 when the audio output has six channels and stereo otherwise.
+- Unsupported video is converted to H.264. macOS first tries VideoToolbox; other platforms default to software unless an encoder is selected. Converted video is at most 1080p, and HDR is tone mapped. Failed hardware encoding continues in software.
+- A source that probes as compatible but cannot be copied (H.264 in an AVI, for example), or that fails in the player, is converted once at the same position without asking.
+- Copied video can only start at a keyframe, so a session reports the real `offset` it begins at and the `position` to show first. Everything drawn over the video uses those original times. The bundled FFmpeg differs by platform (6.0 on macOS, 6.1 on Windows, 7.0 on Linux) and those versions disagree about how `-copyts` and `-ss` combine, so `plan.mjs` uses `-copyts` only after an input seek. Check picture, sound and subtitle times on all three when changing it.
+- Text subtitles inside the file are written beside the video as WebVTT files that grow while it plays. Picture subtitles are listed but cannot be shown.
+- The initial audio track follows the viewer's saved language, then the file's default. Commentary comes last.
 - Pausing retains the current frame and conversion session. Conversion waits once the short look-ahead buffer is full.
 - Buffered seeks and playback-speed changes reuse the session. Seeking outside the buffer or switching audio tracks starts a new one; seeking depends on provider support.
 - Audio and video conversion defaults to On in device settings. Turning it Off prevents encoding; compatible playback and remuxing remain available. The full movie is never required before playback starts.
 
-Only one conversion runs at a time. The rolling playlist retains roughly 96 seconds plus a deletion margin, with a 512 MiB cache ceiling checked periodically. Very high-bitrate sources can reach this ceiling. Closing playback terminates its subprocess, and stale sessions are removed. Source credentials are not logged or sent to the hosted media API.
+Only one conversion runs at a time. The rolling playlist retains roughly 96 seconds plus a deletion margin, and the look-ahead shrinks once 384 MiB is waiting, so high-bitrate sources use bounded storage without stopping. Closing playback terminates its subprocess, and stale sessions are removed. Source credentials are not logged or sent to the hosted media API.
 
-This revision does not promise real-time 4K conversion on every computer, HDR tone mapping, embedded subtitle rendering, torrent downloading or local conversion served to other devices. The shared external subtitle overlay remains available. Local media URLs are authenticated, loopback-only and scoped to this app; Chromecast cannot fetch them. Use web casting for directly supported provider URLs.
+FFmpeg and ffprobe read files through this service instead of from the provider. That is where interruptions are handled: a dropped or stalled connection resumes at the same byte for about fifteen seconds, which the look-ahead usually hides, and one that never comes back is reported instead of looking like the end of the film. HLS and DASH addresses are the exception; FFmpeg opens those itself. Failure messages are fixed sentences, so a provider link never reaches a log or the interface.
+
+The static Linux build crashes on MPEG-TS files with a service name when glibc loads the system's character set modules. `media.mjs` points `GCONV_PATH` at nothing for FFmpeg and ffprobe there.
+
+A `progress` or `status` answer is `{ error, retry?, reconnecting? }`. `retry` means the session was lost but the source may be fine, so the player starts a new one at the same position, at most twice in a minute. A session ends after five missed heartbeats, counted in timer ticks so that sleep does not end it.
+
+This revision does not promise real-time 4K conversion on every computer, picture subtitle rendering, torrent downloading or local conversion served to other devices. The shared external subtitle overlay remains available. Local media URLs are authenticated, loopback-only and scoped to this app; Chromecast cannot fetch them. Use web casting for directly supported provider URLs.
 
 ## External players
 
-Settings offers Play in Wadi, external playback options, or copy link. Presets include Android's chooser, VLC, MPV, IINA, MX Player, Just Player, Outplayer, Moonplayer, CineUltra, Infuse, VidHub and M3U playlists, plus a custom template containing `{url}`. Presets show their platform support. Selecting a preset preserves the custom template for later.
+Settings → App and player → Play videos in offers Wadi, copying the link, or an external player. Players include Android's chooser, VLC, MPV, IINA, MX Player, Just Player, Outplayer, Moonplayer, CineUltra, Infuse, VidHub and M3U playlists, plus a custom template containing `{url}`. Each shows its platform support. Selecting another player preserves the custom template for later.
 
 The list and link shapes follow [Stremio Web's presets](https://github.com/Stremio/stremio-web/blob/development/src/common/CONSTANTS.js) and [Stremio Core's deep links](https://github.com/Stremio/stremio-core/blob/development/src/deep_links/mod.rs). Wadi does not send external-player callbacks to Stremio. External players must be installed, custom protocol handlers may require setup, and external playback does not sync progress back automatically. M3U is the fallback when no app protocol handler exists.
 
@@ -134,11 +143,11 @@ Targeted frontend, API and synthetic FFmpeg checks have been run during developm
 
 ### Playback controls and shortcuts
 
-Desktop playback keeps the video element and local conversion session alive when paused. Conversion buffers about 32 seconds ahead of the playhead, then waits. Buffered seeks and speed changes reuse that session; seeking outside the buffer or switching audio tracks starts a new one. Local output uses FFmpeg's [HTTP upload support](https://www.ffmpeg.org/ffmpeg-formats.html#hls-2) with a private loopback endpoint to apply backpressure on all desktop platforms. The existing 512 MB cache limit remains in place.
+Desktop playback keeps the video element and local conversion session alive when paused. Conversion buffers about 32 seconds ahead of the playhead, then waits. Buffered seeks and speed changes reuse that session; seeking outside the buffer or switching audio tracks starts a new one. Local output uses FFmpeg's [HTTP upload support](https://www.ffmpeg.org/ffmpeg-formats.html#hls-2) with a private loopback endpoint to apply backpressure on all desktop platforms. Look-ahead is also limited by size, as described under Local media behavior.
 
 Press `?` for the shortcut list. `F` toggles fullscreen, `/` or `Cmd/Ctrl+K` opens search, `H` opens Home, and `Cmd/Ctrl+,` opens Settings. While watching, use `Space` or `K` to play/pause, left/right arrows to seek five seconds, `J`/`L` to seek ten seconds, up/down arrows for volume, `M` to mute, and comma/period to change speed. Shortcuts leave text fields and open dialogs alone.
 
-The synthetic local-conversion check runs with `node --test apps/desktop/src/media.test.mjs` after desktop assets are prepared. It checks audio conversion, remuxing and video conversion against actual bundled FFmpeg binaries. Provider playback and packaged installers still need manual testing.
+The synthetic local-conversion checks run with `pnpm --filter @wadi/desktop test` after desktop assets are prepared. They use the bundled FFmpeg binaries. `playback.test.mjs` plays whole sessions against `test-support/provider.mjs`, a loopback host that can drop, stall, expire, ignore byte ranges or answer with a web page. Provider playback and packaged installers still need manual testing.
 
 ### Desktop updates
 
@@ -152,7 +161,7 @@ Open watchwadi.com in Safari, choose Share, then Add to Home Screen. The manifes
 
 ### IntroDB timestamps
 
-IntroDB is on by default. Settings → Skip segments stores the signed-in user’s preference in `users.introdb_enabled`, shared across their profiles and devices. Production deploys apply the schema update. `/api/settings/introdb` reads/writes only the authenticated user’s row; the segment endpoint checks this preference before reading its cache or calling IntroDB. Account export includes the preference.
+IntroDB is on by default. Settings → Playback → Skip intros and recaps stores the active profile’s choice in `user_settings.skip_segments_enabled`. While that is NULL the account’s earlier choice in `users.introdb_enabled` applies. Production deploys apply the schema update. `/api/settings/introdb` reads/writes only the authenticated user’s active profile; the segment endpoint checks this preference before reading its cache or calling IntroDB. Account export includes the preference.
 
 When enabled, the built-in player requests `/api/skip-segments` through the normal authenticated API client. The server calls `https://api.introdb.app/segments` with an IMDb ID and season/episode, or `is_movie=true`. Only title identifiers are forwarded: no account credentials or stream URLs. A server route is required because IntroDB's CORS response does not allow the Wadi web origin.
 
@@ -168,7 +177,7 @@ See [integrations.md](integrations.md) for the REST contract, OAuth setup, scope
 
 ## Playback defaults, progress and password admission
 
-New subtitle settings start at **1.15×** (15% larger); existing saved scales are retained. Outline weight defaults to the legacy **1.5px**, ranges from 0–6px, and shares its rendering function with the live preview. Settings → Playback on this device saves subtitle defaults locally. Title overrides keep their complete customized snapshot, including legacy 1.5px borders; **Use device defaults** in desktop/mobile or TV player settings clears the title snapshot and explicit subtitle-track choice. Automatic track selection does not create an override. Local title edits save immediately so closing the player cannot discard a pending debounce.
+New subtitle settings start at **1.15×** (15% larger); existing saved scales are retained. Outline weight defaults to the legacy **1.5px**, ranges from 0–6px, and shares its rendering function with the live preview. Settings → Subtitles saves the style to the active profile (`user_settings.subtitle_style_json`); a profile that never saved one uses the style this device had before. Title overrides keep their complete customized snapshot, including legacy 1.5px borders; **Use my defaults** in desktop/mobile or TV player settings clears the title snapshot and explicit subtitle-track choice. Automatic track selection does not create an override. Local title edits save immediately so closing the player cannot discard a pending debounce.
 
 Local playback checkpoints store position and freshness (plus the local action timestamp used to reconcile acknowledgements). Numeric legacy checkpoints are fallback-only when there is no dated server progress. Both decoders wait for a fresh watch-data request on mount, compare timestamps rather than maximum position, and permit a local fallback after a failed fetch. Writes for one profile/title/episode are serialized; late acknowledgements cannot overwrite a later local rewind. A finished fetch does not interrupt an already-running decoder. Back during initial loading cannot save a zero checkpoint. This uses client clocks for unsynced checkpoints; devices with incorrect clocks can still fall back to server progress (checkpoints over one minute in the future are not preferred).
 

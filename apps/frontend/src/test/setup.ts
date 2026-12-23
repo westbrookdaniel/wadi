@@ -15,3 +15,7 @@ if (!HTMLElement.prototype.releasePointerCapture) {
 if (!HTMLElement.prototype.scrollIntoView) {
   HTMLElement.prototype.scrollIntoView = () => {}
 }
+
+// jsdom only logs that it cannot scroll.
+window.scrollTo = () => {}
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} }

@@ -24,6 +24,8 @@ type ApiOptions = {
   token?: string | null
   signal?: AbortSignal
   profileId?: string | null
+  /** Let a small save finish while the page is closing. */
+  keepalive?: boolean
 }
 
 export async function apiRequest<T>(path: string, options: ApiOptions = {}) {
@@ -62,11 +64,14 @@ export async function apiRequest<T>(path: string, options: ApiOptions = {}) {
     headers.set('Authorization', `Bearer ${token}`)
   }
 
+  const requestBody = options.body === undefined ? undefined : JSON.stringify(options.body)
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: options.method ?? 'GET',
     headers,
     signal: options.signal,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    body: requestBody,
+    // Browsers reject keepalive requests above 64 KB.
+    ...(options.keepalive && (requestBody?.length ?? 0) < 16_000 ? { keepalive: true } : {}),
   }).catch((error: unknown) => {
     if (options.signal?.aborted) throw error
     throw new ApiError(503, null)
