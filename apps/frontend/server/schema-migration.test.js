@@ -24,3 +24,25 @@ test('schema upgrades existing playback settings and preserves saved overrides w
   await db.query(schema);
   assert.equal((await db.query('SELECT auto_playback_json FROM user_settings')).rows[0].auto_playback_json, override);
 });
+
+test('invites are added beside a running previous release, and reapplying keeps them', async t => {
+  const db = new pg.Client({ connectionString: await testDatabase(t) });
+  await db.connect();
+  t.after(() => db.end());
+  // The shape the previous release left behind, with a sign-up under way.
+  await db.query('DROP TABLE invites; ALTER TABLE email_verifications DROP COLUMN invite_id; ALTER TABLE users DROP COLUMN role');
+  const previous = id => db.query("INSERT INTO email_verifications(id,email,password_hash,user_id,code_hash,expires_at,sent_at) VALUES($1,$1,'unused',NULL,'unused','2100','2026') ON CONFLICT(email) DO UPDATE SET id=excluded.id", [id]);
+  await previous('before');
+  await db.query("INSERT INTO users (id, email, password_hash) VALUES ('owner', 'owner@example.test', 'unused')");
+  const schema = await readFile(new URL('./schema.sql', import.meta.url), 'utf8');
+  await db.query(schema);
+  await previous('after');
+  assert.deepEqual((await db.query('SELECT id,invite_id FROM email_verifications ORDER BY id')).rows, [{ id: 'after', invite_id: null }, { id: 'before', invite_id: null }]);
+  assert.equal((await db.query('SELECT role FROM users')).rows[0].role, 'member', 'nobody becomes an admin by updating');
+  await db.query("UPDATE users SET role='admin'");
+  await db.query("INSERT INTO invites(id,code,user_id,joined,max_joins) VALUES('invite','CODE','owner',1,1)");
+  await db.query(schema);
+  assert.equal((await db.query('SELECT joined FROM invites')).rows[0].joined, 1);
+  assert.equal((await db.query('SELECT role FROM users')).rows[0].role, 'admin');
+  await assert.rejects(db.query('UPDATE invites SET joined=2'), { code: '23514' });
+});

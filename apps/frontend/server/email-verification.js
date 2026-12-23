@@ -11,8 +11,9 @@ export async function sendVerificationEmail({ email, code }) {
   });
   if (!response.ok) { console.warn('Verification email delivery failed', { status: response.status }); fail(503, 'Could not send the verification email. Please try again later.'); }
 }
-export function emailVerification({ app, db, session, sendEmail = sendVerificationEmail }) {
-  async function begin(req, { email, passwordHash, userId = null }) {
+export function emailVerification({ app, db, session, invites, sendEmail = sendVerificationEmail }) {
+  const refuse = () => fail(400, 'That code is invalid or expired. Request a new code if needed.');
+  async function begin(req, { email, passwordHash, userId = null, inviteId = null }) {
     const id = randomBytes(32).toString('base64url'), code = String(randomInt(0, 100000000)).padStart(8, '0');
     const now = new Date().toISOString(), expires = new Date(Date.now() + 15 * 60000).toISOString();
     const ip = process.env.VERCEL ? req.headers['x-vercel-forwarded-for'] || req.socket.remoteAddress : req.socket.remoteAddress;
@@ -25,7 +26,7 @@ export function emailVerification({ app, db, session, sendEmail = sendVerificati
       const previous = await tx.get('SELECT sent_at FROM email_verifications WHERE email=?', email);
       if (previous && Date.parse(previous.sent_at) > Date.now()-60000) fail(429, 'Please wait one minute before requesting another code.');
       await tx.run('DELETE FROM email_verifications WHERE expires_at<?', now);
-      await tx.run('INSERT INTO email_verifications(id,email,password_hash,user_id,code_hash,expires_at,sent_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET id=excluded.id,password_hash=excluded.password_hash,user_id=excluded.user_id,code_hash=excluded.code_hash,attempts=0,expires_at=excluded.expires_at,sent_at=excluded.sent_at', digest(id), email, passwordHash, userId, digest(id+code), expires, now);
+      await tx.run('INSERT INTO email_verifications(id,email,password_hash,user_id,invite_id,code_hash,expires_at,sent_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET id=excluded.id,password_hash=excluded.password_hash,user_id=excluded.user_id,invite_id=excluded.invite_id,code_hash=excluded.code_hash,attempts=0,expires_at=excluded.expires_at,sent_at=excluded.sent_at', digest(id), email, passwordHash, userId, inviteId, digest(id+code), expires, now);
     });
     try { await sendEmail({ email, code }); }
     catch (error) { await db.run('DELETE FROM email_verifications WHERE id=?', digest(id)); throw error; }
@@ -44,9 +45,13 @@ export function emailVerification({ app, db, session, sendEmail = sendVerificati
       if (pending.user_id) {
         return tx.get('UPDATE users SET email_verified_at=? WHERE id=? AND password_hash=? RETURNING *', now, pending.user_id, pending.password_hash);
       }
-      return tx.get('INSERT INTO users(id,email,password_hash,email_verified_at) VALUES(?,?,?,?) ON CONFLICT(email) DO NOTHING RETURNING *', randomUUID(), pending.email, pending.password_hash, now);
+      const role = await invites.admit(tx, pending.invite_id, pending.email);
+      const created = await tx.get('INSERT INTO users(id,email,password_hash,email_verified_at,role) VALUES(?,?,?,?,?) ON CONFLICT(email) DO NOTHING RETURNING *', randomUUID(), pending.email, pending.password_hash, now, role);
+      // Undoes the transaction, so the invite keeps its place.
+      if (!created) refuse();
+      return created;
     });
-    if (!user) fail(400, 'That code is invalid or expired. Request a new code if needed.');
+    if (!user) refuse();
     await session(user, res);
   });
   return { begin };

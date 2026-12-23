@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createApp } from './main.js';
-import { testDatabase } from './test-database.js';
+import { testDatabase, testInvite } from './test-database.js';
 import { defaultAutoPlayback } from '../shared/auto-playback.js';
 
 test('playback defaults sync across sessions, isolate profiles and accounts, validate input, and export', async t => {
@@ -17,8 +17,9 @@ test('playback defaults sync across sessions, isolate profiles and accounts, val
     assert.equal(response.status, expected, path);
     return response.json();
   };
+  const invite = await testInvite(db);
   const register = async email => {
-    const pending = await request('/api/auth/register', null, 'POST', { email, password: 'test-password' }, 202);
+    const pending = await request('/api/auth/register', null, 'POST', { email, password: 'test-password', invite }, 202);
     return request('/api/auth/verify-email', null, 'POST', { challenge: pending.challenge, code });
   };
   const alice = await register('alice@example.com'), bob = await register('bob@example.com');
