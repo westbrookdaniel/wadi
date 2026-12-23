@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { catalogsQuery, fetchCatalogItems, listItemsQuery, listsQuery } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 import { EmptyState, ErrorState, PosterSkeletonGrid } from '@/components/status'
@@ -92,14 +92,29 @@ export function DiscoverPage({ search, onChange, onOpenMedia }: {
 /** Waits for a pause in typing, so each letter is not its own request and Back step. */
 function TextFilter({ label, value, onCommit }: { label: string; value: string; onCommit: (value: string) => void }) {
   const [draft, setDraft] = useState(value)
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
-  return <Input aria-label={label} value={draft} onChange={event => {
-    const next = event.target.value
-    setDraft(next)
-    clearTimeout(timer.current)
-    timer.current = setTimeout(() => onCommit(next), 350)
-  }} />
+  const [sent, setSent] = useState(value)
+  const [seen, setSeen] = useState(value)
+  if (value !== seen) {
+    setSeen(value)
+    // Not the answer to our own change, so Back or a link chose another filter.
+    if (value !== sent) { setSent(value); setDraft(value) }
+  }
+  const send = useEffectEvent(() => {
+    if (draft === sent) return
+    setSent(draft)
+    onCommit(draft)
+  })
+  useEffect(() => {
+    const timer = setTimeout(() => send(), 350)
+    return () => clearTimeout(timer)
+  }, [draft])
+  useEffect(() => {
+    // Any click may leave the page. Sending first keeps the filter in the entry that Back returns to.
+    const onClick = () => send()
+    document.addEventListener('click', onClick, true)
+    return () => document.removeEventListener('click', onClick, true)
+  }, [])
+  return <Input aria-label={label} value={draft} onChange={event => setDraft(event.target.value)} />
 }
 
 function typeLabel(value: string) { return value === 'movie' ? 'Movies' : value === 'series' ? 'Series' : value.charAt(0).toUpperCase() + value.slice(1) }
