@@ -102,11 +102,11 @@ Updates use GitHub Releases; see Desktop updates below. Desktop cannot run the s
 `apps/desktop/src/media.mjs` runs one playback session at a time. `plan.mjs` decides how to play a file and builds the FFmpeg arguments, and `source.mjs` reads the provider link. A session probes the source and produces a short HLS buffer while continuing to fetch/convert the movie:
 
 - A compatible MP4, or a VP9/AV1 WebM, with one audio track and no text subtitles plays through a local byte proxy without conversion.
-- H.264 video and AAC audio in other containers are copied into HLS. So is HEVC, including 10-bit and HDR, when the renderer reports that this computer decodes it.
+- H.264 video and AAC audio in other containers are copied into HLS. So is HEVC, including 10-bit and HDR, when the renderer reports that this computer decodes it. Chromium can only start H.264 at an IDR frame, so a segment that begins with any other keyframe (open GOP) switches that source to conversion.
 - Compatible video is copied while unsupported audio is converted to AAC, in 5.1 when the audio output has six channels and stereo otherwise.
 - Unsupported video is converted to H.264. macOS first tries VideoToolbox; other platforms default to software unless an encoder is selected. Converted video is at most 1080p, and HDR is tone mapped. Failed hardware encoding continues in software.
 - A source that probes as compatible but cannot be copied (H.264 in an AVI, for example), or that fails in the player, is converted once at the same position without asking.
-- Copied video can only start at a keyframe, so a session reports the real `offset` it begins at and the `position` to show first. Everything drawn over the video uses those original times.
+- Copied video can only start at a keyframe, so a session reports the real `offset` it begins at and the `position` to show first. Everything drawn over the video uses those original times. The bundled FFmpeg differs by platform (6.0 on macOS, 6.1 on Windows, 7.0 on Linux) and those versions disagree about how `-copyts` and `-ss` combine, so `plan.mjs` uses `-copyts` only after an input seek. Check picture, sound and subtitle times on all three when changing it.
 - Text subtitles inside the file are written beside the video as WebVTT files that grow while it plays. Picture subtitles are listed but cannot be shown.
 - The initial audio track follows the viewer's saved language, then the file's default. Commentary comes last.
 - Pausing retains the current frame and conversion session. Conversion waits once the short look-ahead buffer is full.
@@ -116,6 +116,8 @@ Updates use GitHub Releases; see Desktop updates below. Desktop cannot run the s
 Only one conversion runs at a time. The rolling playlist retains roughly 96 seconds plus a deletion margin, and the look-ahead shrinks once 384 MiB is waiting, so high-bitrate sources use bounded storage without stopping. Closing playback terminates its subprocess, and stale sessions are removed. Source credentials are not logged or sent to the hosted media API.
 
 FFmpeg and ffprobe read files through this service instead of from the provider. That is where interruptions are handled: a dropped or stalled connection resumes at the same byte for about fifteen seconds, which the look-ahead usually hides, and one that never comes back is reported instead of looking like the end of the film. HLS and DASH addresses are the exception; FFmpeg opens those itself. Failure messages are fixed sentences, so a provider link never reaches a log or the interface.
+
+The static Linux build crashes on MPEG-TS files with a service name when glibc loads the system's character set modules. `media.mjs` points `GCONV_PATH` at nothing for FFmpeg and ffprobe there.
 
 A `progress` or `status` answer is `{ error, retry?, reconnecting? }`. `retry` means the session was lost but the source may be fine, so the player starts a new one at the same position, at most twice in a minute. A session ends after five missed heartbeats, counted in timer ticks so that sleep does not end it.
 
