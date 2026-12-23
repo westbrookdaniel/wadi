@@ -30,6 +30,7 @@ import { z } from "zod";
 
 import {
   addonsQuery,
+  refreshAddonContent,
   reorderAddons,
   createProfile,
   deleteProfile,
@@ -238,7 +239,7 @@ export function AccountSettingsPage({ user, view = "account" }: { user: User; vi
     mutationFn: reorderAddons,
     onSuccess: async result => {
       queryClient.setQueryData(queryKeys.addons, result.items);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.catalogs });
+      await refreshAddonContent(queryClient);
     },
   });
 
@@ -253,10 +254,7 @@ export function AccountSettingsPage({ user, view = "account" }: { user: User; vi
   const deleteMutation = useMutation({
     mutationFn: deleteAddon,
     onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.addons }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.catalogs }),
-      ]);
+      await refreshAddonContent(queryClient);
     },
   });
 
@@ -804,10 +802,7 @@ export function AddAddonPage() {
   const installMutation = useMutation({
     mutationFn: (url: string) => installAddon(url),
     onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.addons }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.catalogs }),
-      ]);
+      await refreshAddonContent(queryClient);
       toast({
         title: preview?.installed_addon_id
           ? "Addon updated"
@@ -954,7 +949,7 @@ function AddonCard({
     mutationFn: (config: Record<string, unknown>) =>
       configureAddon(addon.id, config),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.addons });
+      await refreshAddonContent(queryClient);
     },
   });
 

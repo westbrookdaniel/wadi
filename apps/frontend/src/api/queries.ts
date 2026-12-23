@@ -3,7 +3,7 @@ import { parseStreamMetadata } from '@/features/media/detail/stream-metadata'
 import { resetDeviceOverride, devicePlayback, saveDevicePlayback, devicePlayer, saveDevicePlayer, deviceOverride, saveDeviceOverride } from '@/store/playback-settings'
 import { useAppStore } from '@/store/app-store'
 import type { PlayerOverride, PlayerPreferences, SubtitleInfo, WatchProgressRequest } from './types'
-import { queryOptions } from '@tanstack/react-query'
+import { queryOptions, type QueryClient } from '@tanstack/react-query'
 
 import { ApiError, apiRequest } from '@/api/client'
 import type {
@@ -28,7 +28,7 @@ import type {
   WatchStateRequest,
 } from '@/api/types'
 
-function scopedKey<const T extends readonly unknown[]>(key: T) {
+export function scopedKey<const T extends readonly unknown[]>(key: T) {
   const { authRevision, activeProfileId } = useAppStore.getState()
   return [...key, { authRevision, profileId: activeProfileId }] as const
 }
@@ -48,6 +48,9 @@ export const queryKeys = {
   streams: (type: string, id: string) => scopedKey(['streams', type, id]),
   watchData: (type: string, id: string) => scopedKey(['watch-data', type, id]),
   continueWatching: (limit = 20) => scopedKey(['continue-watching', limit]),
+  // The card a viewer opened, shown on the detail page until its metadata arrives.
+  openedMedia: (type: string, id: string) => scopedKey(['opened-media', type, id]),
+  episodeLibrary: (listId: string) => scopedKey(['lists', 'episode-library', listId]),
   get browseLayout() { return scopedKey(['browse-layout']) },
   get profiles() { return scopedKey(['profiles']) },
   playbackPreferences: ['playback-preferences'] as const,
@@ -68,6 +71,17 @@ export const addonsQuery = () => queryOptions({
     return data.items
   },
 })
+
+// Rows and metadata from addons rarely change, and each refresh asks the provider again.
+// An empty or partly failed answer is tried again sooner.
+const ADDON_CONTENT_STALE_TIME = 5 * 60 * 1000
+const SHORT_STALE_TIME = 30 * 1000
+
+/** Call after addons are added, removed, reordered or configured. */
+export function refreshAddonContent(client: QueryClient) {
+  return Promise.all([queryKeys.addons, queryKeys.catalogs, ['catalog'], ['meta'], ['episodes'], ['lists', 'episode-library']]
+    .map(queryKey => client.invalidateQueries({ queryKey })))
+}
 
 export const catalogsQuery = () => queryOptions({
   queryKey: queryKeys.catalogs,
@@ -105,6 +119,7 @@ export const catalogQuery = (
     queryKey: queryKeys.catalog(contentType, catalogId, extras),
     queryFn: ({ signal }) => fetchCatalogItems(contentType, catalogId, extras, signal),
     enabled,
+    staleTime: query => query.state.data?.length ? ADDON_CONTENT_STALE_TIME : SHORT_STALE_TIME,
   })
 
 export async function fetchCatalogItems(contentType: string, catalogId: string, extras: Record<string, string> = {}, signal?: AbortSignal) {
@@ -120,6 +135,7 @@ export const metaQuery = (contentType: string, mediaId: string, enabled = true) 
     queryKey: queryKeys.meta(contentType, mediaId),
     queryFn: ({ signal }) => apiRequest<ApiResponses>(`/api/meta/${encodeURIComponent(contentType)}/${encodeURIComponent(mediaId)}`, { signal }),
     enabled,
+    staleTime: query => query.state.data?.responses.length && !query.state.data.errors?.length ? ADDON_CONTENT_STALE_TIME : SHORT_STALE_TIME,
   })
 
 export const episodesQuery = (mediaId: string, profileId: string | null) => queryOptions({
