@@ -115,8 +115,8 @@ function Consent() {
         only if you started this connection.
       </p>
       <p className="text-xs text-muted-foreground">
-        Access expires in 90 days. Revoke it anytime in Account settings → API
-        keys & connected apps.
+        Access expires in 90 days. Revoke it anytime in Settings → Account →
+        Connected apps.
       </p>
       <div className="flex gap-3">
         <Button
