@@ -98,6 +98,10 @@ test('picks are quick to read, refreshed within bounds, stable for the day, and 
   // All three features off: nothing is ranked or fetched.
   const layout = { pages: { home: { order: [], hidden: [] } }, hero: { hidden: false, source: 'first', rotate: true }, madeForYou: { search: false, channels: false } };
   assert.deepEqual((await request('/api/settings/browse-layout', 'PUT', layout)).madeForYou, layout.madeForYou);
+  // An app from before the switches saves the layout without them.
+  const { madeForYou: _, ...older } = layout;
+  await request('/api/settings/browse-layout', 'PUT', older);
+  assert.deepEqual((await request('/api/settings/browse-layout')).madeForYou, layout.madeForYou);
   calls = []; await db.run("UPDATE profile_picks SET day='2000-01-01'");
   assert.deepEqual(await request('/api/picks/refresh', 'POST', {}), { day: viewerDay(), stale: false, items: [] });
   assert.equal(calls.length, 0);

@@ -252,6 +252,12 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         });
         app.put(`/api/settings/${route}`, async (req, res) => {
             const value = schema.parse(req.body);
+            if (route === 'browse-layout' && !value.madeForYou) {
+                // Apps from before these switches save the layout without them. That is not a choice to turn them back on.
+                const row = await get('SELECT browse_layout_json AS value FROM user_settings WHERE user_id=? AND profile_id=?', req.user.id, req.user.profile_id);
+                const { madeForYou } = row ? JSON.parse(row.value) : {};
+                if (madeForYou) value.madeForYou = madeForYou;
+            }
             (await run(`INSERT INTO user_settings(user_id,profile_id,${column}) VALUES(?,?,?) ON CONFLICT(user_id,profile_id) DO UPDATE SET ${column}=excluded.${column},updated_at=wadi_now()`, req.user.id, req.user.profile_id, JSON.stringify(value)));
             res.json(value);
         });

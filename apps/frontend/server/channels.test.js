@@ -12,6 +12,7 @@ const words = ['Amber', 'Birch', 'Cedar', 'Delta', 'Ember', 'Fjord', 'Grove', 'H
 const meta = (type, index) => ({ id: `${type}-${index}`, type, name: `${words[index]} ${type === 'movie' ? 'Road' : 'Street'}`, genres: [genres[index % 4]], imdbRating: String(7 + index % 3), releaseInfo: '2015', runtime: type === 'movie' ? '100 min' : '30 min', background: 'https://img.example/x.jpg' });
 const videos = count => Array.from({ length: count }, (_, index) => ({ id: `ep-${index + 1}`, season: 1 + Math.floor(index / 5), episode: 1 + index % 5, title: `Part ${index + 1}`, released: '2015-01-01T00:00:00Z' }));
 
+const password = 'local-channel-test';
 async function harness(t, { fail = () => false } = {}) {
   let code; const calls = [];
   const { app, db } = createApp({ database: await testDatabase(t), allowPrivateAddons: true, sendVerificationEmail: async value => { code = value.code; } });
@@ -34,7 +35,7 @@ async function harness(t, { fail = () => false } = {}) {
       const text = await response.text(); assert.equal(response.status, status, `${method} ${path}: ${text}`);
       return text && response.status !== 204 ? JSON.parse(text) : null;
     };
-    const pending = await request('/api/auth/register', 'POST', { email, password: 'local-channel-test' }, 202);
+    const pending = await request('/api/auth/register', 'POST', { email, password: password }, 202);
     const auth = await request('/api/auth/verify-email', 'POST', { challenge: pending.challenge, code }); token = auth.token;
     await request('/api/addons/install', 'POST', { url: origin + '/manifest.json' }, 201);
     return { request, main: auth.active_profile_id, as: id => { profile = id; },
@@ -216,4 +217,35 @@ test('ready channels come from what is watched most', () => {
   const make = history => readyChannels({ candidates, history, exclude: new Set(), seed: 'p', day: '2030-01-02' }).map(item => item.name);
   assert.deepEqual(make([]), ['Films', 'Comedy', 'Crime']);
   assert.deepEqual(make([seen('horror', 'series', 28), seen('horror', 'series', 25), seen('western', 'movie', 120)].map((item, index) => ({ ...item, facts: { ...item.facts, id: `x${index}` } }))).slice(0, 2), ['Short episodes', 'Horror']);
+});
+
+test('picks and channels are in the account export, and go with their profile or account', async t => {
+  const { db, account } = await harness(t);
+  const { request, settle, as, main } = await account('leaving@example.com');
+  const stranger = await account('staying@example.com');
+  const fill = async who => {
+    await who.settle();
+    await who.request('/api/channels', 'POST', channel({ name: 'Mine' }), 201);
+    await who.request('/api/picks/dismissals/movie/movie-3', 'PUT', undefined, 204);
+    const { channels } = await who.settle(), on = channels[0].items[0];
+    await who.request(`/api/channels/${channels[0].id}/playing`, 'PUT', { item: on.id, position: 60, duration: 1500 });
+  };
+  const tables = ['title_facts', 'catalog_snapshots', 'measured_lengths', 'profile_picks', 'pick_dismissals', 'channels', 'channel_schedules'];
+  const counts = async () => Object.fromEntries(await Promise.all(tables.map(async table => [table, (await db.get(`SELECT count(*)::int AS n FROM ${table}`)).n])));
+  await fill(stranger); const theirs = await counts();
+  assert.ok(Object.values(theirs).every(Boolean), JSON.stringify(theirs));
+  const second = await request('/api/profiles', 'POST', { name: 'Second' }, 201);
+  await fill({ request, settle }); const one = await counts();
+  as(second.id); await fill({ request, settle });
+
+  const exported = await request('/api/account/export');
+  assert.deepEqual([exported.channels.filter(item => item.name === 'Mine').length, exported.pick_dismissals.length, exported.profile_picks.length], [2, 2, 2]);
+  assert.ok([...exported.channels, ...exported.pick_dismissals, ...exported.profile_picks].every(row => [main, second.id].includes(row.profile_id)));
+
+  as(undefined); await request(`/api/profiles/${second.id}`, 'DELETE', undefined, 204);
+  const left = await counts();
+  // What addons say about a title, and its real length, belong to the account and are shared by its profiles.
+  for (const table of tables.slice(3)) assert.equal(left[table], one[table], `${table}: only the other profile’s are left`);
+  await request('/api/account', 'DELETE', { email: 'leaving@example.com', password });
+  assert.deepEqual(await counts(), theirs, 'another account keeps everything');
 });

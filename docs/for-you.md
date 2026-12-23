@@ -40,4 +40,6 @@ A refresh reads at most six catalogs (60 titles each) and looks up at most six t
 { "hero": { "hidden": false, "source": "auto", "rotate": true }, "madeForYou": { "search": true, "channels": true } }
 ```
 
-`hero.source` is the only choice for the top of Home: `auto` is For you, `first` is the first available catalog, anything else is a row key, and `hidden` turns it off. `src/features/for-you/preferences.ts` reads and writes all of this. With everything off, nothing is ranked or fetched.
+`hero.source` is the only choice for the top of Home: `auto` is For you, `first` is the first available catalog, anything else is a row key, and `hidden` turns it off. `src/features/for-you/preferences.ts` reads and writes all of this. With everything off, nothing is ranked or fetched. An app from before these switches saves the layout without `madeForYou`; the server then keeps what was chosen.
+
+The account export includes each profile's picks and the titles it turned down. Both go with the profile or the account.
