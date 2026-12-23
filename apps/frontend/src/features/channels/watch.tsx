@@ -21,7 +21,7 @@ import { usePlaybackDefaults } from '@/store/use-playback-defaults'
 
 import { clockTime, joinAt, lineup, moveOn, onNow, programmeLine, toMedia, toTarget, useGuide, useNow, type Channel, type Programme } from './channels'
 import { ExternalChannel } from './external-channel'
-import { forgetAsk, forgetRemembered, isReturning, takeAsk, type Showing } from './opened-channel'
+import { forgetAsk, forgetRemembered, isReturning, readRemembered, takeAsk, type Showing } from './opened-channel'
 import { useChannelSurfing } from './use-channel-surfing'
 import { useProgrammeReports } from './use-programme-reports'
 
@@ -51,10 +51,9 @@ export function WatchPage({ onHome, ...props }: Props & { onHome: () => void }) 
   }, [])
   /** Chosen on that screen: this programme plays in Wadi after all. */
   const [here, setHere] = useState<Showing | null>(null)
-  // Wadi came here by itself after a cold start, but the channel has been deleted, or somebody else is watching now.
-  const [returned] = useState(isReturning)
-  const [gone, setGone] = useState<boolean>()
-  if (gone === undefined && guide) setGone(returned && !guide.channels.some(channel => channel.id === props.id))
+  // Wadi came here by itself after a cold start, but somebody else is watching now, the channel has been deleted, or it would start playing here. Undefined until that is known.
+  const [gone, setGone] = useState(() => isReturning() ? readRemembered() ? undefined : true : false)
+  if (gone === undefined && guide && preferences) setGone(preferences.stream_action === 'internal' || !guide.channels.some(channel => channel.id === props.id))
   useEffect(() => { if (gone) onHome() }, [gone, onHome])
   if (gone) return null
   if (error && !guide) return <div className="grid min-h-dvh content-center gap-4 p-6"><ErrorState error={error} onRetry={() => void refresh()} /><Button variant="secondary" className="justify-self-start" onClick={props.onBack}>Back to the guide</Button></div>

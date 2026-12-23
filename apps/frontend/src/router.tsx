@@ -59,10 +59,7 @@ export async function preloadPages() {
   }
 }
 
-const rootRoute = createRootRoute({
-  // Whoever is on any other page has left the channel they were watching in another app.
-  beforeLoad: ({ location }) => { if (location.pathname !== '/channels/watch') forgetRemembered() },
-})
+const rootRoute = createRootRoute()
 
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -214,6 +211,8 @@ const routeTree = rootRoute.addChildren([
 ])
 
 export const router = createRouter({ routeTree, scrollRestoration: true })
+// Whoever goes to any other page has left the channel they were watching in another app. Loading a page early doesn't come through here.
+router.subscribe('onBeforeLoad', ({ toLocation }) => { if (toLocation.pathname !== '/channels/watch') forgetRemembered() })
 
 declare module '@tanstack/react-router' {
   interface HistoryState {

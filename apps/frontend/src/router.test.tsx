@@ -94,6 +94,18 @@ describe('a cold start', () => {
   it('opens Home when the channel has been deleted', async () => {
     guide(['c2']); await start('/home'); await settled('/home'); expect(screen.queryByText(/isn’t there any more/)).toBeNull(); expect(localStorage.getItem('wadi.last-channel')).toBeNull()
   })
+  it('is not forgotten because a link to another page is loaded early', async () => {
+    await start('/home'); await watching(); await act(() => router.preloadRoute({ to: '/settings/playback' }))
+    expect(localStorage.getItem('wadi.last-channel')).not.toBeNull()
+  })
+  it.each([
+    ['runs out while Wadi starts', () => localStorage.removeItem('wadi.last-channel')],
+    ['is damaged', () => last({ item: 'seven' })],
+    ['turns out to play in Wadi', () => { localStorage.setItem('wadi.device.playback.v1', JSON.stringify({ stream_action: 'external' })); const one = request.getMockImplementation()!; request.mockImplementation((path: string) => path === '/api/settings/playback' ? Promise.resolve({ stream_action: 'internal' }) : one(path)) }],
+  ])('opens Home, and plays nothing, when what was remembered %s', async (_, change) => {
+    await act(() => router.navigate({ to: '/home' })); last(); act(() => { new Function(bootScript)() }); expect(location.pathname).toBe('/channels/watch')
+    change(); show(); await settled('/home'); expect(screen.queryByTestId('player')).toBeNull()
+  })
   it.each([['Robin', '/channels/watch'], ['Ann', '/home']])('asks who is watching first where that is on, and %s goes to %s', async (name, path) => {
     const { items } = answers['/api/profiles'] as { items: object[] }, one = request.getMockImplementation()!
     request.mockImplementation((to: string) => to === '/api/profiles' ? Promise.resolve({ items: [...items, { ...items[0], id: 'ann', name: 'Ann' }] }) : to.startsWith('/api/channels') && useAppStore.getState().activeProfileId === 'ann' ? Promise.resolve({ now: 0, ready: true, pending: 0, channels: [] }) : one(to))
