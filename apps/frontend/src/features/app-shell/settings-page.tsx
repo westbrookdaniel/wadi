@@ -7,7 +7,7 @@ import { AutoPlaybackSettings } from './auto-playback-settings'
 import { AccountControls } from './account-controls'
 import { externalPlayers, validCustomTemplate } from '@/features/media/detail/external-players'
 import { DeviceSettings, ExperimentalSettings } from './device-settings'
-import { RevealedImage } from '@/components/revealed-image'
+import { AddonAvatar } from '@/components/addon-avatar'
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -1021,47 +1021,6 @@ function AddonCard({
     </Card>
     </div>
   );
-}
-
-function AddonAvatar({
-  manifest,
-  sourceUrl,
-  fallback,
-}: {
-  manifest: AddonManifest;
-  sourceUrl: string;
-  fallback: string;
-}) {
-  const [imageError, setImageError] = useState(false);
-  const src = addonImageSrc(manifest, sourceUrl);
-  return src && !imageError ? (
-    <RevealedImage
-      src={src}
-      alt=""
-      className="size-7 shrink-0 rounded-sm object-cover"
-      onError={() => setImageError(true)}
-    />
-  ) : (
-    <span className="grid size-7 place-items-center rounded-sm bg-muted text-[0.6rem] uppercase tracking-wide text-muted-foreground">
-      {fallback.slice(0, 1)}
-    </span>
-  );
-}
-
-function addonImageSrc(manifest: AddonManifest, sourceUrl: string) {
-  const logo = stringValue(manifest.logo);
-  const icon = stringValue(manifest.icon);
-  if (logo) return logo;
-  if (icon) return icon;
-  try {
-    const parsed = new URL(sourceUrl);
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      return `${parsed.origin}/favicon.ico`;
-    }
-  } catch {
-    return null;
-  }
-  return null;
 }
 
 function matchesAddonSearch(addon: AddonRecord, search: string) {
