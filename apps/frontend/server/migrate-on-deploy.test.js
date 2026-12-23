@@ -43,3 +43,24 @@ test('a production deploy stops when the database cannot be updated', async () =
   await assert.rejects(migrate({ VERCEL_ENV: 'production' }), /Set DATABASE_URL/);
   await assert.rejects(migrate({ VERCEL_ENV: 'production', DATABASE_URL: 'postgres://nobody@127.0.0.1:1/none' }), /ECONNREFUSED/);
 });
+
+test('a busy table stops the deploy and leaves nothing half done', async t => {
+  const DATABASE_URL = await testDatabase(t);
+  const db = new pg.Client({ connectionString: DATABASE_URL });
+  await db.connect();
+  t.after(() => db.end());
+  await db.query('ALTER TABLE watch_states DROP COLUMN last_stream_url');
+  await db.query('BEGIN; SELECT id FROM users');
+  await assert.rejects(migrate({ VERCEL_ENV: 'production', DATABASE_URL }), /lock timeout/);
+  await db.query('COMMIT');
+  await assert.rejects(db.query('SELECT last_stream_url FROM watch_states'), { code: '42703' });
+});
+
+test('a failed deploy does not print the connection URL', async () => {
+  const DATABASE_URL = 'postgres://wadi:synthetic-password@127.0.0.1:notaport/none';
+  await assert.rejects(migrate({ VERCEL_ENV: 'production', DATABASE_URL, DATABASE_SSL_CA: 'synthetic' }), ({ stdout, stderr }) => {
+    assert.match(stderr, /Invalid URL/);
+    assert.doesNotMatch(stdout + stderr, /synthetic-password/);
+    return true;
+  });
+});
