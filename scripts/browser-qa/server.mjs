@@ -69,6 +69,7 @@ const server = createServer(async (req, res) => {
     if (path === '/api/profiles') return json(res, { items: [{ id: 'qa-profile', name: 'QA', avatar_key: 'avatar-1', user_id: 'qa-user' }] });
     if (path === '/api/profiles/qa-profile/playback-settings') { if (req.method === 'PUT') playbackSettings = body; if (req.method === 'DELETE') playbackSettings = null; return json(res, { settings: playbackSettings }); }
     if (path === '/api/profiles/select') return json(res, { active_profile_id: 'qa-profile' });
+    if (path === '/api/auth/signup') return json(res, { invite_required: false });
     if (path === '/api/auth/login' || path === '/api/auth/register') { res.setHeader('Retry-After', '900'); return json(res, { error: 'Too many sign-in attempts. Try again in 900 seconds.' }, 429); }
     if (path === '/api/settings/player-defaults') return json(res, defaults);
     if (path.startsWith('/api/settings/player-override/')) return json(res, {});

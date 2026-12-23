@@ -9,9 +9,11 @@ import { addChannelRoutes } from './channels.js';
 import { addPickRoutes } from './picks.js';
 import { madeForYouSchema } from './made-for-you.js';
 import { emailVerification } from './email-verification.js';
+import { addInvites } from './invites.js';
 import { fetchAddonJson } from './addon-fetch.js';
 import { createDatabase } from './database.js';
 import { addDesktopAuth } from './desktop-auth.js';
+import { requireAdmin } from './admin.js';
 import { addAccountRoutes } from './account.js';
 import express from 'express';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
@@ -69,13 +71,16 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     };
     addDesktopAuth(app, { db, sessionDays });
     const throttleAuth = authThrottle(db);
-    const verification = emailVerification({ app, db, session, sendEmail: sendVerificationEmail });
+    const invites = addInvites(app, { db, publicOrigin });
+    const verification = emailVerification({ app, db, session, invites, sendEmail: sendVerificationEmail });
     app.post('/api/auth/register', async (req, res) => {
         const body = credentials.parse(req.body);
+        // Before the sign-in limits, so a mistyped invite can be corrected at once.
+        const inviteId = await invites.check(req, res, body.email);
         await throttleAuth(req, res, body.email, true);
         if ((await get('SELECT id FROM users WHERE email=?', body.email)))
             fail(409, 'Email is already registered');
-        res.status(202).json(await verification.begin(req, { email: body.email, passwordHash: await passwordHashers.hash(body.password) }));
+        res.status(202).json(await verification.begin(req, { email: body.email, passwordHash: await passwordHashers.hash(body.password), inviteId }));
     });
     app.post('/api/auth/login', async (req, res) => {
         const body = credentials.parse(req.body);
@@ -92,7 +97,7 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         if (!token)
             return next(Object.assign(new Error('Sign in to continue'), { status: 401 }));
         // Resolve the session and the ownership of the requested profile in one round trip.
-        const user = (await get('SELECT users.id,users.email,sessions.profile_id,sessions.expires_at AS session_expires_at,(SELECT profiles.id FROM profiles WHERE profiles.id=? AND profiles.user_id=users.id) AS owned_profile_id FROM sessions JOIN users ON users.id=sessions.user_id WHERE token_hash=? AND expires_at>? AND users.email_verified_at IS NOT NULL', req.get('X-Wadi-Profile') ?? null, digest(token), now()));
+        const user = (await get('SELECT users.id,users.email,users.role,sessions.profile_id,sessions.expires_at AS session_expires_at,(SELECT profiles.id FROM profiles WHERE profiles.id=? AND profiles.user_id=users.id) AS owned_profile_id FROM sessions JOIN users ON users.id=sessions.user_id WHERE token_hash=? AND expires_at>? AND users.email_verified_at IS NOT NULL', req.get('X-Wadi-Profile') ?? null, digest(token), now()));
         if (!user)
             return next(Object.assign(new Error('Session expired'), { status: 401 }));
         req.user = user;
@@ -100,16 +105,18 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         next();
     });
     app.use('/api', profileScope(get));
+    app.use('/api/admin', requireAdmin);
     addAccountRoutes(app, db);
     addIntegrationManagement();
     addIntroDbRoutes(app, { db });
+    invites.addManagement();
     app.get('/api/server-capabilities', (_req, res) => res.json({ conversion: false }));
     app.get('/api/auth/me', async (req, res) => {
         // Renew active sessions near expiry without writing on every request.
         const renewBefore = new Date(Date.now() + sessionDays * 86400000 / 2).toISOString();
         if (req.user.session_expires_at < renewBefore)
             await run('UPDATE sessions SET expires_at=? WHERE token_hash=? AND expires_at<?', new Date(Date.now() + sessionDays * 86400000).toISOString(), req.tokenHash, renewBefore);
-        res.json({ id: req.user.id, email: req.user.email, active_profile_id: req.user.profile_id });
+        res.json({ id: req.user.id, email: req.user.email, active_profile_id: req.user.profile_id, role: req.user.role });
     });
     app.post('/api/auth/logout', async (req, res) => { (await run('DELETE FROM sessions WHERE token_hash=?', req.tokenHash)); res.sendStatus(204); });
     const ownProfile = async (req, id) => (await get('SELECT * FROM profiles WHERE id=? AND user_id=?', id, req.user.id)) ?? fail(404, 'Profile not found');
@@ -393,7 +400,7 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
             : err instanceof z.ZodError ? err.issues.map(issue => [issue.path.join('.'), issue.message].filter(Boolean).join(': ')).join('; ')
             : err.code === '23505' ? ({ lists: 'You already have a list with that name.', profiles: 'You already have a profile with that name.' }[err.table] ?? 'That already exists.')
             : err.message;
-        res.status(status).json({ error: message, ...(err.code === 'ADDON_PROVIDER_ERROR' ? { code: err.code } : {}) });
+        res.status(status).json({ error: message, ...(err.code === 'ADDON_PROVIDER_ERROR' || err.code?.startsWith?.('INVITE_') ? { code: err.code } : {}) });
     });
     return { app, db };
 }

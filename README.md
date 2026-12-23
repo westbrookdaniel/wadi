@@ -16,6 +16,7 @@ Wadi is a media browser and player for the web and desktop. Browse catalogs from
 ## Features
 
 - **Discover:** browse addon catalogs by content type, genre and other supported filters. Open any Home catalog row in Discover with **See all**.
+- **Invite-only accounts:** the first account on a new install becomes the admin, who invites everyone else with a link. See [invites and the admin role](docs/development.md#invites-and-the-admin-role).
 - **Your library:** profiles, watchlists, watch history and Continue Watching, synced through your account.
 - **A Home page you can arrange:** reorder or hide rows and choose which content appears in combined catalogs.
 - **Playback your way:** use the built-in player, an external player preset, a custom player link or a copied stream URL.

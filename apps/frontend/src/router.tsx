@@ -80,6 +80,12 @@ const registerRoute = createRoute({
   component: () => <AuthRoute mode="register" />,
 })
 
+const inviteRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/invite/$code',
+  component: InviteRoute,
+})
+
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/home',
@@ -193,6 +199,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
   registerRoute,
+  inviteRoute,
   homeRoute,
   searchRoute,
   watchlistsRoute,
@@ -229,7 +236,12 @@ function AddAddonRoute() {
   )
 }
 
-function AuthRoute({ mode }: { mode: 'login' | 'register' }) {
+function InviteRoute() {
+  const { code } = inviteRoute.useParams()
+  return <AuthRoute key={code} mode="register" inviteCode={code} />
+}
+
+function AuthRoute({ mode, inviteCode }: { mode: 'login' | 'register'; inviteCode?: string }) {
   const token = useAppStore((state) => state.token)
   const navigate = useNavigate()
 
@@ -240,6 +252,7 @@ function AuthRoute({ mode }: { mode: 'login' | 'register' }) {
   return (
     <AuthPage
       mode={mode}
+      inviteCode={inviteCode}
       onModeChange={(nextMode) => {
         navigate({ to: nextMode === 'login' ? '/login' : '/register' })
       }}

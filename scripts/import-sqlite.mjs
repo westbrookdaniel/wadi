@@ -15,7 +15,8 @@ try {
     for (const row of source.prepare(`SELECT * FROM ${table}`).all()) {
       // Normalize old SQLite timestamps to the same sortable UTC representation.
       for (const key of ['created_at','updated_at','installed_at','expires_at']) if (row[key]) row[key] = new Date(row[key].includes('T') ? row[key] : row[key].replace(' ', 'T')+'Z').toISOString();
-      if (table === 'users') row.email = row.email.toLowerCase();
+      // An import never makes an admin; scripts/set-role.mjs does.
+      if (table === 'users') { row.email = row.email.toLowerCase(); delete row.role; }
       const keys = Object.keys(row);
       await target.query(`INSERT INTO ${table} (${keys.map(key => '"'+key+'"').join(',')}) VALUES (${keys.map((_,i)=>'$'+(i+1)).join(',')})`, Object.values(row));
     }

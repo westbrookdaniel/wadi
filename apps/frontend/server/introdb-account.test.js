@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createApp } from './main.js';
-import { testDatabase } from './test-database.js';
+import { testDatabase, testInvite } from './test-database.js';
 
 test('IntroDB defaults on and the preference persists per account across sessions and profiles', async t => {
   let code;
@@ -15,8 +15,9 @@ test('IntroDB defaults on and the preference persists per account across session
     const res = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
     assert.equal(res.status, status, path); return res.json();
   };
+  const invite = await testInvite(db);
   const register = async email => {
-    const pending = await request('/api/auth/register', null, 'POST', { email, password: 'test-password' }, 202);
+    const pending = await request('/api/auth/register', null, 'POST', { email, password: 'test-password', invite }, 202);
     return request('/api/auth/verify-email', null, 'POST', { challenge: pending.challenge, code });
   };
   const alice = await register('alice@example.com'), bob = await register('bob@example.com');

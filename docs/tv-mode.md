@@ -1,6 +1,6 @@
 # TV mode
 
-Enable **Settings → Experimental → TV mode** on any computer or browser. The device-local setting switches to a TV presentation inside Wadi; the rail's **Exit TV mode** button returns to the desktop presentation. There is no TV operating-system requirement, native picker, platform keyboard, fullscreen request, casting UI, or external-player launch in the TV playback flow. Existing browser/desktop decoding and account/catalog services are shared.
+Enable **Settings → Experimental → TV mode** on any computer or browser. The device-local setting switches to a TV presentation inside Wadi; the rail's **Exit TV mode** button returns to the desktop presentation. There is no TV operating-system requirement, native picker, platform keyboard, fullscreen request, casting UI, or external-player launch in the TV playback flow. Existing browser/desktop decoding and account/catalog services are shared. Making invites is hidden; use the desktop presentation for that.
 
 ## Interaction contract
 

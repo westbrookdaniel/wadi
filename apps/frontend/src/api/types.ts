@@ -5,7 +5,22 @@ export type User = {
   email: string
   active_profile_id: string
   created_at?: string
+  /** For showing or hiding things only. The server checks the role itself. */
+  role?: 'member' | 'admin'
 }
+
+export type Invite = {
+  id: string
+  url: string
+  /** Emails and @domains, or null for anyone with the link. */
+  allowed: string[] | null
+  max_joins: number | null
+  joined: number
+  status: 'active' | 'used_up' | 'ended'
+  created_at: string
+  expires_at: string | null
+}
+export type NewInvite = { allowed: string[] | null; max_joins: number | null; expires_in_days: number | null }
 
 export type VerificationRequired = { verification_required: true; challenge: string; email: string }
 

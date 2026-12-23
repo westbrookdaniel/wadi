@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from './main.js';
 import { createDatabase } from './database.js';
-import { testDatabase } from './test-database.js';
+import { testDatabase, testInvite } from './test-database.js';
 import { authClientIp, authThrottle } from './auth-throttle.js';
 
 const request = (ip = '192.0.2.1', headers = {}) => ({ socket: { remoteAddress: ip }, headers });
@@ -52,7 +52,8 @@ test('HTTP login and registration reject before Argon2 and expose Retry-After', 
   const server = app.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
   t.after(async () => { server.closeAllConnections(); server.close(); await db.close(); });
   await db.run("INSERT INTO users(id,email,password_hash,email_verified_at) VALUES('test','login@example.com','unused',?)", new Date().toISOString());
-  const post = (route, email, password = 'incorrect-password') => fetch(`http://127.0.0.1:${server.address().port}/api/auth/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
+  const invite = await testInvite(db);
+  const post = (route, email, password = 'incorrect-password') => fetch(`http://127.0.0.1:${server.address().port}/api/auth/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, invite }) });
   assert.equal((await post('login', 'invalid', 'short')).status, 400);
   for (let i = 0; i < 10; i++) assert.equal((await post('login', 'LOGIN@example.com')).status, 401);
   const blocked = await post('login', 'login@example.com');

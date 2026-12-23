@@ -20,6 +20,8 @@ export function addAccountRoutes(app, db) {
       const result = { version: 1, exported_at: new Date().toISOString(), account: await tx.get('SELECT id,email,created_at,introdb_enabled FROM users WHERE id=?', req.user.id) };
       for (const table of ['profiles','addons','lists','list_items','watch_states','user_settings','channels']) result[table] = await tx.all(`SELECT * FROM ${table} WHERE user_id=?`, req.user.id);
       result.integrations = await tx.all('SELECT id,kind,name,profile_id,scopes,created_at,expires_at,last_used_at FROM integration_grants WHERE user_id=?', req.user.id);
+      // Like the integrations above, without the code that gives access.
+      result.invites = await tx.all('SELECT id,profile_id,allowed,max_joins,joined,created_at,expires_at FROM invites WHERE user_id=?', req.user.id);
       result.player_settings = await tx.all('SELECT player_settings.* FROM player_settings JOIN profiles ON profiles.id=player_settings.profile_id WHERE profiles.user_id=?', req.user.id);
       for (const table of ['profile_picks','pick_dismissals']) result[table] = await tx.all(`SELECT ${table}.* FROM ${table} JOIN profiles ON profiles.id=${table}.profile_id WHERE profiles.user_id=?`, req.user.id);
       return result;

@@ -133,6 +133,23 @@ CREATE TABLE IF NOT EXISTS email_send_limits (
   expires_at TEXT NOT NULL
 );
 
+-- Set only by scripts/set-role.mjs, or for the first account of an empty database. No API route changes it.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('member','admin'));
+
+-- Sign-up invites. allowed is a JSON list of emails and @domains, or NULL for anyone with the link.
+-- joined counts accounts made. Those accounts are not linked, so they outlive the invite and the admin who made it.
+CREATE TABLE IF NOT EXISTS invites (
+  id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  profile_id TEXT REFERENCES profiles(id) ON DELETE SET NULL,
+  allowed TEXT, max_joins INTEGER, joined INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT wadi_now(), expires_at TEXT,
+  CHECK(max_joins IS NULL OR joined<=max_joins)
+);
+CREATE INDEX IF NOT EXISTS idx_invites_user ON invites(user_id);
+-- Not a foreign key: a pending sign-up may name an invite that has since been turned off.
+ALTER TABLE email_verifications ADD COLUMN IF NOT EXISTS invite_id TEXT;
+
 -- Provider metadata is account-scoped; watch state is joined per profile at read time.
 CREATE TABLE IF NOT EXISTS episode_catalogs (
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
