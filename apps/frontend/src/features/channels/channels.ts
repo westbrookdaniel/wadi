@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { apiRequest } from '@/api/client'
 import { localDay, scopedKey } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
+import type { PlaybackTarget } from '@/features/media/detail/types'
 
 export type Order = 'shuffle' | 'inOrder' | 'upTo'
 export type Colour = 'amber' | 'green' | 'blue' | 'coral' | 'violet' | 'pink' | 'teal'
@@ -47,6 +48,13 @@ export const reportPlaying = (id: string, body: { item: number; position: number
 /** Put one channel's fresh lineup into the guide. */
 export function updateGuide(client: QueryClient, channel: Channel) {
   client.setQueryData<Guide>(channelKeys.guide, guide => guide && { ...guide, channels: [...guide.channels.filter(item => item.id !== channel.id), channel].sort((a, b) => a.number - b.number) })
+}
+
+/** Tells the server a programme on a channel that waits is over, and gives the channel as it is after that. */
+export async function moveOn(client: QueryClient, channel: Channel, item: Programme) {
+  const moved = await reportPlaying(channel.id, { item: item.id, position: 0, ended: true }).catch(() => undefined)
+  if (moved) updateGuide(client, moved)
+  return moved
 }
 
 /** The saved guide at once, then brought up to date in small steps while it is open. */
@@ -94,6 +102,8 @@ export function lineup(channel: Channel, now: number): Programme[] {
   return channel.items.map(item => ({ ...item, start: item.start + shift, end: item.end + shift }))
 }
 export const onNow = (channel: Channel, now: number) => lineup(channel, now).find(item => item.start <= now && item.end > now)
+/** Where to join a programme: its beginning, where a channel that waits was left, or where a live one has got to. */
+export const joinAt = (channel: Channel, item: Programme, live: boolean) => !live ? 0 : channel.mode === 'waits' ? channel.position ?? 0 : Math.max(0, Date.now() / 1000 - item.start)
 
 export const localTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 export function clockTime(at: number, { period = false, timeZone }: { period?: boolean; timeZone?: string } = {}) {
@@ -102,6 +112,10 @@ export function clockTime(at: number, { period = false, timeZone }: { period?: b
 }
 export const programmeLine = (item: Programme) => [item.label, item.title].filter(Boolean).join(', ')
 export const toMedia = ({ type, id, name, poster, background, releaseInfo, description }: ChannelTitle): MediaPreview => ({ id, type, name, poster, background, releaseInfo, description, raw: { id, type, name, poster, background } })
+export function toTarget(item: Programme): PlaybackTarget {
+  const [, season, episode] = /^S(\d+) E(\d+)$/.exec(item.label ?? '') ?? []
+  return { mediaType: item.media.type, mediaId: item.media.id, videoId: item.video, channel: true, episodeContext: item.video ? { season: season ? Number(season) : null, episode: episode ? Number(episode) : null, title: item.title ?? '' } : null }
+}
 export const sourceKey = (source: Source) => 'list' in source ? `list:${source.list}` : `${source.type}:${source.id}`
 
 export const numberColour: Record<Colour, string> = {

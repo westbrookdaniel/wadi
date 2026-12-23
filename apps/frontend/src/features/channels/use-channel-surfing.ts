@@ -7,9 +7,10 @@ const DWELL_MS = 1000, LIST_MS = 4000
 
 /**
  * Moving between channels while one plays. Passing a channel only moves the highlight;
- * nothing is asked of it until the viewer has stayed on it for a second.
+ * nothing is asked of it until the viewer has stayed on it for a second. With `byHand` that is not enough,
+ * because the channel opens in another app: it takes Enter or a tap.
  */
-export function useChannelSurfing(channels: Channel[], tunedId: string, onTune: (id: string) => void) {
+export function useChannelSurfing(channels: Channel[], tunedId: string, onTune: (id: string) => void, byHand = false) {
   const [target, setTarget] = useState<string | null>(null)
   const [listOpen, setListOpen] = useState(false)
   const [activity, setActivity] = useState(0)
@@ -19,10 +20,10 @@ export function useChannelSurfing(channels: Channel[], tunedId: string, onTune: 
 
   const settle = useCallback((id: string) => { setTarget(null); tune.current(id) }, [])
   useEffect(() => {
-    if (!target) return
+    if (!target || byHand) return
     const timer = window.setTimeout(() => settle(target), DWELL_MS)
     return () => window.clearTimeout(timer)
-  }, [target, settle])
+  }, [byHand, target, settle])
   useEffect(() => {
     if (!listOpen) return
     const timer = window.setTimeout(() => setListOpen(false), LIST_MS)
@@ -40,7 +41,7 @@ export function useChannelSurfing(channels: Channel[], tunedId: string, onTune: 
       const step = { ArrowUp: -1, PageUp: -1, ArrowDown: 1, PageDown: 1 }[event.key]
       if (step) point(channels[(at + step + channels.length) % channels.length].id)
       else if (event.key === 'Enter' && target) settle(target)
-      else if (event.key === 'Escape' && listOpen) { setListOpen(false); setTarget(null) }
+      else if (event.key === 'Escape' && (byHand ? target : listOpen)) { setListOpen(false); setTarget(null) }
       else if (/^\d$/.test(event.key)) {
         digits.current = { text: (event.timeStamp - digits.current.at < 1200 ? digits.current.text : '') + event.key, at: event.timeStamp }
         const number = Number(digits.current.text)
@@ -51,7 +52,7 @@ export function useChannelSurfing(channels: Channel[], tunedId: string, onTune: 
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [channels, listOpen, point, settle, target, tunedId])
+  }, [byHand, channels, listOpen, point, settle, target, tunedId])
 
   return { highlighted: target ?? tunedId, listOpen, openList, closeList: () => { setListOpen(false); setTarget(null) }, choose: (id: string) => { setListOpen(false); settle(id) } }
 }
