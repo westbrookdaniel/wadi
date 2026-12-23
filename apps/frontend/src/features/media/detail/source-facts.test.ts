@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { PlayableStream } from './types'
 import { ownTitle, sourceFacts, tellApart } from './source-facts'
 
 describe('the words for a source', () => {
@@ -33,4 +34,26 @@ it('is not slowed down by an addon that sends far too much text', () => {
   expect(tellApart([long, { ...long }]).size).toBe(2)
   expect(sourceFacts({ title: 'Lantern '.repeat(10_000) }).title.length).toBeLessThanOrEqual(200)
   expect(performance.now() - before).toBeLessThan(1000)
+})
+
+describe('sources as Comet writes them', () => {
+  const comet = (file: string, group: string | null, site: string, quality = ''): PlayableStream => ({
+    name: '[TB⚡] Comet 1080p', behaviorHints: { filename: `${file}.mkv` },
+    description: `📄 ${file}\n📹 avc${quality || group ? `\n${[quality && `⭐ ${quality}`, group && `🏷️ ${group}`].filter(Boolean).join(' | ')}` : ''}\n👤 1 💾 1.2 GB 🔎 ${site}\n🇯🇵`,
+  })
+  const hints = (...streams: PlayableStream[]) => { const told = tellApart(streams); return streams.map(stream => told.get(stream)) }
+
+  it('names the release by its group when nothing else is known, never by the show and its figures', () => {
+    expect(sourceFacts(comet('Paper Lanterns S01E01 [1080p][Kestrel]', null, 'Torrentio|EXT'), 'Comet', false).title).toBe('Kestrel')
+    expect(sourceFacts(comet('[Kestrel] Paper Lanterns - 01 (1080p) [A1B2C3D4]', null, 'Nyaa'), 'Comet', false).title).toBe('Kestrel')
+    expect(sourceFacts(comet('Paper Lanterns S01E01 [1080p][Dual Audio]', null, 'Torrentio|EXT'), 'Comet', false).title).toBe('Paper Lanterns S01E01 [1080p][Dual Audio]')
+  })
+  it('adds where it is from only when the group is not enough, without the names in between', () => {
+    expect(hints(comet('Paper Lanterns S01E01 1080p WEB h264-kestrel[Site to]', 'kestrel', 'Torrentio|EXT', 'WEB'), comet('Paper Lanterns S01E01 1080p WEB h264-kestrel', 'kestrel', 'StremThru', 'WEB'), comet('Paper Lanterns S01E01 1080p WEB h264-heron', 'heron', 'StremThru', 'WEB')))
+      .toEqual(['EXT', 'kestrel, StremThru', 'heron'])
+  })
+  it('says what is already in your library, and does not number copies it can describe', () => {
+    const copy = comet('Paper Lanterns S01E01 1080p WEB', null, 'DebridAccount|torbox', 'WEB')
+    expect(hints(copy, { ...copy }, comet('Paper Lanterns S01E01 1080p WEB', null, 'Nyaa', 'WEB'))).toEqual(['In your library', 'In your library', 'Nyaa'])
+  })
 })

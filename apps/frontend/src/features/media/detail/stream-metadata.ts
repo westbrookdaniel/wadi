@@ -22,6 +22,19 @@ function afterTitle(line: string) {
   return marker ? line.slice(marker.index + marker[0].length) : line
 }
 
+/** Fansub releases name the group in brackets, at the start or the end of the file name. */
+function bracketedGroup(text: string) {
+  for (const line of text.split('\n')) {
+    const file = line.replace(/^[\p{Extended_Pictographic}\uFE0F\s]+/u, '').replace(/\.(?:mkv|mp4|avi|webm|ts|m2ts)\s*$/i, '').trim()
+    // Only a line that names an episode or a year is a file name. Addons also put their own tags in brackets.
+    if (afterTitle(file) === file && !/^\[[^\]]+\].* - \d/.test(file)) continue
+    const group = [file.match(/^\[([^\]]{2,20})\]/)?.[1], file.match(/\[([^\]]{2,20})\]$/)?.[1]]
+      .find(name => name && /^\p{L}[\p{L}\p{N} _-]*$/u.test(name) && !/^[\da-f]{8}$/i.test(name) && !/\b(?:web|bd|blu|dvd|hevc|avc|av1|x26\d|h26\d|hdr|hi10p?|aac|flac|opus|ac3|multi|dual|audio|subs?|batch|end|uncensored|repack|proper|rarbg)\b|rip$/i.test(name) && !languageNames.some(([, pattern]) => pattern.test(name)))
+    if (group) return group
+  }
+  return null
+}
+
 /** Far more than any addon needs to describe a source. What is longer would only slow the whole list down. */
 const LONGEST_TEXT = 2000
 
@@ -96,8 +109,12 @@ function parse(input: unknown) {
     }),
     episode,
     /** Who released the file, and where the addon found it. Only used to tell two alike sources apart. */
-    releaseGroup: extract(text => text.split('\n').map(line => line.match(/[a-z0-9)\]]-([a-z][a-z0-9]{1,14})(?:\[[^\]]*\])?(?:\.(?:mkv|mp4|avi|webm|ts|m2ts))?\s*$/i)?.[1]).find(group => group && !/^(?:dl|rip|ray|hd|ma|x26[45]|h26[45]|hdr\d*|sdr|mp4|mkv)$/i.test(group)) ?? null),
-    site: extract(text => text.match(/(?:⚙|🔎|🔍|🔗)\uFE0F?\s*([^\n]{2,40}?)(?=\s*(?:\n|$|\p{Extended_Pictographic}))/u)?.[1].trim() ?? null),
+    releaseGroup: extract(text => text.match(/🏷\uFE0F?\s*([^\n|•]{2,30}?)(?=\s*(?:\n|$|[|•]|\p{Extended_Pictographic}))/u)?.[1] ?? text.split('\n').map(line => line.match(/[a-z0-9)\]]-([a-z][a-z0-9]{1,14})(?:\[[^\]]*\])?(?:\.(?:mkv|mp4|avi|webm|ts|m2ts))?\s*$/i)?.[1]).find(group => group && !/^(?:dl|rip|ray|hd|ma|x26[45]|h26[45]|hdr\d*|sdr|mp4|mkv)$/i.test(group)) ?? bracketedGroup(text)),
+    site: extract(text => {
+      const site = text.match(/(?:⚙|🔎|🔍|🔗)\uFE0F?\s*([^\n]{2,40}?)(?=\s*(?:\n|$|\p{Extended_Pictographic}))/u)?.[1].trim()
+      // Comet writes who told it as well, as in "Torrentio|EXT", and its own word for what someone already has.
+      return !site ? null : /^DebridAccount\b/i.test(site) ? 'In your library' : site.split('|').findLast(part => part.trim())?.trim() ?? null
+    }),
     bingeGroup: hints?.bingeGroup ? {value:hints.bingeGroup,source:'structured' satisfies 'structured'} : unknownValue<string>(),
     raw: { filename, description, title, name },
   }
