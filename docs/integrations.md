@@ -80,7 +80,7 @@ For clients that allow a manual Authorization header, an API key also works at t
 
 ## Deployment and validation
 
-Apply `pnpm db:migrate` before deploying. The migration adds integration tables/indexes and is safe to reapply; it does not modify existing user/profile data. Set server-only `WADI_PUBLIC_ORIGIN` to the canonical HTTPS origin (defaults to `https://watchwadi.com`). Never derive the OAuth issuer from request Host or forwarded headers. Local development allows an explicit HTTP loopback origin. Preview deployments need a matching origin to run a full OAuth flow; never point them at production data for testing.
+Production deploys apply the schema; elsewhere run `pnpm db:migrate`. The migration adds integration tables/indexes and is safe to reapply; it does not modify existing user/profile data. Set server-only `WADI_PUBLIC_ORIGIN` to the canonical HTTPS origin (defaults to `https://watchwadi.com`). Never derive the OAuth issuer from request Host or forwarded headers. Local development allows an explicit HTTP loopback origin. Preview deployments need a matching origin to run a full OAuth flow; never point them at production data for testing.
 
 Next.js rewrites serve the well-known metadata through the same API handler. Consent responses disable framing, caching and referrer transmission. Keep authorization codes and bearer credentials out of hosting/request logs. The official MCP SDK handles protocol parsing and the HTTP transport. Tests run against disposable PostgreSQL schemas and cover profile/account isolation, scopes, expiry, concurrent additions, PKCE, callback/client/resource binding, consent denial, one-time codes, refresh replay, password-change revocation and real SDK calls.
 

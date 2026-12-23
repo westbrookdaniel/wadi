@@ -1,6 +1,6 @@
 # Episode metadata tracking
 
-Run `pnpm db:migrate` before deploying the episode catalog endpoint. The migration adds `episode_catalogs`; it does not alter existing watch history. Rollback can leave this cache table in place.
+Production deploys apply the schema; elsewhere run `pnpm db:migrate`. The migration adds `episode_catalogs`; it does not alter existing watch history. Rollback can leave this cache table in place.
 
 `GET /api/episodes/series/:id` returns a combined episode list from the account's installed metadata providers. The series detail view uses it, falling back to its existing metadata when the endpoint is unavailable. Metadata is cached in Postgres per account, addon, and series for six hours. Revisiting a stale series refreshes its sources; there is no scheduled polling. Changing an addon invalidates its versioned cache, and uninstalling it removes its cache through a foreign key.
 

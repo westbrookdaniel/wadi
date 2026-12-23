@@ -8,7 +8,7 @@ pnpm db:migrate
 pnpm dev
 ```
 
-The schema command reads the shell environment, not Next.js `.env.local`. The web app runs on port 5173. Database migrations are explicit and do not run on each request. Existing routes are served by the Next.js API catch-all using an Express handler and a small Postgres connection pool.
+The schema command reads the shell environment, not Next.js `.env.local`. The web app runs on port 5173. Locally, run migrations yourself; production deploys run them (see below). They never run on each request. Existing routes are served by the Next.js API catch-all using an Express handler and a small Postgres connection pool.
 
 For a local database, create a root `.env` using `.env.example`, choose a local password, and put the same connection URL in `apps/frontend/.env.local`. Then run:
 
@@ -35,11 +35,11 @@ The import preserves account IDs, password hashes, sessions, profiles, addons, l
 1. Import this repository and set Root Directory to `apps/frontend`. Enable access to source files outside the root directory for the pnpm workspace.
 2. Use the Next.js framework preset and Node 24. Build with `pnpm build`; let Vercel manage the output directory. Install dependencies with the committed lockfile.
 3. Set server-only `DATABASE_URL` to Railway's public Postgres connection URL. Vercel cannot reach Railway private networking. Set DATABASE_SSL_CA to the public root certificate from the database, and DATABASE_SSL_SERVERNAME to postgres.railway.internal. The server verifies that identity through the public TCP proxy. Keep these server-only, and update the CA when rotating database certificates. Never disable certificate verification.
-4. Run `pnpm db:migrate` once against that database before sending users to the app.
+4. Every production deploy applies [`server/schema.sql`](../apps/frontend/server/schema.sql) itself, after the build and before the new version goes live (`apps/frontend/vercel.json`). If that fails, the deploy stops and the old version keeps running. Preview and local builds never touch the database. Because the old version keeps serving until the switch, and a rollback keeps the new schema, only add to `schema.sql`: every statement must be safe to rerun and safe for the previous release.
 5. Configure a verified Resend domain and server-only RESEND_API_KEY with sending access. EMAIL_FROM defaults to Wadi <noreply@watchwadi.com>. Registration and previously unverified accounts require an emailed code before a session is issued.
 6. Set optional public installer links described below. Keep the Next.js app and database in nearby regions.
 
-`SESSION_TTL_DAYS` defaults to 30. Each warm API instance uses a pool of at most three connections; a pooled database endpoint is advisable as concurrency grows. The app does not create cloud resources or migrate a remote database automatically.
+`SESSION_TTL_DAYS` defaults to 30. Each warm API instance uses a pool of at most three connections; a pooled database endpoint is advisable as concurrency grows. The app does not create cloud resources.
 
 | Setting | Where | Purpose |
 | --- | --- | --- |
@@ -126,7 +126,7 @@ Open watchwadi.com in Safari, choose Share, then Add to Home Screen. The manifes
 
 ### IntroDB timestamps
 
-IntroDB is on by default. Settings → Skip segments stores the signed-in user’s preference in `users.introdb_enabled`, shared across their profiles and devices. Apply the normal `pnpm db:migrate` schema update before deploying the API. `/api/settings/introdb` reads/writes only the authenticated user’s row; the segment endpoint checks this preference before reading its cache or calling IntroDB. Account export includes the preference.
+IntroDB is on by default. Settings → Skip segments stores the signed-in user’s preference in `users.introdb_enabled`, shared across their profiles and devices. Production deploys apply the schema update. `/api/settings/introdb` reads/writes only the authenticated user’s row; the segment endpoint checks this preference before reading its cache or calling IntroDB. Account export includes the preference.
 
 When enabled, the built-in player requests `/api/skip-segments` through the normal authenticated API client. The server calls `https://api.introdb.app/segments` with an IMDb ID and season/episode, or `is_movie=true`. Only title identifiers are forwarded: no account credentials or stream URLs. A server route is required because IntroDB's CORS response does not allow the Wadi web origin.
 
@@ -138,7 +138,7 @@ Run `node --test apps/frontend/server/introdb.test.js` for the isolated proxy ch
 
 ## API keys and MCP
 
-See [integrations.md](integrations.md) for the REST contract, OAuth setup, scopes, database migration and testing. Apply the additive integration schema before deploying and set `WADI_PUBLIC_ORIGIN` for non-production domains.
+See [integrations.md](integrations.md) for the REST contract, OAuth setup, scopes, database migration and testing. Production deploys apply the additive integration schema. Set `WADI_PUBLIC_ORIGIN` for non-production domains.
 
 ## Playback defaults, progress and password admission
 
