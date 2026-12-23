@@ -25,7 +25,8 @@ afterEach(() => { vi.useRealTimers(); useToastStore.setState({ items: [] }) })
 it('goes by itself after five seconds, and a tap does not hold it', () => {
   show('Saved')
   fireEvent.pointerEnter(box('Saved'), finger)
-  wait(4900); expect(screen.getByText('Saved')).toBeInTheDocument()
+  wait(3000); fireEvent.pointerDown(box('Saved'), finger); fireEvent.pointerUp(box('Saved'), finger)
+  wait(1900); expect(screen.getByText('Saved')).toBeInTheDocument()
   wait(200); expect(screen.queryByText('Saved')).toBeNull()
 })
 
@@ -59,13 +60,54 @@ it.each([['a short slow drag', 30, 0, 'pointerUp'], ['up', 0, -200, 'pointerUp']
 it('does not press Undo when a swipe starts on it', () => {
   show('Saved')
   const button = screen.getByRole('button', { name: 'Undo' })
-  swipe(button, 30, 0, 2000); fireEvent.click(button)
+  swipe(button, 30, 0, 2000); fireEvent.click(button, { detail: 1 })
   expect(undo).not.toHaveBeenCalled()
-  fireEvent.pointerDown(button, finger); fireEvent.pointerUp(button, finger); fireEvent.click(button)
+  fireEvent.pointerDown(button, finger); fireEvent.pointerUp(button, finger); fireEvent.click(button, { detail: 1 })
   expect(undo).toHaveBeenCalledOnce()
+})
+
+it('still undoes from the keyboard after a swipe that came back', () => {
+  show('Saved')
+  const button = screen.getByRole('button', { name: 'Undo' })
+  swipe(button, 30, 0, 2000); fireEvent.click(button, { detail: 0 })
+  expect(undo).toHaveBeenCalledOnce()
+})
+
+it('follows only the first finger', () => {
+  show('Saved')
+  const other = { ...finger, pointerId: 2, isPrimary: false }
+  fireEvent.pointerDown(box('Saved'), { ...finger, clientX: 100 }); fireEvent.pointerMove(box('Saved'), { ...finger, clientX: 130 })
+  fireEvent.pointerDown(box('Saved'), { ...other, clientX: 300 }); fireEvent.pointerMove(box('Saved'), { ...other, clientX: 10 }); fireEvent.pointerUp(box('Saved'), { ...other, clientX: 10 })
+  expect(box('Saved').style.translate).toMatch(/^30px/)
+})
+
+it('is not held by a mouse that was pressed on it and let go elsewhere', () => {
+  const mouse = { pointerId: 1, isPrimary: true, button: 0, buttons: 1, pointerType: 'mouse' }
+  show('Saved')
+  fireEvent.pointerEnter(box('Saved'), mouse); fireEvent.pointerDown(box('Saved'), mouse); fireEvent.pointerLeave(box('Saved'), mouse)
+  fireEvent.pointerMove(box('Saved'), { ...mouse, buttons: 0, clientX: 90 })
+  expect(box('Saved').style.translate).toBe('')
+  wait(5100); expect(screen.queryByText('Saved')).toBeNull()
+})
+
+it('can be pressed without closing the dialog behind it', () => {
+  const pressed = vi.fn()
+  document.addEventListener('pointerdown', pressed)
+  show('Saved'); fireEvent.pointerDown(screen.getByRole('button', { name: 'Dismiss' }), finger)
+  document.removeEventListener('pointerdown', pressed)
+  expect(pressed).not.toHaveBeenCalled()
 })
 
 it('keeps only the newest three', () => {
   show('One', 'Two', 'Three', 'Four')
   expect(screen.queryByText('One')).toBeNull(); expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(3)
+})
+
+it('makes room by dropping plain news before an Undo, and an Undo before an error', () => {
+  const titles = () => useToastStore.getState().items.map(item => item.title)
+  act(() => { toast({ title: 'Failed', tone: 'error' }) }); show('Undoable')
+  act(() => { toast({ title: 'News' }); toast({ title: 'More news' }) })
+  expect(titles()).toEqual(['Failed', 'Undoable', 'More news'])
+  show('Second'); show('Third')
+  expect(titles()).toEqual(['Failed', 'Second', 'Third'])
 })

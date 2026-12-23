@@ -2,7 +2,7 @@ import { useRef, type MouseEvent, type PointerEvent } from 'react'
 
 /** Fast enough, in pixels per millisecond, to count as a flick however short it was. */
 const FLICK = 0.4
-type Drag = { element: HTMLElement; x: number; y: number; at: number; axis?: 'x' | 'y' }
+type Drag = { id: number; element: HTMLElement; x: number; y: number; at: number; axis?: 'x' | 'y' }
 
 /**
  * Lets something on the bottom of the screen be thrown away: down, and sideways too for a message.
@@ -21,13 +21,12 @@ export function useSwipeAway({ sideways = false, far, onHold, onAway }: {
   const distance = (event: PointerEvent, { x, y, axis }: Drag) => axis === 'x' ? event.clientX - x : Math.max(0, event.clientY - y)
   const end = (event: PointerEvent) => {
     const held = drag.current
+    if (held?.id !== event.pointerId) return
     drag.current = null
-    if (!held) return
     if (held.axis) {
       const { element, axis } = held, moved = distance(event, held), size = Math.abs(moved)
       if (event.type === 'pointerup' && size && (size > far || size / Math.max(1, event.timeStamp - held.at) > FLICK)) {
-        // After the click a mouse makes on letting go, which must not press what is under it.
-        window.setTimeout(() => { dragged.current = false; onAway(element, axis, Math.sign(moved)) })
+        onAway(element, axis, Math.sign(moved))
         return
       }
       element.style.transition = 'translate 220ms cubic-bezier(0.22, 1, 0.36, 1)'
@@ -37,14 +36,14 @@ export function useSwipeAway({ sideways = false, far, onHold, onAway }: {
   }
   return {
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
-      dragged.current = false
       if (!event.isPrimary || event.button !== 0) return
-      drag.current = { element: event.currentTarget, x: event.clientX, y: event.clientY, at: event.timeStamp }
+      dragged.current = false
+      drag.current = { id: event.pointerId, element: event.currentTarget, x: event.clientX, y: event.clientY, at: event.timeStamp }
       onHold?.(true, event.pointerType)
     },
     onPointerMove: (event: PointerEvent) => {
       const held = drag.current
-      if (!held) return
+      if (held?.id !== event.pointerId) return
       if (!held.axis) {
         const x = Math.abs(event.clientX - held.x), y = Math.abs(event.clientY - held.y)
         if (Math.max(x, y) < 6) return
@@ -60,6 +59,9 @@ export function useSwipeAway({ sideways = false, far, onHold, onAway }: {
     },
     onPointerUp: end,
     onPointerCancel: end,
-    onClickCapture: (event: MouseEvent) => { if (dragged.current) { event.preventDefault(); event.stopPropagation() } },
+    // A mouse that leaves before it has dragged anything is let go somewhere else.
+    onPointerLeave: () => { if (!drag.current?.axis) drag.current = null },
+    // Letting go must not press what is under the finger. A key or a script has no `detail`, and still works.
+    onClickCapture: (event: MouseEvent) => { if (dragged.current && event.detail) { event.preventDefault(); event.stopPropagation() } },
   }
 }
