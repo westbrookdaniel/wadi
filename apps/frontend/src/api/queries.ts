@@ -337,6 +337,10 @@ export function updateBrowseLayout(layout: BrowseLayout) {
   })
 }
 
+export function setContinueDismissed(payload: Omit<WatchStateRequest, 'watched' | 'position_seconds'> & { dismissed: boolean }) {
+  return apiRequest<null>('/api/continue-watching/dismissed', { method: 'PUT', body: payload })
+}
+
 export function setWatchState(payload: WatchStateRequest) {
   return apiRequest<WatchState>('/api/watch-state', {
     method: 'PUT',

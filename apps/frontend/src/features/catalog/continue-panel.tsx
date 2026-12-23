@@ -1,24 +1,55 @@
 import { useQuery } from '@tanstack/react-query'
+import { Check, X } from 'lucide-react'
+import { useRef } from 'react'
 import { metaQuery } from '@/api/queries'
 import type { ContinueWatchingItem, MediaPreview } from '@/api/types'
 import { Artwork } from '@/components/artwork'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { mediaPreviewFromMeta } from './media-preview'
+import { useContinueActions } from './use-continue-actions'
 
-export function ContinuePanel({ items, onOpen }: { items: ContinueWatchingItem[]; onOpen: (media: MediaPreview, videoId?: string | null) => void }) {
+type OpenMedia = (media: MediaPreview, videoId?: string | null) => void
+
+export function ContinuePanel({ items, onOpen }: { items: ContinueWatchingItem[]; onOpen: OpenMedia }) {
+  const change = useContinueActions()
+  const list = useRef<HTMLUListElement>(null)
   if (!items.length) return null
+
+  // The pressed button is about to disappear, so keep keyboard focus in the list.
+  const act = (index: number, input: Parameters<typeof change>[0]) => {
+    const rows = [...list.current?.children ?? []]
+    const next = rows[index + 1] ?? rows[index - 1]
+    next?.querySelector<HTMLButtonElement>(`[data-action="${input.action}"]`)?.focus()
+    change(input)
+  }
+
   return <section className="continue-panel" aria-label="Continue Watching">
     <h2 className="text-sm font-medium text-muted-foreground">Continue Watching</h2>
-    <div className="mt-3 grid content-start gap-2 overflow-y-auto pr-1">
-      {items.map(item => <ContinueItem key={`${item.media_type}:${item.media_id}:${item.video_id}`} item={item} onOpen={onOpen} />)}
-    </div>
+    <ul ref={list} className="m-0 mt-3 grid list-none content-start gap-2 overflow-y-auto p-0 pr-1">
+      {items.map((item, index) => <ContinueItem key={`${item.media_type}:${item.media_id}:${item.video_id}`} item={item} onOpen={onOpen} onAction={(action, name) => act(index, { item, action, name })} />)}
+    </ul>
   </section>
 }
-function ContinueItem({ item, onOpen }: { item: ContinueWatchingItem; onOpen: (media: MediaPreview, videoId?: string | null) => void }) {
+
+function ContinueItem({ item, onOpen, onAction }: { item: ContinueWatchingItem; onOpen: OpenMedia; onAction: (action: 'watched' | 'dismiss', name: string) => void }) {
   const query = useQuery(metaQuery(item.media_type, item.media_id))
   const media = mediaPreviewFromMeta(item, query.data)
+  const loading = !media && query.isFetching
+  const name = media?.name ?? 'this title'
   const progress = item.duration_seconds && item.duration_seconds > 0 ? Math.min(100, item.position_seconds / item.duration_seconds * 100) : 0
-  return <button type="button" disabled={!media} onClick={() => media && onOpen(media, item.video_id)} className="group flex min-w-0 items-center gap-3 rounded-lg p-1 text-left transition hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-primary" aria-label={media ? `Continue ${media.name}` : 'Loading title'}>
-    <Artwork src={media?.poster} className="h-24 w-16 shrink-0 rounded-md" />
-    <div className="min-w-0 flex-1"><h3 className="line-clamp-2 text-sm font-medium">{media?.name ?? 'Loading title…'}</h3><p className="mt-1.5 text-xs text-muted-foreground">{item.duration_seconds ? `${Math.max(0, Math.ceil((item.duration_seconds - item.position_seconds) / 60))} min left` : 'Ready to continue'}</p><div className="mt-3 h-1 w-full max-w-48 overflow-hidden rounded-full bg-white/10"><div className="h-full bg-primary" style={{ width: `${progress}%` }} /></div></div>
-  </button>
+  return <li className="flex min-w-0 items-center gap-1 rounded-lg p-1 transition hover:bg-foreground/5">
+    <button type="button" disabled={loading} onClick={() => media ? onOpen(media, item.video_id) : void query.refetch()} className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-2 focus-visible:outline-primary" aria-label={media ? `Continue ${media.name}` : loading ? 'Loading title' : 'Title unavailable, try again'}>
+      {loading ? <Skeleton className="h-24 w-16 shrink-0 rounded-md" /> : <Artwork src={media?.poster} className="h-24 w-16 shrink-0 rounded-md" />}
+      <span className="block min-w-0 flex-1">
+        {loading ? <Skeleton className="h-5 w-3/4 rounded-md" /> : <span className="line-clamp-2 text-sm font-medium">{media?.name ?? 'Title unavailable'}</span>}
+        <span className="mt-1.5 block text-xs text-muted-foreground">{!media && !loading ? 'Try again' : item.duration_seconds ? `${Math.max(0, Math.ceil((item.duration_seconds - item.position_seconds) / 60))} min left` : 'Ready to continue'}</span>
+        <span className="mt-3 block h-1 w-full max-w-48 overflow-hidden rounded-full bg-foreground/10"><span className="block h-full bg-primary" style={{ width: `${progress}%` }} /></span>
+      </span>
+    </button>
+    <span className="flex shrink-0 flex-col gap-1 text-muted-foreground">
+      <Button data-action="watched" variant="ghost" size="icon" className="pointer-coarse:size-11" aria-label={`Mark ${name} as watched`} title="Mark as watched" onClick={() => onAction('watched', name)}><Check aria-hidden="true" /></Button>
+      <Button data-action="dismiss" variant="ghost" size="icon" className="pointer-coarse:size-11" aria-label={`Remove ${name} from Continue Watching`} title="Remove from Continue Watching" onClick={() => onAction('dismiss', name)}><X aria-hidden="true" /></Button>
+    </span>
+  </li>
 }
