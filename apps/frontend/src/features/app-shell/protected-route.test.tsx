@@ -97,3 +97,22 @@ it('offers a retry when nothing is known and the server cannot be reached', asyn
   render(<App />)
   expect(await screen.findByRole('button', { name: 'Retry' }, { timeout: 4000 })).toBeInTheDocument()
 })
+it.each([['alice'], ['alice', 'bob']])('offers a retry when only the account cannot be loaded (%s %s)', async (...ids) => {
+  answer({ me: new ApiError(503, null), profiles: profiles(...ids.filter(Boolean)) })
+  render(<App />)
+  const retry = await screen.findByRole('button', { name: 'Retry' }, { timeout: 4000 })
+  answer({ me: me('alice'), profiles: profiles('alice') })
+  await userEvent.click(retry)
+  expect(await screen.findByText('Library of alice')).toBeInTheDocument()
+})
+it('keeps the page open, without mounting it again, when only the account cannot be loaded', async () => {
+  useAppStore.getState().setActiveProfileId('alice')
+  let sendProfiles: (value: unknown) => void = () => {}
+  answer({ me: new ApiError(503, null), profiles: new Promise(resolve => { sendProfiles = resolve }) })
+  render(<App />)
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+  expect(screen.getByText('Library of alice')).toBeInTheDocument()
+  await act(async () => { sendProfiles(profiles('alice', 'bob')) })
+  expect(screen.getByText('Library of alice')).toBeInTheDocument()
+  expect(mounts).toHaveBeenCalledTimes(1)
+})

@@ -20,11 +20,11 @@ import { Button } from '@/components/ui/button'
 import { SettingsSelect } from '@/components/ui/settings-select'
 import { readPlaybackSession, savePlaybackSession } from '@/features/media/detail/playback-session'
 
-import { episodesQuery, metaQuery, playbackPreferencesQuery, queryKeys } from '@/api/queries'
+import { episodesQuery, meQuery, metaQuery, playbackPreferencesQuery, queryKeys } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 import { AppShell } from '@/features/app-shell/app-shell'
 import type { NavPath } from '@/features/app-shell/nav-items'
-import { LoadingState } from '@/components/status'
+import { ErrorState, LoadingState } from '@/components/status'
 import { ProtectedRoute } from '@/features/app-shell/protected-route'
 import { AuthPage } from '@/features/auth/auth-pages'
 import { discoverSearchSchema } from '@/features/catalog/discover'
@@ -239,6 +239,12 @@ function ProfileSettingsRoute() {
   )
 }
 
+function AccountPending() {
+  const me = useQuery(meQuery(true))
+  if (!me.isError) return <LoadingState label="Loading account" />
+  return <div className="grid justify-items-start gap-4"><ErrorState error={me.error} /><Button size="sm" onClick={() => void me.refetch()}>Retry</Button></div>
+}
+
 function AccountSettingsRoute({ view = "account" }: { view?: "account" | "plugins" }) {
   const navigate = useNavigate()
 
@@ -250,7 +256,7 @@ function AccountSettingsRoute({ view = "account" }: { view?: "account" | "plugin
           label="account settings page"
           onNavigate={(path) => navigate({ to: path })}
         >
-          {user ? <AccountSettingsPage user={user} view={view} /> : <LoadingState label="Loading account" />}
+          {user ? <AccountSettingsPage user={user} view={view} /> : <AccountPending />}
         </AppShell>
       )}
     </ProtectedRoute>

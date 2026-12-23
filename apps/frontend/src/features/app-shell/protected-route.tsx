@@ -82,15 +82,16 @@ export function ProtectedRoute({
     return <Navigate to="/login" replace />;
   }
 
-  if (me.isError && !list) {
+  // A known profile is enough to stay open: a failed account request alone must not close a page or a film.
+  if (profileId && profileId === activeProfileId && (list || !profiles.isError)) return children(user);
+
+  if (me.isError && !user) {
     return <main className="grid min-h-screen place-content-center gap-4 p-8"><p>Could not reach your account. Check your connection and try again.</p><button className="underline" onClick={() => { void me.refetch(); void profiles.refetch() }}>Retry</button></main>;
   }
 
   if (profiles.isError && !list) {
     return <main className="grid min-h-screen place-content-center gap-4 p-8"><p>Could not load profiles.</p><button className="underline" onClick={() => void profiles.refetch()}>Retry</button></main>;
   }
-
-  if (profileId && profileId === activeProfileId) return children(user);
 
   if (!list || !user || profileId) {
     return (
