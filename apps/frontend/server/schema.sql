@@ -220,3 +220,34 @@ CREATE TABLE IF NOT EXISTS pick_dismissals (
   created_at TEXT NOT NULL,
   PRIMARY KEY(profile_id, media_type, media_id)
 );
+
+-- Channels: timetables made from titles the profile's addons already offer.
+-- kind is 'own' or 'ready'. A ready channel that was kept keeps its ready_key, so it is not made again.
+CREATE TABLE IF NOT EXISTS channels (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  ready_key TEXT,
+  number INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  colour TEXT NOT NULL,
+  config_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(profile_id, number),
+  UNIQUE(profile_id, ready_key)
+);
+CREATE TABLE IF NOT EXISTS channel_schedules (
+  channel_id TEXT PRIMARY KEY REFERENCES channels(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL DEFAULT 1,
+  schedule_json TEXT NOT NULL
+);
+-- How long a film or episode really is, once a channel has played it.
+CREATE TABLE IF NOT EXISTS measured_lengths (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  media_type TEXT NOT NULL,
+  media_id TEXT NOT NULL,
+  video_id TEXT NOT NULL,
+  seconds INTEGER NOT NULL,
+  PRIMARY KEY(user_id, media_type, media_id, video_id)
+);

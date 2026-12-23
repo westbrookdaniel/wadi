@@ -1,0 +1,219 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { createApp } from './main.js';
+import { readyChannels } from './ready-channels.js';
+import { testDatabase } from './test-database.js';
+
+async function listen(server) { server.listen(0, '127.0.0.1'); await once(server, 'listening'); return `http://127.0.0.1:${server.address().port}`; }
+const genres = ['Western', 'Comedy', 'Horror', 'Crime'];
+const words = ['Amber', 'Birch', 'Cedar', 'Delta', 'Ember', 'Fjord', 'Grove', 'Heron', 'Inlet', 'Jetty', 'Kiln', 'Larch', 'Mill', 'North', 'Opal', 'Pine', 'Quay', 'Reed', 'Slate', 'Thorn', 'Umber', 'Vale', 'Wharf', 'Yarrow'];
+const meta = (type, index) => ({ id: `${type}-${index}`, type, name: `${words[index]} ${type === 'movie' ? 'Road' : 'Street'}`, genres: [genres[index % 4]], imdbRating: String(7 + index % 3), releaseInfo: '2015', runtime: type === 'movie' ? '100 min' : '30 min', background: 'https://img.example/x.jpg' });
+const videos = count => Array.from({ length: count }, (_, index) => ({ id: `ep-${index + 1}`, season: 1 + Math.floor(index / 5), episode: 1 + index % 5, title: `Part ${index + 1}`, released: '2015-01-01T00:00:00Z' }));
+
+async function harness(t, { fail = () => false } = {}) {
+  let code; const calls = [];
+  const { app, db } = createApp({ database: await testDatabase(t), allowPrivateAddons: true, sendVerificationEmail: async value => { code = value.code; } });
+  const server = createServer(app), base = await listen(server);
+  const upstream = createServer((req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url.endsWith('/manifest.json')) return res.end(JSON.stringify({ id: 'p', name: 'P', version: '1', resources: ['catalog', 'meta', 'stream'], types: ['movie', 'series'], catalogs: [{ type: 'movie', id: 'top' }, { type: 'series', id: 'top' }] }));
+    calls.push(req.url);
+    const [, kind, type, id] = /\/(catalog|meta|stream)\/(\w+)\/(.+)\.json/.exec(req.url);
+    if (fail(kind, id)) { res.writeHead(500); return res.end('{}'); }
+    const index = Number(id.split('-')[1]);
+    res.end(JSON.stringify(kind === 'catalog' ? { metas: Array.from({ length: 24 }, (_, item) => meta(type, item)) } : { meta: { ...meta(type, index), ...(type === 'series' ? { videos: videos(10).map(video => ({ ...video, id: `${id}:${video.id}` })) } : {}) } }));
+  });
+  const origin = await listen(upstream);
+  t.after(async () => { for (const item of [server, upstream]) { item.closeAllConnections(); item.close(); } await db.close(); });
+  const account = async email => {
+    let token, profile;
+    const request = async (path, method = 'GET', body, status = 200) => {
+      const response = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(profile ? { 'X-Wadi-Profile': profile } : {}) }, body: body && JSON.stringify(body) });
+      const text = await response.text(); assert.equal(response.status, status, `${method} ${path}: ${text}`);
+      return text && response.status !== 204 ? JSON.parse(text) : null;
+    };
+    const pending = await request('/api/auth/register', 'POST', { email, password: 'local-channel-test' }, 202);
+    const auth = await request('/api/auth/verify-email', 'POST', { challenge: pending.challenge, code }); token = auth.token;
+    await request('/api/addons/install', 'POST', { url: origin + '/manifest.json' }, 201);
+    return { request, main: auth.active_profile_id, as: id => { profile = id; },
+      settle: async () => { let result; for (let turn = 0; turn < 8; turn++) { result = await request('/api/channels/refresh', 'POST', {}); if (!result.pending) return result; } return assert.fail('channels never settled'); } };
+  };
+  return { db, calls, account };
+}
+const source = (type, index, more = {}) => ({ type, id: `${type}-${index}`, name: meta(type, index).name, ...more });
+const channel = (more = {}) => ({ name: 'Comfort', number: 20, colour: 'coral', sources: [source('series', 1), source('series', 5)], order: 'inOrder', mode: 'going', timeZone: 'Europe/London', slots: [], ...more });
+const onNow = view => view.items.find(item => item.end > Date.now() / 1000);
+const shape = view => view.items.map(item => [item.id, item.video, item.start]);
+
+test('ready channels: general ones for someone new, For You first, few addon calls, none for the guide itself', async t => {
+  const { calls, account } = await harness(t);
+  const { request, settle } = await account('ready@example.com');
+  assert.deepEqual((await request('/api/channels')).channels, []);
+  assert.equal(calls.length, 0);
+  const guide = await settle();
+  assert.deepEqual(guide.channels.map(item => [item.number, item.kind]), [[1, 'ready'], [2, 'ready'], [3, 'ready'], [4, 'ready']]);
+  assert.equal(guide.channels[0].name, 'For You');
+  assert.deepEqual(guide.channels.slice(1).map(item => item.name), ['Films', 'Comedy', 'Crime']);
+  for (const item of guide.channels) {
+    assert.ok(onNow(item), item.name);
+    for (let index = 1; index < item.items.length; index++) assert.equal(item.items[index].start, item.items[index - 1].end);
+  }
+  assert.ok(calls.every(url => !url.includes('/stream/')), 'channels never ask for streams');
+  assert.ok(calls.length <= 40, `${calls.length} calls`);
+  calls.length = 0;
+  const again = await settle();
+  assert.deepEqual(again.channels.slice(1).map(shape), guide.channels.slice(1).map(shape));
+  assert.equal(calls.length, 0);
+});
+
+test('For You starts from the beginning, follows shows under way, and swaps its pick on request only', async t => {
+  const { db, account } = await harness(t);
+  const { request, settle } = await account('foryou@example.com');
+  await request('/api/watch-state', 'PUT', { media_type: 'series', media_id: 'series-0', video_id: 'series-0:ep-3', watched: true });
+  const forYou = (await settle()).channels[0], first = onNow(forYou);
+  assert.equal(first.video, 'series-0:ep-4');
+  assert.equal(first.reason, 'Next in a show you’re watching');
+  assert.ok(Math.abs(first.start - Date.now() / 1000) < 3);
+  const swapped = await request(`/api/channels/${forYou.id}/something-else`, 'POST', {});
+  assert.notEqual(swapped.items[0].media.id, 'series-0');
+  assert.ok(!swapped.items.some(item => item.media.id === 'series-0'));
+  assert.equal((await settle()).channels[0].items[0].video, swapped.items[0].video);
+  // Once it has begun, new viewing changes what is next but not what is on.
+  await request(`/api/channels/${forYou.id}/playing`, 'PUT', { item: swapped.items[0].id, position: 600 });
+  await request('/api/watch-state', 'PUT', { media_type: 'series', media_id: 'series-9', video_id: 'series-9:ep-1', watched: true });
+  const after = (await settle()).channels[0];
+  assert.equal(after.items[0].video, swapped.items[0].video);
+  assert.ok(Math.abs(Date.now() / 1000 - after.items[0].start - 600) < 5);
+  assert.equal(after.items[1].video, 'series-9:ep-2');
+  assert.equal((await request('/api/continue-watching')).items.length, 0);
+  assert.equal((await db.all('SELECT 1 FROM watch_states')).length, 2);
+  // Removing a show from Continue Watching takes it off the channel too.
+  await request('/api/watch-progress', 'PUT', { media_type: 'series', media_id: 'series-9', video_id: 'series-9:ep-4', position_seconds: 90, duration_seconds: 1500 });
+  assert.equal((await settle()).channels[0].items[1].video, 'series-9:ep-2');
+  await request('/api/continue-watching/dismissed', 'PUT', { media_type: 'series', media_id: 'series-9', video_id: 'series-9:ep-4', dismissed: true }, 204);
+  const removed = (await settle()).channels[0];
+  assert.equal(removed.items[0].video, swapped.items[0].video);
+  assert.ok(!removed.items.some(item => item.media.id === 'series-9'));
+});
+
+test('own channels: create, preview what will be saved, edit without touching what is on, reshuffle, delete', async t => {
+  const { account } = await harness(t);
+  const { request, settle } = await account('own@example.com');
+  const input = channel({ order: 'shuffle', slots: [{ id: 'late', sources: [source('movie', 2)], days: [0, 1, 2, 3, 4, 5, 6], start: '20:30', count: 1, order: 'inOrder' }] });
+  const preview = await request('/api/channels/preview', 'POST', { ...input, seed: 'abc' });
+  assert.deepEqual(preview.titles.map(item => item.seasons), [[1, 2], [1, 2], []]);
+  assert.ok(preview.slots[0].times.length >= 6 && preview.slots[0].times.every(time => time.end - time.start === 6000));
+  const saved = await request('/api/channels', 'POST', { ...input, seed: 'abc' }, 201);
+  assert.deepEqual(saved.items.slice(0, 5).map(item => item.video), preview.items.slice(0, 5).map(item => item.video));
+  assert.equal(saved.items[0].label, `S${saved.items[0].season} E${1 + (Number(saved.items[0].video.split('-')[2]) - 1) % 5}`);
+  await request('/api/channels', 'POST', input, 409);
+  const [current] = saved.items;
+  const edited = await request(`/api/channels/${saved.id}`, 'PUT', channel({ name: 'Cosy', sources: [source('series', 5, { seasons: [2] })] }));
+  assert.equal(edited.name, 'Cosy');
+  assert.deepEqual([edited.items[0].id, edited.items[0].video, edited.items[0].start], [current.id, current.video, current.start]);
+  assert.deepEqual(edited.items.slice(1, 4).map(item => item.video), ['series-5:ep-6', 'series-5:ep-7', 'series-5:ep-8']);
+  const renamed = await request(`/api/channels/${saved.id}`, 'PUT', channel({ name: 'Cosier', sources: [source('series', 5, { seasons: [2] })] }));
+  assert.deepEqual(shape(renamed), shape(edited));
+  const shuffled = await request(`/api/channels/${saved.id}`, 'PUT', channel({ order: 'shuffle' })), again = await request(`/api/channels/${saved.id}/reshuffle`, 'POST', {});
+  assert.deepEqual(shape(again)[0], shape(shuffled)[0]);
+  assert.notDeepEqual(shape(again), shape(shuffled));
+  assert.deepEqual(shape((await settle()).channels.at(-1)), shape(again));
+  await request(`/api/channels/${saved.id}`, 'DELETE', undefined, 204);
+  await request(`/api/channels/${saved.id}`, 'GET', undefined, 404);
+});
+
+test('a channel that waits resumes where it was left, and never writes watch history', async t => {
+  const { db, account } = await harness(t);
+  const { request } = await account('waits@example.com');
+  const saved = await request('/api/channels', 'POST', channel({ mode: 'waits' }), 201), [first, second] = saved.items;
+  const played = await request(`/api/channels/${saved.id}/playing`, 'PUT', { item: first.id, position: 700, duration: 1500 });
+  assert.ok(Math.abs(Date.now() / 1000 - played.items[0].start - 700) < 3);
+  assert.equal(played.items[0].end - played.items[0].start, 1500);
+  assert.ok(Math.abs(Date.now() / 1000 - (await request(`/api/channels/${saved.id}`)).items[0].start - 700) < 3);
+  const next = await request(`/api/channels/${saved.id}/playing`, 'PUT', { item: first.id, position: 1500, ended: true });
+  assert.equal(next.items.find(item => item.id === second.id).start, next.items.at(0).start);
+  assert.ok(Math.abs(next.items[0].start - Date.now() / 1000) < 3);
+  assert.equal((await db.all('SELECT 1 FROM watch_states')).length, 0);
+});
+
+test('a real length moves later programmes on a channel that keeps going, for this account only', async t => {
+  const { account } = await harness(t);
+  const { request } = await account('length@example.com');
+  const saved = await request('/api/channels', 'POST', channel(), 201), [first, second] = saved.items;
+  const timed = await request(`/api/channels/${saved.id}/playing`, 'PUT', { item: first.id, position: 5, duration: 1500 });
+  assert.equal(timed.items[1].id, second.id);
+  assert.equal(timed.items[1].start, first.start + 1500);
+  // A second channel already knows.
+  const other = await request('/api/channels', 'POST', channel({ number: 21, sources: [source('series', 1)] }), 201);
+  assert.equal(other.items[0].end - other.items[0].start, 1500);
+  const stranger = await account('stranger@example.com');
+  const theirs = await stranger.request('/api/channels', 'POST', channel({ sources: [source('series', 1)] }), 201);
+  assert.equal(theirs.items[0].end - theirs.items[0].start, 1800);
+});
+
+test('where I’m up to follows what this profile finishes', async t => {
+  const { account } = await harness(t);
+  const { request, settle } = await account('upto@example.com');
+  await request('/api/watch-state', 'PUT', { media_type: 'series', media_id: 'series-1', video_id: 'series-1:ep-4', watched: true });
+  const saved = await request('/api/channels', 'POST', channel({ order: 'upTo', sources: [source('series', 1)] }), 201);
+  assert.deepEqual(saved.items.slice(0, 2).map(item => item.video), ['series-1:ep-5', 'series-1:ep-6']);
+  await request('/api/watch-state', 'PUT', { media_type: 'series', media_id: 'series-1', video_id: 'series-1:ep-7', watched: true });
+  assert.deepEqual((await settle()).channels.at(-1).items.slice(0, 2).map(item => item.video), ['series-1:ep-5', 'series-1:ep-8']);
+});
+
+test('channels belong to one profile, follow its switch, respect limits, and go with it', async t => {
+  const { db, calls, account } = await harness(t);
+  const owner = await account('owner@example.com'), other = await account('other@example.com');
+  const saved = await owner.request('/api/channels', 'POST', channel(), 201);
+  await other.request(`/api/channels/${saved.id}`, 'GET', undefined, 404);
+  await other.request(`/api/channels/${saved.id}`, 'DELETE', undefined, 404);
+  const second = await owner.request('/api/profiles', 'POST', { name: 'Second', avatar_key: 'avatar-1' }, 201);
+  owner.as(second.id);
+  for (const [path, method] of [['', 'GET'], ['', 'PUT'], ['', 'DELETE'], ['/playing', 'PUT'], ['/reshuffle', 'POST'], ['/keep', 'POST']]) await owner.request(`/api/channels/${saved.id}${path}`, method, method === 'GET' ? undefined : path === '/playing' ? { item: 1, position: 1 } : channel(), 404);
+  const layout = await owner.request('/api/settings/browse-layout');
+  await owner.request('/api/settings/browse-layout', 'PUT', { ...layout, hero: { hidden: false, source: 'first', rotate: true }, madeForYou: { search: false, channels: false } });
+  calls.length = 0;
+  const off = await owner.request('/api/channels/refresh', 'POST', {});
+  assert.deepEqual([off.ready, off.channels.length, calls.length], [false, 0, 0]);
+  await owner.request('/api/channels', 'POST', channel({ number: 7 }), 201);
+  assert.deepEqual((await owner.settle()).channels.map(item => item.number), [7]);
+  owner.as(owner.main);
+  const main = await owner.settle();
+  assert.deepEqual([main.ready, main.channels.length], [true, 5]);
+  // Ready channels are there to keep, not to edit.
+  const ready = main.channels[1];
+  await owner.request(`/api/channels/${ready.id}`, 'DELETE', undefined, 400);
+  assert.equal((await owner.request(`/api/channels/${ready.id}/keep`, 'POST', { timeZone: 'Europe/London' })).kind, 'own');
+  const mine = await owner.request(`/api/channels/${main.channels[0].id}/keep`, 'POST', {}, 201);
+  assert.deepEqual([mine.name, mine.mode, mine.number], ['My picks', 'waits', 5]);
+  assert.deepEqual((await owner.settle()).channels.filter(item => item.kind === 'own').map(item => item.number), [2, 5, 20]);
+  for (const [bad, status] of [[{ sources: [] }, 400], [{ sources: Array(51).fill(source('movie', 1)) }, 400], [{ timeZone: 'Nowhere/Here' }, 400], [{ slots: [{ id: 'x', sources: [source('movie', 1)], days: [7], start: '20:30', count: 1, order: 'shuffle' }] }, 400]]) await owner.request('/api/channels', 'POST', channel({ number: 99, ...bad }), status);
+  await db.run("INSERT INTO channels(id,user_id,profile_id,kind,number,name,colour,config_json,updated_at) SELECT 'n'||n,user_id,profile_id,'own',100+n,'x','teal',config_json,updated_at FROM channels, generate_series(1,27) n WHERE id=?", saved.id);
+  assert.match((await owner.request('/api/channels', 'POST', channel({ number: 99 }), 400)).error, /up to 30/);
+  owner.as(undefined);
+  await owner.request(`/api/profiles/${owner.main}`, 'DELETE', undefined, 204);
+  assert.deepEqual((await db.all('SELECT profile_id,number FROM channels')).map(row => row.number), [7]);
+  assert.equal((await db.all('SELECT 1 FROM channel_schedules')).length, 1);
+});
+
+test('watchlists, missing addons and slow titles still leave a working channel', async t => {
+  const { account } = await harness(t, { fail: (kind, id) => kind === 'meta' && id === 'series-3' });
+  const { request } = await account('gaps@example.com');
+  const list = (await request('/api/lists')).items[0];
+  await request(`/api/lists/${list.id}/items`, 'POST', { media_type: 'series', media_id: 'series-5', title: 'Fjord Street' }, 201);
+  const saved = await request('/api/channels', 'POST', channel({ sources: [{ list: list.id, name: 'Saved' }, source('series', 3), source('movie', 200)] }), 201);
+  assert.deepEqual([...new Set(saved.items.map(item => item.media.id))], ['series-5', 'movie-200']);
+  assert.equal(saved.items[1].end - saved.items[1].start, 6000);
+  const empty = await request('/api/channels', 'POST', channel({ number: 21, sources: [source('series', 3)] }), 201);
+  assert.deepEqual(empty.items, []);
+});
+
+test('ready channels come from what is watched most', () => {
+  const candidates = ['movie', 'series'].flatMap(type => Array.from({ length: 24 }, (_, index) => ({ facts: { ...meta(type, index), year: 2015, rating: 8, cast: [], directors: [], genres: [genres[index % 4].toLowerCase()], runtime: type === 'movie' ? 100 : 30 }, position: index, size: 24, rated: true })));
+  const seen = (genre, type, runtime) => ({ signal: type === 'movie' ? 'finished' : 'watched', episodes: 8, at: '2030-01-01T00:00:00Z', facts: { id: genre, type, name: genre, genres: [genre], cast: [], directors: [], runtime } });
+  const make = history => readyChannels({ candidates, history, exclude: new Set(), seed: 'p', day: '2030-01-02' }).map(item => item.name);
+  assert.deepEqual(make([]), ['Films', 'Comedy', 'Crime']);
+  assert.deepEqual(make([seen('horror', 'series', 28), seen('horror', 'series', 25), seen('western', 'movie', 120)].map((item, index) => ({ ...item, facts: { ...item.facts, id: `x${index}` } }))).slice(0, 2), ['Short episodes', 'Horror']);
+});

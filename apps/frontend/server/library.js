@@ -1,9 +1,12 @@
 // What this account's addons say about titles, and what this profile did with them.
 // All addon calls made for picks and channels go through here, so they are bounded in one place.
+import { normalizeEpisodes } from './episodes.js';
 import { titleFacts } from './title-facts.js';
 
 const HOUR = 3600000, DAY = 24 * HOUR;
 const MAX_CATALOGS = 6, ITEMS_PER_CATALOG = 60, CONCURRENCY = 2;
+// Facts that came free say nothing about whether a lookup was tried.
+const NEVER = new Date(0).toISOString();
 const age = (at, now) => at ? now - Date.parse(at) : Infinity;
 
 /** Run at most `CONCURRENCY` jobs at once and start no new ones after the deadline. */
@@ -52,15 +55,18 @@ export function library({ db, userAddons, fetchMetadata, fetchCatalog, clock = D
     });
   }
 
-  /** One metadata lookup, tried against at most two addons. Returns the raw meta. */
+  /** One metadata lookup, tried against at most two addons. An episode list that comes with it is kept too. */
   async function lookup(user, addons, type, id) {
+    let found = null;
     for (const addon of addons.filter(item => supportsMeta(item, type, id)).slice(0, 2)) {
       const meta = (await fetchMetadata(addon, type, id).catch(() => null))?.meta;
-      const facts = titleFacts(meta && { ...meta, id }, type);
-      if (facts) { await saveFacts(user.id, type, id, facts); return { meta, facts, addon }; }
+      found ??= titleFacts(meta && { ...meta, id }, type);
+      if (type === 'series' && Array.isArray(meta?.videos)) await db.run('INSERT INTO episode_catalogs(user_id,addon_id,media_type,media_id,source_version,episodes_json,fetched_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,addon_id,media_type,media_id) DO UPDATE SET source_version=excluded.source_version,episodes_json=excluded.episodes_json,fetched_at=excluded.fetched_at',
+        user.id, addon.id, type, id, addon.updated_at, JSON.stringify(normalizeEpisodes(meta.videos)), stamp()).catch(() => { /* The addon was removed meanwhile. */ });
+      if (found && (type === 'movie' || meta?.videos?.length)) break;
     }
-    await saveFacts(user.id, type, id, null);
-    return null;
+    await saveFacts(user.id, type, id, found);
+    return found;
   }
 
   /**
@@ -96,14 +102,14 @@ export function library({ db, userAddons, fetchMetadata, fetchCatalog, clock = D
     for (const row of rows) { const own = titleFacts({ ...JSON.parse(row.meta), id: row.media_id }, row.media_type); if (own?.genres.length) free.set(key(row), own); }
     const found = missing.filter(item => free.has(key(item)));
     for (const item of found) facts.set(key(item), free.get(key(item)));
-    if (found.length) await db.run('INSERT INTO title_facts(user_id,media_type,media_id,facts_json,attempted_at) SELECT ?,t.*,? FROM unnest(?::text[],?::text[],?::text[]) t ON CONFLICT(user_id,media_type,media_id) DO UPDATE SET facts_json=excluded.facts_json,attempted_at=excluded.attempted_at',
-      user.id, stamp(), found.map(item => item.media_type), found.map(item => item.media_id), found.map(item => JSON.stringify(free.get(key(item)))));
+    if (found.length) await db.run('INSERT INTO title_facts(user_id,media_type,media_id,facts_json,attempted_at) SELECT ?,t.*,? FROM unnest(?::text[],?::text[],?::text[]) t ON CONFLICT(user_id,media_type,media_id) DO UPDATE SET facts_json=excluded.facts_json',
+      user.id, NEVER, found.map(item => item.media_type), found.map(item => item.media_id), found.map(item => JSON.stringify(free.get(key(item)))));
     const lookable = missing.filter(item => !facts.has(key(item)) && age(known.get(key(item))?.attempted_at, clock()) > 7 * DAY);
     let addons;
     await gently(lookable.slice(0, lookups).map(item => async () => {
       addons ??= userAddons({ user });
       const result = await lookup(user, await addons, item.media_type, item.media_id);
-      if (result) facts.set(key(item), result.facts);
+      if (result) facts.set(key(item), result);
     }), deadline);
     return {
       signals: events.filter(item => item.signal && facts.has(key(item))).map(item => ({ facts: facts.get(key(item)), signal: item.signal, episodes: item.episodes, at: item.at })),

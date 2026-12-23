@@ -5,6 +5,7 @@ import { addIntegrations } from './integrations.js';
 import { addIntroDbRoutes } from './introdb.js';
 import { addEpisodeRoutes } from './episodes.js';
 import { library } from './library.js';
+import { addChannelRoutes } from './channels.js';
 import { addPickRoutes } from './picks.js';
 import { madeForYouSchema } from './made-for-you.js';
 import { emailVerification } from './email-verification.js';
@@ -353,7 +354,8 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     addEpisodeRoutes(app, { db, userAddons, fetchMetadata });
     // Background work gives up on a slow addon sooner than a viewer's own request does.
     const titles = library({ db, userAddons, fetchMetadata: (...args) => fetchMetadata(...args, 5000), fetchCatalog: (...args) => addonResource('catalog')(...args, 5000) });
-    addPickRoutes(app, { db, titles });
+    const picks = addPickRoutes(app, { db, titles });
+    addChannelRoutes(app, { db, titles, picks, userAddons });
     for (const [route, kind] of [['catalog', 'catalog'], ['meta', 'meta'], ['streams', 'stream'], ['subtitles', 'subtitles']])
         app.get(`/api/${route}/:type/:id`, async (req, res) => {
             const { type, id } = req.params;

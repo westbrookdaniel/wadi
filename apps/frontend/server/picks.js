@@ -59,10 +59,14 @@ export function addPickRoutes(app, { db, titles, clock = Date.now, budgetMs = 12
     const day = viewerDay(req.query.day, clock());
     res.json(present(day, await read(req.user, day)));
   });
-  app.post('/api/picks/refresh', async (req, res) => {
-    const day = viewerDay(req.body?.day, clock()), user = req.user, key = JSON.stringify([user.id, user.profile_id, day]);
+  const refreshOnce = (user, day) => {
+    const key = JSON.stringify([user.id, user.profile_id, day]);
     if (!running.has(key)) running.set(key, refresh(user, day).finally(() => running.delete(key)));
-    res.json(present(day, await running.get(key)));
+    return running.get(key);
+  };
+  app.post('/api/picks/refresh', async (req, res) => {
+    const day = viewerDay(req.body?.day, clock());
+    res.json(present(day, await refreshOnce(req.user, day)));
   });
   const target = z.object({ type: z.enum(['movie', 'series']), id: z.string().trim().min(1).max(512) });
   app.put('/api/picks/dismissals/:type/:id', async (req, res) => {
@@ -75,4 +79,5 @@ export function addPickRoutes(app, { db, titles, clock = Date.now, budgetMs = 12
     await db.run('DELETE FROM pick_dismissals WHERE profile_id=? AND media_type=? AND media_id=?', req.user.profile_id, type, id);
     res.sendStatus(204);
   });
+  return { refresh: refreshOnce };
 }
