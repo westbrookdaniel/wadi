@@ -129,7 +129,7 @@ export function StreamList({
               onClick={() => onPlay(stream)}
             >
               {!getStreamUrl(stream) ? <strong>Unavailable</strong> : null}
-              {stream === recommendation?.stream ? <span className="!text-primary text-xs font-medium">Recommended{recommendation.reasons.length ? ' · ' + recommendation.reasons.join(' · ') : ''}</span> : null}
+              {stream === recommendation?.stream ? <span className="!text-primary text-xs font-medium">Recommended</span> : null}
               <p className="font-medium text-sm leading-snug whitespace-pre-line [overflow-wrap:anywhere]">{stream.title ?? stream.name ?? `Stream ${index + 1}`}</p>
               <p className="max-w-full whitespace-pre-wrap [overflow-wrap:anywhere] text-sm leading-relaxed text-muted-foreground">{streamDetail(stream)}</p>
               <p className="text-sm text-muted-foreground max-w-full break-all">{sourceLabel}</p>

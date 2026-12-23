@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaultAutoPlayback } from '@/store/auto-playback'
-import { nextReleasedEpisode, rankStreams } from './auto-pick'
+import { nextReleasedEpisode, patienceFor, rankStreams } from './auto-pick'
 import type { Episode } from './types'
 
 const settings = { ...defaultAutoPlayback, enabled: true }
@@ -40,7 +40,7 @@ it('always prefers eligible cached streams, while cached-only never selects an u
   const preferences = { ...settings, maxResolution: 1080 }
   expect(rankStreams(streams, { ...preferences, cachedMode: 'prefer' })[0].stream.url).toBe('https://test/cached')
   expect(rankStreams(streams, { ...preferences, cachedMode: 'only' }).filter(row => row.eligible).map(row => row.stream.url)).toEqual(['https://test/cached'])
-  expect(rankStreams(streams, { ...preferences, cachedMode: 'only', cachedIndicator: '' }).some(row => row.eligible)).toBe(false)
+  expect(rankStreams(streams, { ...preferences, cachedMode: 'only', cachedIndicator: '' }).filter(row => row.eligible).map(row => row.stream.url)).toEqual(['https://test/cached'])
   expect(rankStreams(streams, preferences)[0].stream.url).toBe('https://test/best')
 })
 it('matches literal custom markers without mistaking uncached for cached', () => {
@@ -73,4 +73,61 @@ it('uses device compatibility hints and learned results only when their settings
   const context = { reliability: (stream: { url?: string }) => stream.url?.includes('h264') ? 20 : -20 }
   expect(rankStreams(streams, settings, context)[0].stream.url).toBe('https://test/h264')
   expect(rankStreams(streams, { ...settings, learnSourceReliability: false }, context)[0].stream.url).toBe('https://test/hevc')
+})
+
+describe('sources that have to download first', () => {
+  const url = (id: string) => `https://test/${id}`
+  const eligible = (rows: ReturnType<typeof rankStreams>) => rows.filter(row => row.eligible).map(row => row.stream.url)
+  const only = { ...settings, cachedMode: 'only' as const }
+
+  it('come last however good they are, and still count when nothing else does', () => {
+    const streams = [{ url: url('wait'), name: '[RD download]', title: '1080p English 1 GB' }, { url: url('plain'), title: '480p' }]
+    expect(eligible(rankStreams(streams, settings))).toEqual([url('plain'), url('wait')])
+    expect(eligible(rankStreams(streams, { ...settings, cachedMode: 'prefer' }))).toEqual([url('plain'), url('wait')])
+    expect(rankStreams(streams, settings).some(row => row.hidden)).toBe(false)
+  })
+  it('are left out by "only", without leaving nothing when an addon never says', () => {
+    const quiet = [{ addon_id: 'quiet', url: url('a'), title: '1080p' }, { addon_id: 'quiet', url: url('b'), title: '720p' }]
+    expect(eligible(rankStreams(quiet, only))).toEqual([url('a'), url('b')])
+    const mixed = [...quiet, { addon_id: 'clear', url: url('ready'), name: '[RD+]', title: '720p' }, { addon_id: 'clear', url: url('wait'), name: '[RD download]', title: '1080p' }, { addon_id: 'clear', url: url('unsaid'), title: '1080p' }]
+    const rows = rankStreams(mixed, only)
+    expect(eligible(rows)).toEqual([url('ready'), url('a'), url('b')])
+    // Neither is a preference that hid it: one has to download, the other is a rule.
+    expect(rows.find(row => row.stream.url === url('wait'))).toMatchObject({ start: 'download', hidden: false })
+    expect(rows.find(row => row.stream.url === url('unsaid'))).toMatchObject({ start: 'unknown', hidden: true })
+  })
+  it('does not trust a bare service name, which some addons use for both', () => {
+    expect(eligible(rankStreams([{ addon_id: 'a', url: url('bare'), name: 'Example [RD] 4K' }], only))).toEqual([])
+  })
+  it('keeps a typed marker strict, as it was saved', () => {
+    const streams = [{ addon_id: 'a', url: url('marked'), name: 'READY 1080p' }, { addon_id: 'b', url: url('bolt'), name: '⚡ 1080p' }]
+    const rows = rankStreams(streams, { ...only, cachedIndicator: 'ready' })
+    expect(eligible(rows)).toEqual([url('marked')])
+    expect(rows[1].hidden).toBe(true)
+  })
+})
+
+describe('how long a choice waits for slower addons', () => {
+  const wait = (stream: object, patch = {}, context = {}) => {
+    const chosen = { ...settings, preferredResolution: 1080, ...patch }
+    return patienceFor(rankStreams([{ url: 'https://test/a', ...stream }], chosen, context)[0], chosen, context)
+  }
+  it('does not wait once a ready source is everything that was asked for', () => {
+    expect(wait({ name: '⚡', title: '1080p English' })).toBe(0)
+    expect(wait({ name: '⚡', title: '1080p HEVC English' }, { language: 'en', codec: 'HEVC' })).toBe(0)
+  })
+  it.each([
+    ['nothing says it is ready', { title: '1080p' }, {}, {}],
+    ['another size was preferred', { name: '⚡', title: '720p' }, {}, {}],
+    ['another addon was preferred', { name: '⚡', title: '1080p' }, { preferredAddon: 'other' }, {}],
+    ['the season has used another release', { name: '⚡', title: '1080p' }, {}, { bingeGroup: 'last' }],
+    ['the language is not known', { name: '⚡', title: '1080p' }, { language: 'en' }, {}],
+    ['this kind failed lately', { name: '⚡', title: '1080p' }, {}, { reliability: () => -10 }],
+  ])('waits a moment when %s', (_, stream, patch, context) => expect(wait(stream, patch, context)).toBe(4000))
+  it.each([
+    ['it has to download first', { name: '⏳', title: '1080p' }, {}],
+    ['only ready ones are wanted and it does not say', { title: '1080p' }, { cachedMode: 'only' }],
+    ['it is far smaller than asked for', { name: '⚡', title: '480p' }, {}],
+    ['it is in another language', { name: '⚡', title: '1080p French' }, { language: 'en' }],
+  ])('gives every addon its full time when %s', (_, stream, patch) => expect(wait(stream, patch)).toBe(12_000))
 })

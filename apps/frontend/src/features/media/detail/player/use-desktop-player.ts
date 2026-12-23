@@ -1,4 +1,5 @@
 import { placeholderReason } from '../provider-status'
+import type { PlayableStream } from '../types'
 import { useDeviceStore } from '@/store/device-store'
 import Hls from 'hls.js'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
@@ -30,7 +31,7 @@ function outputChannels() {
 const plainMessage = (error: unknown) => error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '') : 'Could not open stream'
 
 export function useDesktopPlayer({ audioLanguage = null, videoRef, source, hints, savedPosition, watched, onProgressCommit, onEnded, autoPlay = true, providerStream, onTeardown }: {
-  audioLanguage?:string|null; onTeardown?:()=>void; providerStream?:unknown; autoPlay?:boolean; videoRef:RefObject<HTMLVideoElement | null>; source?:string; hints:unknown; savedPosition:number; watched:boolean; onEnded?:()=>void; onProgressCommit:(position:number,duration:number)=>void
+  audioLanguage?:string|null; onTeardown?:()=>void; providerStream?:PlayableStream; autoPlay?:boolean; videoRef:RefObject<HTMLVideoElement | null>; source?:string; hints:unknown; savedPosition:number; watched:boolean; onEnded?:()=>void; onProgressCommit:(position:number,duration:number)=>void
 }) {
   const conversionEnabled = useDeviceStore(state => state.conversionEnabled)
   const provider=useRef(providerStream)
