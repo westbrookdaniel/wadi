@@ -7,7 +7,8 @@ const count = (amount: number, one: string, many: string) => `${amount} ${amount
 /** Reads typed or pasted text, including lists copied from a mail app such as '"Shah, Priya" <priya@example.com>, …'. */
 export function parseEntries(text: string) {
   const found: string[] = [], rest: string[] = []
-  for (const part of text.replace(/(?:"[^"]*"|[^",;\n<])*<([^>]*)>/g, ' $1 ').split(/[\s,;]+/).filter(Boolean)) {
+  // A name is only looked for where an entry can start. From every character, a long list would freeze the page.
+  for (const part of text.replace(/(?<=^|[,;\n>])(?:"[^"]*"|[^",;\n<])*<([^>]*)>/g, ' $1 ').split(/[\s,;]+/).filter(Boolean)) {
     const entry = inviteEntry.safeParse(part)
     if (entry.success) found.push(entry.data)
     else rest.push(part)

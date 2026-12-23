@@ -76,7 +76,7 @@ function NewInviteForm({ onCreated }: { onCreated: (invite: Invite) => void }) {
   return <form noValidate className="grid min-w-0 gap-5" onSubmit={submit}>
     <fieldset className="flex rounded-[13px] bg-muted p-1">
       <legend className="sr-only">Who can join</legend>
-      {[false, true].map(value => <label key={String(value)} className="relative grid min-h-[42px] flex-1 cursor-pointer place-items-center rounded-[10px] px-1.5 text-center leading-tight font-medium text-muted-foreground has-checked:bg-foreground has-checked:text-background has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring">
+      {[false, true].map(value => <label key={String(value)} className="relative grid min-h-[42px] flex-auto cursor-pointer place-items-center rounded-[10px] px-1 text-center leading-tight font-medium text-muted-foreground sm:flex-1 has-checked:bg-foreground has-checked:text-background has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring">
         <input type="radio" name="invite-who" className="sr-only" checked={certain === value} onChange={() => setCertain(value)} />{value ? 'Certain people' : 'Anyone with the link'}</label>)}
     </fieldset>
 
@@ -90,7 +90,11 @@ function NewInviteForm({ onCreated }: { onCreated: (invite: Invite) => void }) {
         <input ref={entryInput} id="invite-people" type="text" inputMode="email" autoComplete="off" autoCapitalize="none" spellCheck={false} value={text} placeholder={entries.length ? 'Add another' : 'Add an email'}
           aria-invalid={entryProblem ? true : undefined} aria-describedby="invite-people-note" className="h-8 min-w-32 flex-1 bg-transparent px-1.5 text-base outline-none placeholder:text-muted-foreground sm:text-[15px]"
           onChange={event => { const { value } = event.target; if (/[\s,;]/.test(value)) add(value); else { setText(value); setEntryProblem('') } }}
-          onPaste={event => { event.preventDefault(); add(`${text}${event.clipboardData.getData('text')}`) }}
+          onPaste={event => {
+            event.preventDefault()
+            const { selectionStart, selectionEnd } = event.currentTarget
+            add(text.slice(0, selectionStart ?? text.length) + event.clipboardData.getData('text') + text.slice(selectionEnd ?? text.length))
+          }}
           onKeyDown={event => {
             if (event.key === 'Enter' && text.trim()) { event.preventDefault(); add(text) }
             if (event.key === 'Backspace' && !text) setEntries(entries.slice(0, -1))
@@ -117,8 +121,8 @@ function NewInviteForm({ onCreated }: { onCreated: (invite: Invite) => void }) {
 function SelectRow({ label, value, onChange, extra, children }: { label: string; value: string; onChange: (value: string) => void; extra?: ReactNode; children: ReactNode }) {
   return <div className="flex min-h-[62px] items-center justify-between gap-2">
     <span className="min-w-0 font-medium" aria-hidden="true">{label}</span>
-    <span className="flex min-w-0 items-center gap-2">{extra}<span className="relative -mr-2 flex min-w-0 items-center">
-      <select aria-label={label} value={value} onChange={event => onChange(event.target.value)} className="field-sizing-content min-h-11 max-w-full min-w-0 cursor-pointer appearance-none rounded-[10px] bg-transparent pr-8 pl-2.5 text-right text-base font-medium outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:text-[15px] [&>option]:bg-popover [&>option]:text-popover-foreground">{children}</select>
+    <span className="flex shrink-0 items-center gap-2">{extra}<span className="relative -mr-2 flex items-center">
+      <select aria-label={label} value={value} onChange={event => onChange(event.target.value)} className="field-sizing-content min-h-11 cursor-pointer appearance-none rounded-[10px] bg-transparent pr-8 pl-2.5 text-right text-base font-medium outline-none hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:text-[15px] [&>option]:bg-popover [&>option]:text-popover-foreground">{children}</select>
       <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2 size-4" />
     </span></span>
   </div>
@@ -163,7 +167,7 @@ function InviteList({ items, onNew, onRemoved }: { items: Invite[]; onNew: () =>
   const remove = useMutation({ mutationFn: (invite: Invite) => deleteInvite(invite.id), onSuccess: (_, invite) => { onRemoved(invite.id); setMessage(invite.status === 'active' ? 'Link turned off.' : 'Invite removed.') } })
   return <div className="grid min-w-0 gap-4">
     <Button type="button" className={wide} onClick={onNew}><Plus aria-hidden="true" />New invite</Button>
-    <ul className="grid min-w-0">{items.map(invite => <InviteRow key={invite.id} invite={invite} busy={remove.isPending} onRemove={() => { setMessage(''); remove.mutate(invite) }} />)}</ul>
+    <ul className="grid grid-cols-1">{items.map(invite => <InviteRow key={invite.id} invite={invite} busy={remove.isPending} onRemove={() => { setMessage(''); remove.mutate(invite) }} />)}</ul>
     {remove.error ? <p role="alert" className={alertText}>{remove.error.message}</p> : null}
     <p role="status" className="sr-only">{message}</p>
   </div>
@@ -173,7 +177,7 @@ const rowButton = 'size-11 rounded-full text-muted-foreground'
 function InviteRow({ invite, busy, onRemove }: { invite: Invite; busy: boolean; onRemove: () => void }) {
   const { state, copy } = useCopy(invite.url)
   const active = invite.status === 'active', title = inviteTitle(invite)
-  return <li className="grid gap-1 border-t border-border py-2.5">
+  return <li className="grid grid-cols-1 gap-1 border-t border-border py-2.5">
     <div className="flex items-center">
       <div className={cn('min-w-0 flex-1 pr-2', !active && 'text-muted-foreground')}>
         <p className="truncate font-medium" title={invite.allowed?.join(', ')}>{title}</p>

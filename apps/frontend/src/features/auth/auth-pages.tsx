@@ -261,7 +261,7 @@ export function AuthPage(props: AuthPageProps) {
 }
 export function AuthShell({ title, body, children, showLogo = true }: { title: string; body: string; children: ReactNode; showLogo?: boolean }) {
   return <main className={cn('auth-screen grid min-h-dvh content-center justify-items-center px-5 py-12', authBackground)}>
-    <section className="grid min-w-0 w-full max-w-[420px] gap-5 rounded-2xl border border-border bg-card/60 p-7 shadow-2xl sm:p-9">
+    <section className="grid grid-cols-1 min-w-0 w-full max-w-[420px] gap-5 rounded-2xl border border-border bg-card/60 p-7 shadow-2xl sm:p-9">
       <div className="mb-2 grid gap-3 text-left">
         {showLogo && <img src="/favicon.svg" alt="Wadi" className="mb-3 size-14" />}
         <h1 className="m-0 text-[28px] font-medium leading-tight tracking-tight [overflow-wrap:anywhere]">{title}</h1>

@@ -136,3 +136,20 @@ it('describes each invite in words', () => {
   expect(linkSummary(invite({ max_joins: null, expires_at: null }))).toBe('No limit on how many can join. Works until you turn it off.')
   expect(parseEntries('example.org a@b')).toEqual({ found: [], rest: 'example.org a@b' })
 })
+
+it('pastes over the selected text, so a corrected email replaces the wrong one', async () => {
+  const actions = await open()
+  await actions.click(screen.getByRole('radio', { name: 'Certain people' }))
+  const box = screen.getByRole<HTMLInputElement>('textbox', { name: 'Emails and domains' })
+  await actions.type(box, 'priya')
+  box.select(); await actions.paste('sam@example.com')
+  expect(within(screen.getByRole('list', { name: 'Who can join' })).getAllByRole('listitem').map(item => item.textContent)).toEqual(['sam@example.com'])
+  await actions.type(box, '@example.org'); box.setSelectionRange(0, 0); await actions.paste('lee')
+  expect(screen.getByText('lee@example.org')).toBeInTheDocument()
+})
+it('reads a long pasted list without freezing the page', () => {
+  const people = Array.from({ length: 5000 }, (_, index) => `person${index}@example.com`), started = performance.now()
+  expect(parseEntries(people.join(' ')).found).toHaveLength(5000)
+  expect(performance.now() - started).toBeLessThan(2500)
+  expect(parseEntries('Priya Shah <priya@example.com> "Lee, Sam" <sam@example.com>')).toEqual({ found: ['priya@example.com', 'sam@example.com'], rest: '' })
+})
