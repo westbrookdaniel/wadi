@@ -288,7 +288,8 @@ function BrowseRoute({
         id: media.id,
       },
       search: {
-        from: location.href,
+        // The page may have changed its own address in this same click.
+        from: router.latestLocation.href,
         manual: undefined,
         videoId: undefined,
         episode: preferredVideoId || undefined,
@@ -381,7 +382,7 @@ function MediaRoute() {
           activePath={backPath}
           hideNavigation={Boolean(selectedStream)}
           className="p-0 max-[800px]:p-0"
-          label={`${displayMedia.name} page`}
+          label={knownMedia ? `${knownMedia.name} page` : 'Title page'}
           onNavigate={(path) => navigate({ to: path })}
         >
           <Dialog open={Boolean(launchFailure)} onOpenChange={open => { if (!open) externalLaunch.dismiss() }}>
@@ -414,7 +415,7 @@ function MediaRoute() {
             />
           ) : isLoadingMediaDetails ? detailSkeleton : (
             <Suspense fallback={detailSkeleton}><MediaDetailPage
-              media={displayMedia}
+              media={knownMedia ?? { ...selectedMedia, name: 'Title unavailable' }}
               detailsLoading={detailsLoading}
               preferredVideoId={preferredEpisodeIdFromSearch({ episode, videoId })}
               preferredSeason={season}
@@ -436,7 +437,7 @@ function mediaPreviewFromParams(type: string, id: string): MediaPreview {
   return {
     id,
     type,
-    name: 'Title unavailable',
+    name: id,
     raw: { id, type },
   }
 }
