@@ -143,7 +143,8 @@ try {
   const source=id=>`${origin}/multitrack.webm?token=synthetic-only&source=${id}`;
   await phase('production player starts synthetic resume with decoded English',async()=>{
     if(engine==='web')await page.goto(origin+'/qa/bootstrap?tracks=1');
-    await expect(seek).toHaveAttribute('aria-disabled','false');await startPlaying();
+    // The first launch of a freshly built app is a cold start: the system checks it and its media tools.
+    await expect(seek).toHaveAttribute('aria-disabled','false',{timeout:engine==='native'?20000:5000});await startPlaying();
     if(engine==='native')await attachNative();
     await frequency(440);expect(await position()).toBeGreaterThanOrEqual(59);expect(await position()).toBeLessThan(75);
   });
