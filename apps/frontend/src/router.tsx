@@ -27,7 +27,7 @@ import type { NavPath } from '@/features/app-shell/nav-items'
 import { ErrorState, LoadingState } from '@/components/status'
 import { ProtectedRoute } from '@/features/app-shell/protected-route'
 import { AuthPage } from '@/features/auth/auth-pages'
-import { discoverSearchSchema } from '@/features/catalog/discover'
+import { discoverSearchSchema, type DiscoverSearch } from '@/features/catalog/discover'
 import { HomePage } from '@/features/catalog/home-page'
 import { DetailShellSkeleton } from '@/features/media/detail/detail-skeleton'
 import { StreamPlaybackPage } from '@/features/media/detail/stream-playback-page'
@@ -124,7 +124,12 @@ const seriesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/serie
 function DiscoverRoute() {
   const search = discoverRoute.useSearch()
   const navigate = useNavigate()
-  return <BrowseRoute label="Discover page">{openMedia => <DiscoverPage search={search} onChange={(search, options) => void navigate({ to: '/discover', search, ...options })} onOpenMedia={openMedia} />}</BrowseRoute>
+  const change = (search: DiscoverSearch, options?: { replace?: boolean }) => {
+    void navigate({ to: '/discover', search, ...options })
+    // The history library joins changes made together, so opening a title next would drop this one.
+    router.history.flush()
+  }
+  return <BrowseRoute label="Discover page">{openMedia => <DiscoverPage search={search} onChange={change} onOpenMedia={openMedia} />}</BrowseRoute>
 }
 
 const settingsRoute = createRoute({
