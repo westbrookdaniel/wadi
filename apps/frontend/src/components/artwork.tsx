@@ -27,8 +27,8 @@ export function Artwork({ src, alt = '', className, eager = false, backdropSourc
         />
       ) : (
         <div className="artwork-fallback absolute inset-0 grid place-items-center" role="img" aria-label={alt ? `${alt}, artwork unavailable` : 'Artwork unavailable'}>
-          <Film className="absolute size-20 text-white/5 blur-md" aria-hidden="true" />
-          <Film className="size-10 text-white/15" strokeWidth={1} aria-hidden="true" />
+          <Film className="absolute size-20 text-foreground/5 blur-md" aria-hidden="true" />
+          <Film className="size-10 text-foreground/25" strokeWidth={1} aria-hidden="true" />
         </div>
       )}
     </div>
