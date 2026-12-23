@@ -37,7 +37,7 @@ export const bottomPagePadding =
 export const appNavigation =
   "app-navigation fixed inset-y-0 left-0 z-20 grid w-[104px] place-items-center border-r border-sidebar-border bg-sidebar/58 shadow-[16px_0_42px_hsl(0_0%_0%/14%)] backdrop-blur-xl max-[800px]:inset-x-0 max-[800px]:top-auto max-[800px]:bottom-0 max-[800px]:h-[72px] max-[800px]:w-auto max-[800px]:border-t max-[800px]:border-r-0 max-[800px]:shadow-[0_-16px_42px_hsl(0_0%_0%/18%)]";
 
-export const appNavigationList = "grid gap-3 max-[800px]:flex max-[800px]:gap-2";
+export const appNavigationList = "grid gap-3 max-[800px]:flex max-[800px]:gap-1.5";
 
 export const appNavigationItem =
   "size-13 rounded-full text-muted-foreground transition-[color,background-color,transform] duration-200 ease-out hover:bg-muted hover:text-foreground max-[800px]:size-12 [&_svg]:size-6 [&_svg]:transition-[transform,stroke-width] [&_svg]:duration-200 [&_svg]:ease-out";

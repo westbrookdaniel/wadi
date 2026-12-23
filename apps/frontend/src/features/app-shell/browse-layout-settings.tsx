@@ -22,6 +22,7 @@ import { useMemo, useState } from 'react'
 
 import { browseLayoutQuery, catalogsQuery, listsQuery, queryKeys, updateBrowseLayout } from '@/api/queries'
 import type { BrowseLayout } from '@/api/types'
+import { readMadeForYou, writeMadeForYou } from '@/features/for-you/preferences'
 import { defaultReleasePreferences } from '../catalog/release-feed'
 import { EmptyState, ErrorState, LoadingState } from '@/components/status'
 import { SettingsSelect } from '@/components/ui/settings-select'
@@ -35,6 +36,12 @@ import {
   resolveOrderedBrowseRows,
   type BrowseRowCandidate,
 } from '../catalog/browse-layout'
+
+const madeForYouSwitches = [
+  { key: 'topOfHome', label: 'Top of Home', hint: 'Picked from what you watch' },
+  { key: 'search', label: 'Suggestions in Search', hint: 'Shown before you type' },
+  { key: 'channels', label: 'Ready-made channels', hint: 'Your own channels are always in the guide' },
+] as const
 
 export function BrowseLayoutSettings() {
   const tvMode = useDeviceStore(state => state.tvMode)
@@ -55,6 +62,7 @@ export function BrowseLayoutSettings() {
   const savedLayout = normalizeBrowseLayout(browseLayout.data ?? createDefaultBrowseLayout())
   const activeLayout = draftLayout ?? savedLayout
   const releasePreferences = { ...defaultReleasePreferences, ...activeLayout.newEpisodes }
+  const madeForYou = readMadeForYou(activeLayout)
   const candidates = useMemo(
     () => buildBrowseRowCandidates(catalogs.data ?? [], lists.data ?? []),
     [catalogs.data, lists.data],
@@ -145,10 +153,15 @@ export function BrowseLayoutSettings() {
       </div>
 
       <fieldset className="grid gap-4 rounded-lg bg-muted/40 p-4" disabled={isLoading || Boolean(hasError)}>
+        <legend className="px-1 text-sm font-medium">Made for you</legend>
+        {madeForYouSwitches.map(({ key, label, hint }) => <label key={key} className="flex items-center justify-between gap-3 text-sm"><span>{label}{' '}<span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span></span><input type="checkbox" className="size-5 shrink-0 accent-primary" checked={key === 'topOfHome' ? madeForYou.topOfHome === 'auto' : madeForYou[key]} onChange={event => setDraftLayout(writeMadeForYou(activeLayout, { [key]: key === 'topOfHome' ? event.target.checked ? 'auto' : 'first' : event.target.checked }))} /></label>)}
+      </fieldset>
+      <fieldset className="grid gap-4 rounded-lg bg-muted/40 p-4" disabled={isLoading || Boolean(hasError)}>
         <legend className="px-1 text-sm font-medium">Featured hero</legend>
         <label className="flex items-center justify-between gap-3 text-sm">Show hero<input type="checkbox" className="size-5 shrink-0 accent-primary" checked={!activeLayout.hero?.hidden} onChange={event => setDraftLayout({ ...activeLayout, hero: { source: 'auto', rotate: true, ...activeLayout.hero, hidden: !event.target.checked } })} /></label>
         <label className="grid gap-2 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(180px,260px)] sm:items-center">Hero content<SettingsSelect aria-label="Hero content" disabled={activeLayout.hero?.hidden} value={activeLayout.hero?.source ?? 'auto'} onValueChange={source => setDraftLayout({ ...activeLayout, hero: { hidden: false, rotate: true, ...activeLayout.hero, source } })}>
-          <option value="auto">First available catalog</option>
+          <option value="auto">For you</option>
+          <option value="first">First available catalog</option>
           {candidates.filter(row => row.kind === 'catalog' || row.kind === 'watchlist').map(row => <option key={row.key} value={row.key}>{row.title}</option>)}
         </SettingsSelect></label>
         <label className="flex items-center justify-between gap-3 text-sm">Rotate suggestions<input type="checkbox" className="size-5 shrink-0 accent-primary" disabled={activeLayout.hero?.hidden} checked={activeLayout.hero?.rotate !== false} onChange={event => setDraftLayout({ ...activeLayout, hero: { hidden: false, source: 'auto', ...activeLayout.hero, rotate: event.target.checked } })} /></label>
