@@ -5,25 +5,27 @@ import { cn } from '@/lib/utils'
 
 type ArtworkProps = {
   src?: string
+  /** Shown when `src` is missing or cannot be loaded. */
+  fallback?: string
   alt?: string
   className?: string
   eager?: boolean
   backdropSource?: 'detail' | 'catalog'
 }
 
-export function Artwork({ src, alt = '', className, eager = false, backdropSource }: ArtworkProps) {
-  const [failedSource, setFailedSource] = useState<string | undefined>()
-  const available = Boolean(src && src !== failedSource)
+export function Artwork({ src, fallback, alt = '', className, eager = false, backdropSource }: ArtworkProps) {
+  const [failed, setFailed] = useState<string[]>([])
+  const shown = [src, fallback].find(source => source && !failed.includes(source))
   return (
     <div className={cn('artwork relative overflow-hidden bg-card', className)}>
-      {available ? (
+      {shown ? (
         <RevealedImage
-          src={src}
+          src={shown}
           alt={alt}
           className="size-full object-cover"
           data-bg-source={backdropSource}
           loading={eager ? 'eager' : 'lazy'}
-          onError={() => setFailedSource(src)}
+          onError={() => setFailed([...failed, shown].slice(-2))}
         />
       ) : (
         <div className="artwork-fallback absolute inset-0 grid place-items-center" role="img" aria-label={alt ? `${alt}, artwork unavailable` : 'Artwork unavailable'}>

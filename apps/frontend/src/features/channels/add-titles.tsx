@@ -46,7 +46,7 @@ export function AddTitles({ open, onOpenChange, chosen, onToggle, limit }: { ope
       <div className="-mx-2 min-h-0 overflow-y-auto">
         {!searching && lists.data?.length ? <section aria-label="Whole lists"><h3 className="px-2 pt-1 pb-1.5 text-xs font-medium text-muted-foreground">Whole lists</h3><ul>{lists.data.map((list, index) => row({ list: list.id, name: list.name }, `${items[index]?.data?.length ?? 0} titles, and whatever you add later`, <span className="grid h-12 w-[72px] shrink-0 place-items-center rounded-md bg-muted"><List className="size-5 text-muted-foreground" aria-hidden="true" /></span>))}</ul></section> : null}
         {titles.length ? <section aria-label={searching ? 'Results' : 'From your lists'}>{!searching ? <h3 className="px-2 pt-3 pb-1.5 text-xs font-medium text-muted-foreground">From your lists</h3> : null}
-          <ul>{titles.map(title => row(title, [title.type === 'series' ? 'Series' : 'Film', title.releaseInfo].filter(Boolean).join(', '), <Artwork src={title.background ?? title.poster} className="h-12 w-[72px] shrink-0 rounded-md" />))}</ul></section> : null}
+          <ul>{titles.map(title => row(title, [title.type === 'series' ? 'Series' : 'Film', title.releaseInfo].filter(Boolean).join(', '), <Artwork src={title.background} fallback={title.poster} className="h-12 w-[72px] shrink-0 rounded-md" />))}</ul></section> : null}
         {searching && !titles.length ? <p role="status" className="px-2 py-8 text-center text-muted-foreground">{found.some(result => result.isLoading) ? 'Searching…' : searchable.length ? 'No results found' : 'None of your addons can search. Pick from your lists instead.'}</p> : null}
       </div>
     </DialogContent>

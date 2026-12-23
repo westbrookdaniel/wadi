@@ -78,7 +78,7 @@ function Timetable({ channels, ready, note, onWatch, onEdit, onOpenMedia }: Hand
   return <div className="relative grid min-h-svh grid-rows-[auto_1fr]">
     <section aria-label="Selected programme" className="relative isolate min-h-[min(400px,62svh)] overflow-hidden px-[50px] pt-[min(56px,8svh)] pb-[min(40px,6svh)]">
       <div key={`${channel.id}:${item?.id}`} className="absolute inset-y-0 right-0 -z-10 w-[72%] animate-in fade-in-0 duration-300 motion-reduce:animate-none">
-        {item ? <Artwork eager src={item.art ?? item.media.background ?? item.media.poster} className="size-full [&_img]:object-[center_30%]" /> : null}
+        {item ? <Artwork eager src={item.art ?? item.media.background} fallback={item.media.poster} className="size-full [&_img]:object-[center_30%]" /> : null}
         <div className="absolute inset-0 bg-[linear-gradient(90deg,var(--background)_0%,color-mix(in_srgb,var(--background)_55%,transparent)_38%,transparent_75%),linear-gradient(0deg,var(--background)_2%,transparent_55%)]" />
       </div>
       <div className="absolute top-8 right-9 flex gap-2.5">
@@ -169,7 +169,7 @@ function OnNow({ channels, note, onWatch, onEdit }: Handlers & { channels: Chann
         return <li key={channel.id} className="flex items-center gap-1">
           <button type="button" disabled={!item} onClick={() => onWatch(channel.id)} className="flex min-w-0 flex-1 items-center gap-3.5 rounded-xl text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
             <span className="relative block aspect-[17/10] w-[36%] max-w-[180px] shrink-0 overflow-hidden rounded-xl">
-              <Artwork src={item?.art ?? item?.media.background ?? item?.media.poster} className="size-full" />
+              <Artwork src={item?.art ?? item?.media.background} fallback={item?.media.poster} className="size-full" />
               {item && (channel.mode === 'going' || channel.position) ? <span className="absolute inset-x-2 bottom-2 h-1 overflow-hidden rounded-full bg-white/45"><span className="block h-full bg-primary" style={{ width: `${progress}%` }} /></span> : null}
             </span>
             <span className="grid min-w-0 gap-1">
