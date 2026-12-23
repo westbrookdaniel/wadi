@@ -3,6 +3,7 @@ import { create } from 'zustand'
 
 const TOKEN_KEY = 'wadi.auth.token'
 const PROFILE_KEY = 'wadi.auth.profile_id'
+export const LAST_VISIT_KEY = 'wadi.last-visit'
 
 type AppStore = {
   authRevision: number
@@ -24,6 +25,8 @@ function persist(key: string, value: string | null) {
   } catch { /* Keep the current session usable when storage is blocked. */ }
 }
 
+export const storedToken = () => readStored(TOKEN_KEY)
+
 export const useAppStore = create<AppStore>((set, get) => ({
   authRevision: 0,
   token: desktopBridge() ? null : readStored(TOKEN_KEY),
@@ -31,6 +34,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
   selectedListId: null,
   setToken: (token) => {
     persist(TOKEN_KEY, desktopBridge() ? null : token)
+    // The desktop app sets its token on every start, so there only signing out ends the last visit.
+    if (!token || !desktopBridge()) persist(LAST_VISIT_KEY, null)
     if (!token) {
       persist(PROFILE_KEY, null)
       try { window.sessionStorage.removeItem("wadi.profile.selected_token") } catch { /* Storage may be blocked. */ }

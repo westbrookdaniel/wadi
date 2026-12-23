@@ -3,28 +3,30 @@ import '@fontsource-variable/geist/index.css'
 import { TvNavigation } from '@/components/tv-navigation'
 import { useAppStore } from '@/store/app-store'
 import { StrictMode, useEffect, useMemo } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
-import { router } from './router'
+import { preloadPages, router } from './router'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ToastProvider } from '@/components/ui/toast'
 import { DialogManagerProvider } from '@/components/dialogs'
-
-function createQueryClient() { return new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 1000 * 30,
-      retry: 1,
-    },
-  },
-}) }
+import { keepLastVisit } from '@/api/last-visit'
+import { openScope } from '@/api/query-scope'
 
 export default function WadiApp() {
   const profileId = useAppStore(state => state.activeProfileId)
   const revision = useAppStore(state => state.authRevision)
   const scope = JSON.stringify([revision, profileId])
-  const queryClient = useMemo(() => { void scope; return createQueryClient() }, [scope])
+  const { client: queryClient, restoredFrom } = useMemo(() => openScope(revision, profileId), [revision, profileId])
+  useEffect(() => keepLastVisit(queryClient, restoredFrom), [queryClient, restoredFrom])
   useEffect(() => () => { void queryClient.cancelQueries(); queryClient.clear() }, [queryClient])
+  const signedIn = useAppStore(state => Boolean(state.token))
+  useEffect(() => {
+    if (!signedIn) return
+    // Fetch the other pages as soon as this one is drawn. Safari has no idle callback.
+    if (!('requestIdleCallback' in window)) { const timer = setTimeout(() => void preloadPages(), 200); return () => clearTimeout(timer) }
+    const idle = requestIdleCallback(() => void preloadPages())
+    return () => cancelIdleCallback(idle)
+  }, [signedIn])
   return (
   <StrictMode>
     <QueryClientProvider key={scope} client={queryClient}>

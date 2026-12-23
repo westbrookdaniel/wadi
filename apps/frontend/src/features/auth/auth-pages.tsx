@@ -1,3 +1,4 @@
+import { clearLastVisit } from '@/api/last-visit'
 import { useRef, useState, useEffect, type ReactNode } from 'react'
 import { desktopBridge } from '@/lib/desktop'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -225,7 +226,7 @@ function DesktopLogin() {
   const connect = async () => {
     const current = ++attempt.current
     setBusy(true); setError('')
-    try { if (await desktopBridge()?.signIn()) useAppStore.getState().setToken('desktop-session') }
+    try { if (await desktopBridge()?.signIn()) { clearLastVisit(); useAppStore.getState().setToken('desktop-session') } }
     catch { if (current === attempt.current) setError('Could not finish signing in. Please try again to open a fresh connection in your browser.') }
     finally { if (current === attempt.current) setBusy(false) }
   }

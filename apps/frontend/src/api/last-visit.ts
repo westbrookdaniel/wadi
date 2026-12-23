@@ -1,0 +1,153 @@
+import { hashKey, type QueryClient, type QueryKey } from '@tanstack/react-query'
+import { z } from 'zod'
+
+import { desktopBridge } from '@/lib/desktop'
+import { LAST_VISIT_KEY, storedToken, useAppStore } from '@/store/app-store'
+import { queryKeys, scopedKey } from './queries'
+
+// The last home page this device showed, so a returning viewer starts from it instead of a loader.
+// It belongs to one session and one profile, and every restored query is refetched at once.
+// Bump VERSION whenever a stored shape changes: older copies are then ignored.
+const VERSION = 1
+const MAX_AGE = 7 * 24 * 60 * 60 * 1000
+const MAX_CHARS = 500_000
+const ROW_ITEMS = 12
+
+const text = z.string()
+const card = z.object({ id: text, type: text, name: text, poster: text.optional(), background: text.optional(), releaseInfo: text.optional(), description: text.optional() })
+const episode = z.object({ id: text, title: text, season: z.number().nullable(), episode: z.number().nullable(), videoIds: z.array(text) }).loose()
+
+// Only what the home page draws is kept. Account details, addon URLs and stream links never are.
+const parts: Record<string, { shape: z.ZodType; keep?: (data: never) => unknown; restore?: (data: never) => unknown }> = {
+  profiles: { shape: z.array(z.object({ id: text, name: text, avatar_key: text, theme_color: text.nullable() }).loose()).min(1) },
+  catalogs: { shape: z.array(z.object({ addon_id: text, addon_name: text, catalog: z.object({ id: text, type: text }).loose() })) },
+  lists: { shape: z.array(z.object({ id: text, name: text, is_default: z.boolean() }).loose()) },
+  'browse-layout': { shape: z.object({ pages: z.object({ home: z.object({ order: z.array(text), hidden: z.array(text) }).loose() }) }).loose() },
+  'continue-watching': { shape: z.array(z.object({ media_type: text, media_id: text, video_id: text.nullable(), position_seconds: z.number() }).loose()) },
+  'list-items': {
+    shape: z.array(z.object({ id: text, media_type: text, media_id: text, title: text, poster: text.nullable(), meta: z.null() }).loose()),
+    keep: (items: { meta: unknown }[]) => items.map(item => ({ ...item, meta: null })),
+  },
+  catalog: {
+    shape: z.array(card),
+    keep: (items: z.infer<typeof card>[]) => items.slice(0, ROW_ITEMS).map(item => card.parse({ ...item, description: item.description?.slice(0, 300) })),
+    restore: (items: z.infer<typeof card>[]) => items.map(item => ({ ...item, raw: { id: item.id, type: item.type, name: item.name, background: item.background } })),
+  },
+  meta: {
+    shape: z.object({ responses: z.array(z.object({ addon_id: text, response: z.object({ meta: card }) })) }),
+    keep: (data: { responses: { addon_id: string; response: { meta?: unknown } }[] }) => ({ responses: data.responses.flatMap(({ addon_id, response }) => {
+      const meta = card.safeParse(response.meta)
+      return meta.success ? [{ addon_id, response: { meta: meta.data } }] : []
+    }).slice(0, 1) }),
+    // The detail page checks this: the episodes and the rest of the metadata are still to come.
+    restore: (data: object) => ({ ...data, partial: true }),
+  },
+  'episode-library': { shape: z.object({ items: z.array(z.object({ media_id: text, title: text, poster: text.nullable(), fresh: z.boolean(), episodes: z.array(episode) })), truncated: z.boolean() }) },
+}
+const order = ['profiles', 'browse-layout', 'catalogs', 'lists', 'continue-watching', 'list-items', 'episode-library', 'meta', 'catalog']
+const required = ['profiles', 'browse-layout', 'catalogs', 'lists', 'continue-watching']
+const partName = (head: readonly unknown[]) => String(head[0] === 'lists' && head.length > 1 ? head[1] : head[0])
+
+const visitSchema = z.object({
+  version: z.literal(VERSION), session: text, userId: text, profileId: text, savedAt: z.number(),
+  entries: z.array(z.tuple([z.array(z.unknown()).min(1), z.number(), z.unknown()])),
+})
+
+// Not a secret: it only tells whether the copy was made by the session that is reading it.
+function sessionMark(token: string) {
+  let hash = 0xcbf29ce484222325n
+  for (const char of token) hash = BigInt.asUintN(64, (hash ^ BigInt(char.codePointAt(0) ?? 0)) * 0x100000001b3n)
+  return hash.toString(36)
+}
+
+export function clearLastVisit() {
+  try { localStorage.removeItem(LAST_VISIT_KEY) } catch { /* Nothing is kept when storage is blocked. */ }
+}
+
+/** Fills a new client from the last visit. Returns the account it came from, or null when there is nothing usable. */
+export function restoreLastVisit(client: QueryClient, now = Date.now()): string | null {
+  const { token, activeProfileId } = useAppStore.getState()
+  if (!token || !activeProfileId) return null
+  try {
+    const stored = localStorage.getItem(LAST_VISIT_KEY)
+    if (!stored) return null
+    const visit = visitSchema.safeParse(JSON.parse(stored))
+    if (!visit.success || visit.data.session !== sessionMark(token) || visit.data.savedAt > now || now - visit.data.savedAt > MAX_AGE) { clearLastVisit(); return null }
+    // A second tab may be using another profile. Its copy stays, but is never shown here.
+    if (visit.data.profileId !== activeProfileId) return null
+    const restored: [QueryKey, number, unknown][] = []
+    for (const [head, at, data] of visit.data.entries) {
+      const part = parts[partName(head)]
+      if (!part || at > now || now - at > MAX_AGE) continue
+      const value = part.shape.safeParse(data)
+      if (!value.success) { clearLastVisit(); return null }
+      restored.push([scopedKey(head), at, part.restore ? part.restore(value.data as never) : value.data])
+    }
+    if (!restored.some(([key]) => key[0] === 'profiles')) return null
+    for (const [key, updatedAt, data] of restored) client.setQueryData(key, data, { updatedAt })
+    // Restored answers are shown but never trusted: every one is refetched as soon as it is used.
+    void client.invalidateQueries({ refetchType: 'none' })
+    return visit.data.userId
+  } catch { clearLastVisit(); return null }
+}
+
+function saveLastVisit(client: QueryClient, userId: string, profileId: string) {
+  const { token, activeProfileId } = useAppStore.getState()
+  // Another tab may have signed out or changed account since this one loaded.
+  if (!token || activeProfileId !== profileId || !desktopBridge() && storedToken() !== token) return
+  const scope = hashKey([scopedKey([])[0]])
+  const found = client.getQueryCache().getAll().flatMap(query => {
+    const head = query.queryKey.slice(0, -1), name = partName(head), part = parts[name]
+    if (!part || query.state.data === undefined || hashKey([query.queryKey.at(-1)]) !== scope) return []
+    // Search results share the catalog key, and the detail page the metadata key. Home rows need neither.
+    if (name === 'catalog' && Object.keys(head[3] as object).join() !== 'addon_id') return []
+    return [{ head, name, at: query.state.dataUpdatedAt, data: query.state.data, part }]
+  })
+  if (!required.every(name => found.some(entry => entry.name === name))) return
+  const watching = found.find(entry => entry.name === 'continue-watching')?.data as { media_type: string; media_id: string }[]
+  const entries: unknown[] = []
+  let size = 0
+  for (const { head, name, at, data, part } of found.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name))) {
+    if (name === 'meta' && !watching.some(item => item.media_type === head[1] && item.media_id === head[2])) continue
+    const entry = [head, at, part.keep ? part.keep(data as never) : data]
+    const length = JSON.stringify(entry).length
+    if (size + length > MAX_CHARS) continue
+    size += length
+    entries.push(entry)
+  }
+  try {
+    localStorage.setItem(LAST_VISIT_KEY, JSON.stringify({ version: VERSION, session: sessionMark(token), userId, profileId, savedAt: Date.now(), entries }))
+  } catch { clearLastVisit() }
+}
+
+/** Keeps the copy up to date once the server has confirmed the session. */
+export function keepLastVisit(client: QueryClient, restoredFrom: string | null) {
+  const profileId = useAppStore.getState().activeProfileId
+  if (!profileId) return () => {}
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const confirmedUser = () => client.getQueryData<{ id: string }>(queryKeys.me)?.id
+  const save = () => {
+    clearTimeout(timer); timer = undefined
+    const userId = confirmedUser()
+    if (userId) saveLastVisit(client, userId, profileId)
+  }
+  const onHide = () => { if (timer && document.visibilityState === 'hidden') save() }
+  const unsubscribe = client.getQueryCache().subscribe(event => {
+    if (event.type !== 'updated' || event.action.type !== 'success') return
+    const userId = confirmedUser()
+    if (!userId) return
+    if (restoredFrom && restoredFrom !== userId) {
+      // A different account signed in on this device outside this window.
+      clearLastVisit(); useAppStore.getState().setActiveProfileId(null)
+      return
+    }
+    if (client.getQueryData<{ id: string }[]>(queryKeys.profiles)?.some(profile => profile.id === profileId) === false) {
+      // The profile was deleted on another device.
+      clearTimeout(timer); timer = undefined; clearLastVisit()
+      return
+    }
+    timer ??= setTimeout(save, 2000)
+  })
+  document.addEventListener('visibilitychange', onHide)
+  return () => { clearTimeout(timer); unsubscribe(); document.removeEventListener('visibilitychange', onHide) }
+}

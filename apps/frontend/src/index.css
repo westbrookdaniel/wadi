@@ -456,3 +456,8 @@ select {
   .app-page { padding-top: max(22px, env(safe-area-inset-top)); }
   .auth-screen { padding-top: max(3rem, env(safe-area-inset-top)); padding-bottom: max(3rem, env(safe-area-inset-bottom)); }
 }
+
+/* The prerendered frame shows only for a saved session. See boot-shell.tsx. */
+[data-boot-shell], [data-boot-home], [data-boot-player] { display: none; }
+[data-boot="app"] [data-boot-shell], [data-boot="home"] [data-boot-shell], [data-boot="home"] [data-boot-home], [data-boot="player"] [data-boot-player] { display: block; }
+[data-boot="home"] [data-boot-path="/home"] { background: var(--muted); color: var(--foreground); scale: 1.06; }
