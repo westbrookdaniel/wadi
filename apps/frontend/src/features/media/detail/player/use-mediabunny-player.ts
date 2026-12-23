@@ -67,6 +67,7 @@ export function useMediabunnyPlayer({
   const hasRestoredRef = useRef(false)
   const asyncIdRef = useRef(0)
   const playbackCommandRef = useRef(0)
+  const seekRef = useRef(0)
   const audioSelectionRef = useRef(0)
   const playbackIntentRef = useRef(false)
   const initialAudioPreference = useRef({ selectedAudioTrackId, preferredAudioLanguage })
@@ -325,11 +326,13 @@ export function useMediabunnyPlayer({
       return
     }
     const command = ++playbackCommandRef.current
+    const request = ++seekRef.current
     updateState({ hasFrame: false })
     try {
       await startVideoIterator()
     } finally {
-      if (command === playbackCommandRef.current) updateState({ hasFrame: true })
+      // Play, pause and audio changes replace the command, but this seek still draws its frame.
+      if (request === seekRef.current) updateState({ hasFrame: true })
     }
     if (command !== playbackCommandRef.current) return
 
@@ -379,6 +382,7 @@ export function useMediabunnyPlayer({
 
     asyncIdRef.current += 1
     playbackCommandRef.current += 1
+    seekRef.current += 1
     playingRef.current = false
     closeIterator(videoFrameIteratorRef.current)
     closeIterator(audioBufferIteratorRef.current)

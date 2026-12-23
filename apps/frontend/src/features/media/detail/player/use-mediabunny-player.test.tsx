@@ -104,3 +104,12 @@ it.each([true, false])('web placeholder detection enabled=%s', async enabled => 
   expect(commit).not.toHaveBeenCalled()
   expect(ended).not.toHaveBeenCalled()
 })
+
+it('finishes a seek that Play or an audio change overtakes', async () => {
+  const view = renderPlayer()
+  await waitFor(() => expect(view.result.current.state.status).toBe('ready'))
+  await act(async () => { void view.result.current.seek(75); await view.result.current.play() })
+  expect(view.result.current.state).toMatchObject({ hasFrame: true, playing: true, currentTime: 75 })
+  await act(async () => { void view.result.current.seek(80); await view.result.current.setAudioTrack('2') })
+  expect(view.result.current.state).toMatchObject({ hasFrame: true, currentTime: 80 })
+})
