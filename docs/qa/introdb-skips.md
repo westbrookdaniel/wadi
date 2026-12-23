@@ -1,5 +1,7 @@
 # IntroDB skip controls QA — 2026-09-21
 
+> TV mode, mentioned below, has since been removed.
+
 ## Behavior
 
 > Since then the choice moved to Settings → Playback → Skip intros and recaps and follows the profile. A profile that never chose uses the account’s earlier choice.
