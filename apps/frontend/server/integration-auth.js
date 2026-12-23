@@ -258,6 +258,11 @@ export function integrationAuth(app, { db, publicOrigin }) {
               "invalid_request",
               "Code, callback and PKCE verifier are required.",
             );
+          // The connection before its code, the order a password change ends them in. Otherwise each could wait for the other.
+          await tx.get(
+            "SELECT id FROM integration_grants WHERE id=(SELECT grant_id FROM integration_codes WHERE code_hash=?) FOR KEY SHARE",
+            digest(input.code),
+          );
           const code = await tx.get(
             "DELETE FROM integration_codes WHERE code_hash=? AND challenge=? AND redirect_uri=? AND resource=? AND expires_at>? AND grant_id IN (SELECT id FROM integration_grants WHERE client_id=?) RETURNING grant_id",
             digest(input.code),

@@ -215,6 +215,26 @@ test('access asked for with the old password while it is being changed is refuse
   for (const table of ['sessions', 'desktop_codes', 'integration_grants']) assert.equal((await db.all(`SELECT 1 FROM ${table}`)).length, 0, table);
 });
 
+test('an app finishing its connection during a password change neither stops it nor keeps access', async t => {
+  const { db, call } = await start(t);
+  const verifier = 'v'.repeat(43), challenge = createHash('sha256').update(verifier).digest('base64url');
+  const redirect_uri = 'https://app.example.test/callback', resource = 'https://wadi.example.test/api/mcp';
+  await db.run("INSERT INTO profiles(id,user_id,name) VALUES('p','owner','Main')");
+  await db.run("INSERT INTO integration_clients(id,name,redirect_uris) VALUES('c','App','[]')");
+  await db.run("INSERT INTO integration_grants(id,user_id,profile_id,kind,name,scopes,client_id,expires_at) VALUES('g','owner','p','oauth','App','library:read','c','2100')");
+  await db.run("INSERT INTO integration_codes(code_hash,grant_id,redirect_uri,challenge,resource,expires_at) VALUES(?,'g',?,?,?,'2100')", digest('code'), redirect_uri, challenge, resource);
+  let connecting;
+  await db.transaction(async tx => {
+    // Where the change is once it has started to end the connection.
+    await tx.get("SELECT id FROM integration_grants WHERE id='g' FOR UPDATE");
+    connecting = call('/oauth/token', { grant_type: 'authorization_code', client_id: 'c', resource, code: 'code', redirect_uri, code_verifier: verifier });
+    await new Promise(resolve => setTimeout(resolve, 200));
+    await changePassword(tx, 'owner', 'changed');
+  });
+  assert.equal((await connecting).status, 400);
+  assert.equal((await db.all('SELECT 1 FROM integration_tokens')).length, 0);
+});
+
 test('a reset verifies an account that never was, and leaves sign-up to invites', async t => {
   const { db, codes, call, ask, finish, login } = await start(t);
   await db.run('UPDATE users SET email_verified_at=NULL');
