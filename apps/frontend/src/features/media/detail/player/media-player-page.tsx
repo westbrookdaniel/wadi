@@ -867,7 +867,7 @@ export function MediaPlayerPage({
             keepRelease={activeTarget.mediaType === 'series' && parseStreamMetadata(describedStream).bingeGroup.value ? keepFamily : null}
             onKeepRelease={keep => { setFamilyChoice(profileId, activeTarget, keep); if (keep) rememberFamily(profileId, activeTarget, activeStream) }} />
           {recovery.exhausted && !failed && !opening ? <div className="absolute inset-x-4 top-24 z-[6] rounded bg-black/80 p-3 text-sm" role="status">{recovery.notice}<Button className="ml-3" onClick={() => setSourceSheetOpen(true)}>Choose source</Button></div> : null}
-          {upNext && autoSettings.autoplayNext && externalPreferences.data?.stream_action === 'internal' ? asking ? <StillWatching next={`Next: S${upNext.season} E${upNext.episode}, ${upNext.title}`} back="Back to the show" onKeep={startNext} onBack={leave} /> : <NextEpisodePrompt key={upNext.id} episode={upNext} seconds={autoSettings.countdownSeconds} paused={autoSettings.nextEpisodeLeadSeconds > 0 && player.state.currentTime < player.state.duration - 2 && (!player.state.playing || player.state.status !== 'ready')} onCancel={() => setUpNext(null)} onContinue={() => { if (shouldAsk(autoSettings)) setAskFirst(true); else startNext() }} /> : null}
+          {upNext && autoSettings.autoplayNext && externalPreferences.data?.stream_action === 'internal' ? asking ? <StillWatching next={`Next: S${upNext.season} E${upNext.episode}, ${upNext.title}`} back="Back to the show" onKeep={startNext} onBack={leave} /> : <NextEpisodePrompt key={upNext.id} sourcesOpen={sourceSheetOpen} episode={upNext} seconds={autoSettings.countdownSeconds} paused={autoSettings.nextEpisodeLeadSeconds > 0 && player.state.currentTime < player.state.duration - 2 && (!player.state.playing || player.state.status !== 'ready')} onCancel={() => setUpNext(null)} onContinue={() => { if (shouldAsk(autoSettings)) setAskFirst(true); else startNext() }} /> : null}
           {channel?.render({ state: castConnected && castUrl !== activeStream.url ? { ...player.state, duration: 0 } : effectiveState, seek: onSeek, controlsVisible: controlsVisible || !player.state.playing, failed: failed || recovery.exhausted, casting: castConnected })}
           <Dialog open={episodeSheetOpen} onOpenChange={open => { setEpisodeSheetOpen(open); if (!open) setPendingEpisode(null) }}>
             <DialogContent
@@ -1104,7 +1104,7 @@ export function PlayerChrome({
         ) : null}
       </div>
 
-      <div className="player-bottom-controls pointer-events-auto grid gap-1 px-4 pb-4 sm:px-6 sm:pb-6">
+      <div ref={reportHeight} className="player-bottom-controls pointer-events-auto grid gap-1 px-4 pb-4 sm:px-6 sm:pb-6">
         <ProgressScrubber
           label={`Seek ${mediaName}`}
           value={state.currentTime}
@@ -1399,6 +1399,15 @@ export function PlayerChrome({
     </div>
     </>
   )
+}
+
+/** The controls take one to three rows, so what sits above them asks how tall they are. */
+function reportHeight(controls: HTMLDivElement | null) {
+  const viewport = controls?.closest<HTMLElement>('.player-viewport')
+  if (!controls || !viewport) return
+  const size = new ResizeObserver(() => viewport.style.setProperty('--player-controls-room', `${controls.offsetHeight}px`))
+  size.observe(controls)
+  return () => size.disconnect()
 }
 
 function pictureSubtitleNote(languages: string[]) {

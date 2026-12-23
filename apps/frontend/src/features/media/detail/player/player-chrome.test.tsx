@@ -140,3 +140,15 @@ it('hides unsupported cast speed and audio-track controls while keeping cast pla
   expect(screen.getByRole('button', { name: 'Playback speed' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Audio track' })).toBeInTheDocument()
 })
+
+it('tells the page how tall the controls are as they change', () => {
+  let resized = () => {}
+  vi.stubGlobal('ResizeObserver', class { constructor(changed: () => void) { resized = changed } observe() {} unobserve() {} disconnect() {} })
+  const { container } = render(<TooltipProvider><div className="player-viewport"><PlayerChrome {...props()} /></div></TooltipProvider>)
+  const room = () => container.querySelector<HTMLElement>('.player-viewport')!.style.getPropertyValue('--player-controls-room')
+  const controls = container.querySelector('.player-bottom-controls')!
+  for (const height of [136, 244]) {
+    Object.defineProperty(controls, 'offsetHeight', { configurable: true, value: height }); resized()
+    expect(room()).toBe(`${height}px`)
+  }
+})
