@@ -9,11 +9,11 @@ import { defaultAutoPlayback } from '@/store/auto-playback'
 import { noteInput, shouldAsk } from './still-watching'
 import { readPlaybackPosition, savePlaybackPosition } from '../playback-session'
 
-const mocks = vi.hoisted(() => ({ request: vi.fn(), desktop: vi.fn(), desktopPlayer: vi.fn(), canvases: vi.fn(), url: vi.fn(), update: vi.fn(), reset: vi.fn() }))
+const mocks = vi.hoisted(() => ({ request: vi.fn(), desktop: vi.fn(), desktopPlayer: vi.fn(), canvases: vi.fn(), url: vi.fn(), update: vi.fn(), reset: vi.fn(), desktopState: {} }))
 vi.mock('@/api/client', () => ({ apiRequest: mocks.request, ApiError: Error }))
 vi.mock('@/lib/desktop', () => ({ desktopBridge: mocks.desktop }))
 vi.mock('./use-player-preferences', () => ({ usePlayerPreferences: () => ({ playbackState: initialLocalPlaybackState, updatePlaybackState: mocks.update, resetToDefaults: mocks.reset }) }))
-vi.mock('./use-desktop-player', () => ({ useDesktopPlayer: (options: unknown) => { mocks.desktopPlayer(options); return { state: initialPlayerState, play: mocks.update, pause: mocks.update, seek: mocks.update, setVolume: mocks.update, setAudioTrack: mocks.update, setPlaybackSpeed: mocks.update, toggleMute: mocks.update, retry: mocks.update } } }))
+vi.mock('./use-desktop-player', () => ({ useDesktopPlayer: (options: unknown) => { mocks.desktopPlayer(options); return { state: { ...initialPlayerState, ...mocks.desktopState }, play: mocks.update, pause: mocks.update, seek: mocks.update, setVolume: mocks.update, setAudioTrack: mocks.update, setPlaybackSpeed: mocks.update, toggleMute: mocks.update, retry: mocks.update } } }))
 vi.mock('../chromecast', () => ({ getChromecastTransport: () => transport }))
 const tv = { state: 'NOT_CONNECTED', listeners: new Map<string, (value?: unknown) => void>(), sent: vi.fn() }
 const transport = { setOptions: async () => {}, getCastState: () => tv.state, on: (event: string, listener: () => void) => tv.listeners.set(event, listener), off: () => {}, sendMessage: async (message: unknown) => { await tv.sent(message) }, requestSession: async () => {}, endCurrentSession: () => {} }
@@ -130,4 +130,17 @@ it('counts a pause on the TV as someone watching, but not the end of the program
   idle(); await says({ paused: false }); expect(shouldAsk(defaultAutoPlayback)).toBe(false)
   idle(); await says({ currentTime: 999 }); await says({ paused: true }); expect(shouldAsk(defaultAutoPlayback)).toBe(true)
   view.unmount(); view.client.clear(); tv.state = 'NOT_CONNECTED'
+})
+
+it('counts a media key in the desktop app as someone watching, but not the end of the programme', async () => {
+  mocks.desktop.mockReturnValue({})
+  const idle = () => { vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - 4 * 3_600_000 }); noteInput(); vi.useRealTimers() }
+  /** What the player reports; the key itself never reaches the page. */
+  const reach = (state: object) => { mocks.desktopState = { status: 'ready', sourceUrl: streams[0].url, duration: 1000, hasFrame: true, ...state }; return play() }
+  const playing = reach({ currentTime: 400, playing: true }); idle(); await waitFor(() => expect(playing.draw).toHaveBeenCalled())
+  expect(shouldAsk(defaultAutoPlayback)).toBe(true); playing.unmount(); playing.client.clear()
+  idle(); const ended = reach({ currentTime: 1000, playing: false }); await waitFor(() => expect(ended.draw).toHaveBeenCalled())
+  expect(shouldAsk(defaultAutoPlayback)).toBe(true); ended.unmount(); ended.client.clear()
+  idle(); const paused = reach({ currentTime: 400, playing: false }); await waitFor(() => expect(shouldAsk(defaultAutoPlayback)).toBe(false))
+  paused.unmount(); paused.client.clear(); mocks.desktopState = {}
 })
