@@ -14,7 +14,7 @@ function sdk() {
   vi.stubGlobal('chrome', { cast: { AutoJoinPolicy: { PAGE_SCOPED: 'page' }, media: { MediaInfo, LoadRequest, Track, TrackType: { TEXT: 'text' }, TextTrackType: { SUBTITLES: 'subtitles' } } } })
   return { loadMedia, context, seek, playOrPause, setVolumeLevel }
 }
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.unstubAllGlobals(); document.head.replaceChildren() })
 const load = (url = 'https://media.example/film.mp4') => ({ type: 'command', commandName: 'load', commandArgs: { stream: { url, subtitles: [{ id: 'english', lang: 'en', url: 'https://media.example/en.vtt' }] }, autoplay: true, time: 45 } })
 describe('Google Cast sender', () => {
   it('uses the default receiver and carries stream, resume position and captions to the TV', async () => {
@@ -31,5 +31,18 @@ describe('Google Cast sender', () => {
     expect(mock.loadMedia).not.toHaveBeenCalled()
     mock.loadMedia.mockResolvedValue('LOAD_MEDIA_FAILED')
     await expect(transport.sendMessage(load())).rejects.toThrow('LOAD_MEDIA_FAILED')
+  })
+  it('fetches the Google sender only when casting is first prepared, and never in the desktop app', async () => {
+    const sender = () => document.querySelectorAll<HTMLScriptElement>('script[src*="cast_sender.js"]')
+    const transport = new ChromecastTransport()
+    expect(sender()).toHaveLength(0)
+    const prepared = transport.setOptions(), again = transport.setOptions()
+    expect(sender()).toHaveLength(1)
+    const mock = sdk(); window.__onGCastApiAvailable?.(true)
+    await Promise.all([prepared, again])
+    expect(mock.context.setOptions).toHaveBeenCalled()
+    document.head.replaceChildren(); vi.unstubAllGlobals(); vi.stubGlobal('wadiDesktop', {})
+    new ChromecastTransport().setOptions().catch(() => {})
+    expect(sender()).toHaveLength(0)
   })
 })
