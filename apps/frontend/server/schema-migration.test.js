@@ -53,3 +53,18 @@ test('invites are added beside a running previous release, and reapplying keeps 
   assert.equal((await db.query('SELECT role FROM users')).rows[0].role, 'admin');
   await assert.rejects(db.query('UPDATE invites SET joined=2'), { code: '23514' });
 });
+
+test('password resets are added beside a running previous release, and reapplying keeps them', async t => {
+  const db = new pg.Client({ connectionString: await testDatabase(t) });
+  await db.connect();
+  t.after(() => db.end());
+  await db.query('DROP TABLE password_resets');
+  await db.query("INSERT INTO users (id, email, password_hash) VALUES ('owner', 'owner@example.test', 'unused')");
+  const schema = await readFile(new URL('./schema.sql', import.meta.url), 'utf8');
+  await db.query(schema);
+  await db.query("INSERT INTO password_resets(id,user_id,code_hash,expires_at) VALUES('code','owner','unused','2100')");
+  await db.query(schema);
+  assert.deepEqual((await db.query('SELECT user_id,attempts FROM password_resets')).rows, [{ user_id: 'owner', attempts: 0 }]);
+  await db.query("DELETE FROM users WHERE id='owner'");
+  assert.equal((await db.query('SELECT 1 FROM password_resets')).rows.length, 0);
+});

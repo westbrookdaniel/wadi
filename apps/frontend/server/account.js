@@ -1,5 +1,6 @@
 import { hash, verify } from '@node-rs/argon2';
 import { z } from 'zod';
+import { changePassword } from './password.js';
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 export function addAccountRoutes(app, db) {
   app.post('/api/account/password', async (req, res) => {
@@ -7,10 +8,7 @@ export function addAccountRoutes(app, db) {
     await db.transaction(async tx => {
       const user = await tx.get('SELECT password_hash FROM users WHERE id=? FOR UPDATE', req.user.id);
       if (!user || !await verify(user.password_hash, input.currentPassword)) fail(400, 'Current password is incorrect.');
-      await tx.run('UPDATE users SET password_hash=? WHERE id=?', await hash(input.newPassword), req.user.id);
-      await tx.run('DELETE FROM sessions WHERE user_id=? AND token_hash<>?', req.user.id, req.tokenHash);
-      await tx.run('DELETE FROM desktop_codes WHERE user_id=?', req.user.id);
-      await tx.run('DELETE FROM integration_grants WHERE user_id=?', req.user.id);
+      await changePassword(tx, req.user.id, await hash(input.newPassword), req.tokenHash);
     });
     res.json({ ok: true });
   });
