@@ -3,11 +3,14 @@ import { useQueries, useQuery } from '@tanstack/react-query'
 import { Search, X } from 'lucide-react'
 import { useRef } from 'react'
 
-import { catalogQuery, catalogsQuery } from '@/api/queries'
+import { browseLayoutQuery, catalogQuery, catalogsQuery } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 import { EmptyState, ErrorState, PosterSkeleton } from '@/components/status'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { readMadeForYou } from '@/features/for-you/preferences'
+import { SuggestedRow } from '@/features/for-you/suggested-row'
+import { usePicks } from '@/features/for-you/use-picks'
 import { MediaCard } from '@/features/media/media-card'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { mediaGrid, pageStack } from '@/lib/styles'
@@ -23,6 +26,12 @@ export function SearchPage({ onOpenMedia }: { onOpenMedia: (media: MediaPreview)
   const searchable = (catalogs.data ?? []).filter((entry) =>
     entry.catalog.extra?.some((extra) => extra.name === 'search'),
   )
+
+  // A made-for-you row, shown only until a search starts.
+  const layout = useQuery(browseLayoutQuery())
+  const wantsSuggestions = searchable.length > 0 && Boolean(layout.data) && readMadeForYou(layout.data).search
+  const showSuggestions = wantsSuggestions && debouncedQuery.length < 2
+  const suggested = usePicks(showSuggestions, { wait: true })
 
   const results = useQueries({
     queries: searchable.map((entry) =>
@@ -63,6 +72,7 @@ export function SearchPage({ onOpenMedia }: { onOpenMedia: (media: MediaPreview)
       {!catalogs.isLoading && !catalogs.error && !searchable.length ? (
         <EmptyState title="No searchable catalogs" body="Install an addon with catalog search support." />
       ) : null}
+      {showSuggestions ? <SuggestedRow picks={suggested.picks} isLoading={suggested.isLoading} onOpen={onOpenMedia} /> : null}
       {isSearching && !media.length ? <SearchResultsSkeleton /> : null}
       {debouncedQuery.length > 1 && !isSearching && !failed.length && !visibleMedia.length ? <EmptyState title="No results found" /> : null}
 

@@ -33,6 +33,7 @@ export function normalizeBrowseLayout(layout: Partial<BrowseLayout> | null | und
   return {
     ...(layout?.newEpisodes ? { newEpisodes: layout.newEpisodes } : {}),
     ...(layout?.hero ? { hero: layout.hero } : {}),
+    ...(layout?.madeForYou ? { madeForYou: layout.madeForYou } : {}),
     pages: {
       home: normalizeBrowseLayoutPage(layout?.pages?.home),
     },

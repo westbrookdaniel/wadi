@@ -4,6 +4,9 @@ import { authThrottle } from './auth-throttle.js';
 import { addIntegrations } from './integrations.js';
 import { addIntroDbRoutes } from './introdb.js';
 import { addEpisodeRoutes } from './episodes.js';
+import { library } from './library.js';
+import { addPickRoutes } from './picks.js';
+import { madeForYouSchema } from './made-for-you.js';
 import { emailVerification } from './email-verification.js';
 import { fetchAddonJson } from './addon-fetch.js';
 import { createDatabase } from './database.js';
@@ -238,7 +241,7 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     const emptyPage = () => ({ order: [], hidden: [] });
     const defaults = { subtitles_enabled: true, subtitle_language: null, subtitle_delay_seconds: 0, subtitle_size: 1.15, subtitle_position: 0, subtitle_text_color: '#FFFFFF', subtitle_background_color: '#000000', subtitle_background_opacity: 0, subtitle_outline_width: 1.5, subtitle_outline_color: '#000000', subtitle_outline_style: 'outline', subtitle_font_family: 'sans-serif', subtitle_offset_x: 0, subtitle_offset_y: 0, playback_speed: 1, preferred_audio_language: null, preferred_audio_track_id: null };
     for (const [route, column, fallback, schema] of [
-        ['browse-layout', 'browse_layout_json', { pages: { home: emptyPage() } }, z.object({ newEpisodes: z.object({ showBadges: z.boolean(), showCalendar: z.boolean(), days: z.number().int().min(1).max(90), includeSpecials: z.boolean(), listId: z.string().max(512) }).optional(), hero: z.object({ hidden: z.boolean(), source: z.string().max(512), rotate: z.boolean() }).optional(), pages: z.object(Object.fromEntries(['home'].map(key => [key, z.object({ order: z.array(identity).default([]), hidden: z.array(identity).default([]), catalogModes: z.record(z.string(), z.enum(["combined", "movie", "series"])).optional() }).default(emptyPage())]))).default({}) })],
+        ['browse-layout', 'browse_layout_json', { pages: { home: emptyPage() } }, z.object({ newEpisodes: z.object({ showBadges: z.boolean(), showCalendar: z.boolean(), days: z.number().int().min(1).max(90), includeSpecials: z.boolean(), listId: z.string().max(512) }).optional(), hero: z.object({ hidden: z.boolean(), source: z.string().max(512), rotate: z.boolean() }).optional(), madeForYou: madeForYouSchema.optional(), pages: z.object(Object.fromEntries(['home'].map(key => [key, z.object({ order: z.array(identity).default([]), hidden: z.array(identity).default([]), catalogModes: z.record(z.string(), z.enum(["combined", "movie", "series"])).optional() }).default(emptyPage())]))).default({}) })],
         ['playback', 'playback_prefs_json', { stream_action: 'internal', external_player_preset: 'vlc', external_player_template: 'vlc://{url}' }, z.object({ stream_action: z.enum(['internal', 'copy', 'external']), external_player_preset: z.enum(['choose','vlc','mpv','iina','mxplayer','justplayer','outplayer','moonplayer','cineultra','infuse','vidhub','m3u','custom']).optional(), external_player_template: z.string().refine(v => /^[a-z][a-z\d+.-]*:/i.test(v) && v.includes('{url}') && !/^(javascript|data|vbscript|file|shell|powershell|cmd|ms-settings):/i.test(v)) })],
     ]) {
         app.get(`/api/settings/${route}`, async (req, res) => {
@@ -292,7 +295,7 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         url.pathname = url.pathname.replace(/\/$/, '').replace(/\/manifest.json$/, '') + '/manifest.json';
         return url;
     };
-    const fetchJson = url => fetchAddonJson(url, { allowPrivate: allowPrivateAddons });
+    const fetchJson = (url, timeoutMs) => fetchAddonJson(url, { allowPrivate: allowPrivateAddons, timeoutMs });
     const manifestSchema = z.object({ id: identity, name: identity, version: identity, resources: z.array(z.union([identity, z.object({ name: identity, types: z.array(identity).default([]), idPrefixes: z.array(identity).default([]) }).passthrough()])).min(1), types: z.array(identity).default([]), idPrefixes: z.array(identity).default([]), catalogs: z.array(z.object({ id: identity, type: identity }).passthrough()).default([]) }).passthrough();
     const addonView = ({ manifest_json, config_json, user_id, ...row }) => ({ ...row, manifest: manifestSchema.parse(JSON.parse(manifest_json)), config: config_json ? JSON.parse(config_json) : null });
     const userAddons = async (req) => (await all('SELECT * FROM addons WHERE user_id=? ORDER BY sort_order, installed_at, id', req.user.id)).map(addonView);
@@ -340,12 +343,17 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         return { items: results.flatMap(result => result.status === 'fulfilled' ? result.value : []).filter(item => !seen.has(item.media_id) && seen.add(item.media_id)).slice(0,100), unavailable_catalogs: results.filter(r => r.status === 'rejected').length, searched_catalogs: catalogs.length };
     }
     app.get('/api/catalogs', async (req, res) => res.json({ items: (await userAddons(req)).flatMap(a => a.manifest.catalogs.map(catalog => ({ addon_id: a.id, addon_name: a.manifest.name, catalog }))) }));
-    addEpisodeRoutes(app, { db, userAddons, fetchMetadata: async (addon, type, id) => {
+    const addonResource = kind => async (addon, type, id, timeoutMs) => {
         const url = manifestUrl(addon.source_url);
-        url.pathname = url.pathname.replace(/\/manifest.json$/, '') + '/meta/' + encodeURIComponent(type) + '/' + encodeURIComponent(id) + '.json';
+        url.pathname = url.pathname.replace(/\/manifest.json$/, '') + `/${kind}/` + encodeURIComponent(type) + '/' + encodeURIComponent(id) + '.json';
         if (addon.config) url.searchParams.set('config', JSON.stringify(addon.config));
-        return fetchJson(url);
-    } });
+        return fetchJson(url, timeoutMs);
+    };
+    const fetchMetadata = addonResource('meta');
+    addEpisodeRoutes(app, { db, userAddons, fetchMetadata });
+    // Background work gives up on a slow addon sooner than a viewer's own request does.
+    const titles = library({ db, userAddons, fetchMetadata: (...args) => fetchMetadata(...args, 5000), fetchCatalog: (...args) => addonResource('catalog')(...args, 5000) });
+    addPickRoutes(app, { db, titles });
     for (const [route, kind] of [['catalog', 'catalog'], ['meta', 'meta'], ['streams', 'stream'], ['subtitles', 'subtitles']])
         app.get(`/api/${route}/:type/:id`, async (req, res) => {
             const { type, id } = req.params;

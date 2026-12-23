@@ -183,3 +183,40 @@ CREATE TABLE IF NOT EXISTS integration_rate_limits (
 -- Additive, rerunnable migration for existing installations.
 -- Profile playback defaults; empty settings inherit the device defaults.
 ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS auto_playback_json TEXT NOT NULL DEFAULT '{}';
+
+-- For You picks. What addons say about titles is account-scoped, because it comes
+-- from that account's addons; what a viewer did, and what they were shown, is per profile.
+CREATE TABLE IF NOT EXISTS title_facts (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  media_type TEXT NOT NULL,
+  media_id TEXT NOT NULL,
+  facts_json TEXT,
+  attempted_at TEXT NOT NULL,
+  PRIMARY KEY(user_id, media_type, media_id)
+);
+CREATE TABLE IF NOT EXISTS catalog_snapshots (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  addon_id TEXT NOT NULL REFERENCES addons(id) ON DELETE CASCADE,
+  media_type TEXT NOT NULL,
+  catalog_id TEXT NOT NULL,
+  source_version TEXT NOT NULL,
+  items_json TEXT NOT NULL DEFAULT '[]',
+  fetched_at TEXT,
+  attempted_at TEXT NOT NULL,
+  PRIMARY KEY(user_id, addon_id, media_type, catalog_id)
+);
+CREATE TABLE IF NOT EXISTS profile_picks (
+  profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+  day TEXT NOT NULL,
+  signature TEXT NOT NULL,
+  picks_json TEXT NOT NULL,
+  pending INTEGER NOT NULL DEFAULT 0,
+  refreshed_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pick_dismissals (
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  media_type TEXT NOT NULL,
+  media_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY(profile_id, media_type, media_id)
+);

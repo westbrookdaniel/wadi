@@ -1,0 +1,43 @@
+# For you
+
+Wadi picks up to 18 titles a day for each profile. The first six with artwork are the top of Home, one row of them is **Suggested** on an empty Search page, and the For You channel starts from them. The same saved list feeds all three.
+
+## Where it runs
+
+On the server, in `apps/frontend/server`:
+
+| File | Job |
+| --- | --- |
+| `title-facts.js` | Reads genres, people, rating, length and dates out of whatever shape an addon sends. |
+| `ranking.js` | Pure: titles + history + day in, ordered picks with reasons out. All rules and weights are here. |
+| `library.js` | The only place that calls addons for this. Keeps catalog copies and facts, and bounds the work. |
+| `picks.js` | The endpoints and the saved list. |
+
+`GET /api/picks` only reads the database, so it never waits for an addon. When it says `stale`, the page asks for `POST /api/picks/refresh` once it has settled (five seconds on Home, at once on Search if there are no picks yet) and keeps the result for the next visit. Nothing on screen is swapped. The viewer's own date is sent along, so picks change overnight for them.
+
+Home starts from the picks it had last time: from this visit, or from the copy of the last one that `src/api/last-visit.ts` keeps on the device for one session and one profile. Fresh picks arriving behind it are used the next time Home opens. The copy holds twelve titles, and none when the top of Home shows something else. A title that is started, saved or turned down leaves it at once (`src/api/known-titles.ts`).
+
+With nothing to start from, Home waits at most two seconds for saved picks, then uses the first catalog as before. The first visit of a new profile does the same while its picks are made.
+
+## Limits
+
+A refresh reads at most six catalogs (60 titles each) and looks up at most six titles from history, two at a time, five seconds each, twelve seconds in all. Catalog copies last 20 hours; one that fails keeps its last good copy and is retried after ten minutes. Titles without facts are tried again after a week. Adult addons are skipped.
+
+## Rules
+
+- **Taste.** Finishing a film or show counts 1, saving 0.5. Stopping in the first quarter and leaving it for two weeks counts −0.35, "Not for me" −0.25. Removing a title from Continue Watching before halfway counts −0.15, and it does not come back as a pick. Everything halves after 60 days. A long series counts like one finished film, however many episodes were seen.
+- **Match.** Half how well a title fits the whole taste, half how close it is to one liked title, using genres weighed by how rare they are. A shared director or actor adds to it. Rating (up to 7.5; higher counts no more) and place in the catalog add a little, and matter more while little is known. Among equally good titles, each profile has its own lasting order, so the same famous few do not come up for everyone.
+- **Mix.** Neither films nor series exceed two thirds, near-identical titles push each other down, one title per franchise.
+- **Left out.** Anything started, finished, saved or dismissed; unreleased titles; ratings under 5; unrated titles in catalogs that normally rate.
+- **Something different.** The fifth pick is a well-rated title a little outside their taste. It changes daily and differs between profiles.
+- **Reasons** can name a shared director or actor. "Because you finished…" appears only when both are films or both are series, their mood matches (comedy, horror, romance, animation, family, documentary), and they share something more specific than action, adventure, comedy or drama, or belong to the same franchise. Otherwise a pick may name a genre they watch a lot of, or say nothing. A new profile gets none.
+
+## Settings
+
+`browse_layout_json` holds the choices, per profile:
+
+```json
+{ "hero": { "hidden": false, "source": "auto", "rotate": true }, "madeForYou": { "search": true, "channels": true } }
+```
+
+`hero.source` is the only choice for the top of Home: `auto` is For you, `first` is the first available catalog, anything else is a row key, and `hidden` turns it off. `src/features/for-you/preferences.ts` reads and writes all of this. With everything off, nothing is ranked or fetched.

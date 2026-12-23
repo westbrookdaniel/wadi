@@ -192,9 +192,31 @@ export type NewEpisodesPreferences = { showBadges: boolean; showCalendar: boolea
 
 export type BrowseLayout = {
   newEpisodes?: NewEpisodesPreferences
+  /** source: 'auto' is For you, 'first' is the first available catalog, anything else is a row key. */
   hero?: { hidden: boolean; source: string; rotate: boolean }
+  madeForYou?: { search: boolean; channels: boolean }
   pages: { home: BrowseLayoutPage }
 }
+
+export type TitleFacts = {
+  id: string
+  type: 'movie' | 'series'
+  name: string
+  releaseInfo?: string
+  year?: number
+  rating?: number
+  genres: string[]
+  cast: string[]
+  directors: string[]
+  runtime?: number
+  poster?: string
+  background?: string
+  description?: string
+}
+
+export type Pick = { facts: TitleFacts; reason: { kind: string; text: string } | null; wildcard: boolean }
+
+export type Picks = { day: string; stale: boolean; items: Pick[] }
 
 export type PlaybackAction = 'internal' | 'external' | 'copy'
 
