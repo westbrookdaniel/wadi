@@ -136,10 +136,12 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     app.put('/api/profiles/:id/playback-settings', async (req, res) => {
         await ownProfile(req, req.params.id);
         const value = autoPlaybackSchema.strict().parse(req.body);
-        if (value.preset === null && !('preset' in req.body)) {
-            // Apps from before Picture leave it out. That is not a choice to drop it.
+        // Older apps leave out what they don't know. That is not a choice to change it.
+        const unknown = ['preset', 'askStillWatching'].filter(key => !(key in req.body));
+        if (unknown.length) {
             const row = await get('SELECT auto_playback_json AS value FROM user_settings WHERE user_id=? AND profile_id=?', req.user.id, req.params.id);
-            value.preset = (row && JSON.parse(row.value).preset) ?? null;
+            const saved = row ? JSON.parse(row.value) : {};
+            for (const key of unknown) value[key] = saved[key] ?? value[key];
         }
         if (value.enabled && value.cachedMode !== 'any' && !value.cachedIndicator.replace(/[\uFE0E\uFE0F]/g, '').trim()) fail(400, 'Enter a cached indicator');
         await run('INSERT INTO user_settings(user_id,profile_id,auto_playback_json) VALUES(?,?,?) ON CONFLICT(user_id,profile_id) DO UPDATE SET auto_playback_json=excluded.auto_playback_json,updated_at=wadi_now()', req.user.id, req.params.id, JSON.stringify(value));

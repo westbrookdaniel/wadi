@@ -17,7 +17,7 @@ export const presetIds: PresetId[] = ['best', 'balanced', 'small']
 export const fineKeys = [
   ...presetKeys, 'codec', 'allowHdr', 'preferredAddon', 'cachedIndicator', 'excludeCam', 'allowUnknown', 'excludedWords',
   'recoveryAttempts', 'startupTimeoutSeconds', 'preferCompatible', 'learnSourceReliability',
-  'prefetchNext', 'preferBingeGroup', 'nextEpisodeLeadSeconds', 'ignoreStartSeconds', 'finishRemainingSeconds',
+  'prefetchNext', 'preferBingeGroup', 'nextEpisodeLeadSeconds', 'askStillWatching', 'ignoreStartSeconds', 'finishRemainingSeconds',
 ] as const satisfies Key[]
 export type FineKey = typeof fineKeys[number]
 
