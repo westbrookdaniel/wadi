@@ -12,11 +12,13 @@ import { WatchedButton } from './watch-state'
 
 export function MovieDetailPage({
   media,
+  detailsLoading,
   listAction,
   onBack,
   onPlay,
 }: {
   media: MediaPreview
+  detailsLoading?: boolean
   listAction?: React.ReactNode
   onBack: () => void
   onPlay: (stream: PlayableStream, target: PlaybackTarget) => void
@@ -29,6 +31,7 @@ export function MovieDetailPage({
   return (
     <DetailShell
       media={media}
+      detailsLoading={detailsLoading}
       onBack={onBack}
       sideLabel="Available streams"
       sideTitle="Streams"

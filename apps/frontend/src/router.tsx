@@ -11,8 +11,8 @@ import {
   useLocation,
   useNavigate,
 } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Suspense, useMemo, useState } from 'react'
 import { openExternalPlayback, externalPlayers } from '@/features/media/detail/external-players'
 import { getStreamUrl } from '@/features/media/detail/stream-playback'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
@@ -20,32 +20,43 @@ import { Button } from '@/components/ui/button'
 import { SettingsSelect } from '@/components/ui/settings-select'
 import { readPlaybackSession, savePlaybackSession } from '@/features/media/detail/playback-session'
 
-import { metaQuery, playbackPreferencesQuery } from '@/api/queries'
+import { episodesQuery, metaQuery, playbackPreferencesQuery, queryKeys } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 import { AppShell } from '@/features/app-shell/app-shell'
 import type { NavPath } from '@/features/app-shell/nav-items'
+import { LoadingState } from '@/components/status'
 import { ProtectedRoute } from '@/features/app-shell/protected-route'
-import { AccountSettingsPage, AddAddonPage, ProfileSettingsPage } from '@/features/app-shell/settings-page'
 import { AuthPage } from '@/features/auth/auth-pages'
-import { DiscoverPage } from '@/features/catalog/discover-page'
 import { discoverSearchSchema } from '@/features/catalog/discover'
 import { HomePage } from '@/features/catalog/home-page'
-import { SearchPage } from '@/features/catalog/search-page'
-import {
-  DetailShellSkeleton,
-  MediaDetailPage,
-  StreamPlaybackPage,
-  type PlaybackTarget,
-  type PlayableStream,
-} from '@/features/media/detail'
+import { DetailShellSkeleton } from '@/features/media/detail/detail-skeleton'
+import { StreamPlaybackPage } from '@/features/media/detail/stream-playback-page'
+import type { PlaybackTarget, PlayableStream } from '@/features/media/detail'
 import {
   nextSeriesSearchState,
   preferredEpisodeIdFromSearch,
   type SeriesSearchState,
 } from '@/features/media/detail/series-url-state'
-import { WatchlistsPage } from '@/features/watchlists/watchlists-page'
 import { WatchlistAddButton } from '@/features/watchlists/watchlist-add-button'
+import { lazyPage } from '@/lib/lazy-page'
 import { useAppStore } from '@/store/app-store'
+
+// Home, sign-in and the app frame load first. These follow while the browser is idle.
+// StreamPlaybackPage is not one of them: its opening screen must be the first thing shown, and it loads the player itself.
+const MediaDetailPage = lazyPage(() => import('@/features/media/detail').then(module => module.MediaDetailPage))
+const SearchPage = lazyPage(() => import('@/features/catalog/search-page').then(module => module.SearchPage))
+const DiscoverPage = lazyPage(() => import('@/features/catalog/discover-page').then(module => module.DiscoverPage))
+const WatchlistsPage = lazyPage(() => import('@/features/watchlists/watchlists-page').then(module => module.WatchlistsPage))
+const ProfileSettingsPage = lazyPage(() => import('@/features/app-shell/settings-page').then(module => module.ProfileSettingsPage))
+const AccountSettingsPage = lazyPage(() => import('@/features/app-shell/settings-page').then(module => module.AccountSettingsPage))
+const AddAddonPage = lazyPage(() => import('@/features/app-shell/settings-page').then(module => module.AddAddonPage))
+
+export async function preloadPages() {
+  for (const page of [MediaDetailPage, SearchPage, DiscoverPage, WatchlistsPage, ProfileSettingsPage]) {
+    // A failed preload is tried again when the page is opened.
+    await page.preload().catch(() => {})
+  }
+}
 
 const rootRoute = createRootRoute()
 
@@ -239,7 +250,7 @@ function AccountSettingsRoute({ view = "account" }: { view?: "account" | "plugin
           label="account settings page"
           onNavigate={(path) => navigate({ to: path })}
         >
-          <AccountSettingsPage user={user} view={view} />
+          {user ? <AccountSettingsPage user={user} view={view} /> : <LoadingState label="Loading account" />}
         </AppShell>
       )}
     </ProtectedRoute>
@@ -258,7 +269,12 @@ function BrowseRoute({
 }) {
   const navigate = useNavigate()
   const location = useLocation()
+  const queryClient = useQueryClient()
   const openMedia = (media: MediaPreview, preferredVideoId: string | null = null) => {
+    queryClient.setQueryData(queryKeys.openedMedia(media.type, media.id), { ...media, raw: { id: media.id, type: media.type, background: media.background } })
+    // Ask for the details with the click. Streams wait for the page, which knows what the viewer chose.
+    void queryClient.prefetchQuery(metaQuery(media.type, media.id))
+    if (media.type === 'series') void queryClient.prefetchQuery(episodesQuery(media.id, useAppStore.getState().activeProfileId))
     navigate({
       to: '/media/$type/$id',
       params: {
@@ -303,10 +319,19 @@ function MediaRoute() {
   const selectedPlaybackTarget = session?.target
   const routeMedia = useQuery(metaQuery(type, id, true))
   const selectedMedia = mediaPreviewFromParams(type, id)
-  const displayMedia = mediaPreviewFromMeta(selectedMedia, routeMedia.data) ?? selectedMedia
-  const isLoadingMediaDetails = routeMedia.isLoading && !routeMedia.data
+  const tvMode = useDeviceStore(state => state.tvMode)
+  // Show the card the viewer just opened while its metadata loads. TV mode moves focus once, after loading.
+  const queryClient = useQueryClient()
+  const opened = queryClient.getQueryData<MediaPreview>(queryKeys.openedMedia(type, id))
+  const displayMedia = mediaPreviewFromMeta(opened ?? selectedMedia, routeMedia.data) ?? opened ?? selectedMedia
+  const isLoadingMediaDetails = routeMedia.isLoading && (tvMode || !opened)
+  const detailsLoading = routeMedia.isFetching && (!routeMedia.data || 'partial' in routeMedia.data)
+  // Joins the request already under way, so a title saved early is stored with everything the addon says about it.
+  const loadDetails = () => queryClient.fetchQuery(metaQuery(type, id)).then(data => mediaPreviewFromMeta(displayMedia, data) ?? displayMedia, () => displayMedia)
   const backPath = browsePath(from?.split('?')[0])
   const backSearch = backPath === '/discover' ? discoverSearchSchema.parse(defaultParseSearch(from?.includes('?') ? from.slice(from.indexOf('?')) : '')) : undefined
+
+  const detailSkeleton = <DetailShellSkeleton onBack={() => navigate({ to: backPath, search: backSearch })} />
 
   const playStream = (stream: PlayableStream, target: PlaybackTarget) => {
     externalLaunch.dismiss()
@@ -380,18 +405,17 @@ function MediaRoute() {
                 void navigate({ to: '/media/$type/$id', params: { type, id }, search: previous => ({ ...previous, playback: undefined, manual: true }), replace: true })
               }}
             />
-          ) : isLoadingMediaDetails ? (
-            <DetailShellSkeleton onBack={() => navigate({ to: backPath, search: backSearch })} />
-          ) : (
-            <MediaDetailPage
+          ) : isLoadingMediaDetails ? detailSkeleton : (
+            <Suspense fallback={detailSkeleton}><MediaDetailPage
               media={displayMedia}
+              detailsLoading={detailsLoading}
               preferredVideoId={preferredEpisodeIdFromSearch({ episode, videoId })}
               preferredSeason={season}
               onSeriesSelectionChange={updateSeriesSelection}
               onBack={() => navigate({ to: backPath, search: backSearch })}
               onPlay={playStream}
-              listAction={<WatchlistAddButton media={displayMedia} />}
-            />
+              listAction={<WatchlistAddButton media={displayMedia} loadDetails={detailsLoading ? loadDetails : undefined} />}
+            /></Suspense>
           )}
         </AppShell>
       )}

@@ -1,16 +1,16 @@
 import type { MediaPreview } from '@/api/types'
 
-import { DetailShellSkeleton } from './detail-shell'
 import { MovieDetailPage } from './movie-detail'
 import { SeriesDetailPage } from './series-detail'
 import { StreamPlaybackPage } from './stream-playback-page'
 import type { PlaybackTarget, PlayableStream } from './types'
 
 export type { PlaybackTarget, PlayableStream }
-export { DetailShellSkeleton, StreamPlaybackPage }
+export { StreamPlaybackPage }
 
 export function MediaDetailPage({
   media,
+  detailsLoading,
   listAction,
   preferredVideoId,
   preferredSeason,
@@ -19,6 +19,7 @@ export function MediaDetailPage({
   onPlay,
 }: {
   media: MediaPreview | null
+  detailsLoading?: boolean
   listAction?: React.ReactNode
   preferredVideoId?: string | null
   preferredSeason?: string
@@ -38,6 +39,7 @@ export function MediaDetailPage({
       <SeriesDetailPage
         key={media.id}
         media={media}
+        detailsLoading={detailsLoading}
         listAction={listAction}
         preferredVideoId={preferredVideoId}
         preferredSeason={preferredSeason}
@@ -48,5 +50,5 @@ export function MediaDetailPage({
     )
   }
 
-  return <MovieDetailPage key={`${media.type}:${media.id}`} media={media} listAction={listAction} onBack={onBack} onPlay={onPlay} />
+  return <MovieDetailPage key={`${media.type}:${media.id}`} media={media} detailsLoading={detailsLoading} listAction={listAction} onBack={onBack} onPlay={onPlay} />
 }

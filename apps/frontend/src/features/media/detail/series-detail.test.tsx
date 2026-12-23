@@ -14,6 +14,7 @@ import {
   seasonValue,
   uniqueSeasons,
 } from "./episode-labels";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { SeriesDetailPage } from "./series-detail";
 
 const apiRequestMock = vi.fn();
@@ -246,3 +247,18 @@ it('keeps the linked provider ID selected after duplicate episodes merge', async
     expect(screen.getByText('Merged premiere')).toBeInTheDocument()
   } finally { page.unmount(); useAppStore.getState().setActiveProfileId(null) }
 })
+
+describe("SeriesDetailPage opened from a card", () => {
+  it("says it is loading, not that there are no episodes, until the metadata arrives", async () => {
+    apiRequestMock.mockImplementation((path: string) => path.startsWith("/api/episodes/") ? Promise.resolve({ media_type: "series", media_id: "series-1", stale: true, items: [], sources: [] }) : new Promise(() => {}));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = (media: MediaPreview, detailsLoading: boolean) => <QueryClientProvider client={client}><TooltipProvider><SeriesDetailPage media={media} detailsLoading={detailsLoading} onBack={() => {}} onPlay={() => {}} /></TooltipProvider></QueryClientProvider>;
+    const view = render(page({ id: "series-1", type: "series", name: "Series One", raw: {} }, true));
+    expect(screen.getByRole("heading", { name: "Series One" })).toBeInTheDocument();
+    expect(await screen.findByRole("status", { name: "Loading episodes" })).toBeInTheDocument();
+    expect(screen.queryByText(/No episodes returned|No description available/)).not.toBeInTheDocument();
+    view.rerender(page(createMedia(), false));
+    expect(await screen.findByText("Pilot")).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading episodes" })).not.toBeInTheDocument();
+  });
+});

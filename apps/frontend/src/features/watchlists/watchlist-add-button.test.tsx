@@ -27,7 +27,7 @@ vi.mock('@/api/client', () => ({
   },
 }))
 
-function renderButton(media: MediaPreview) {
+function renderButton(media: MediaPreview, loadDetails?: () => Promise<MediaPreview>) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -37,7 +37,7 @@ function renderButton(media: MediaPreview) {
   return render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <WatchlistAddButton media={media} />
+        <WatchlistAddButton media={media} loadDetails={loadDetails} />
       </TooltipProvider>
     </QueryClientProvider>,
   )
@@ -107,5 +107,20 @@ describe('WatchlistAddButton', () => {
         expect.objectContaining({ method: 'POST' }),
       )
     })
+  })
+
+  it('stores the full details when a title is saved before they have loaded', async () => {
+    const list = { id: 'saved-list', name: 'Saved', is_default: true, description: null }
+    apiRequestMock.mockReset().mockImplementation((path: string, options?: { method?: string }) => Promise.resolve(options?.method ? { id: 'item' } : { items: path === '/api/lists' ? [list] : [] }))
+    const card = { id: 'tt123', type: 'movie', name: 'Arrival', raw: { id: 'tt123' } }
+    let loaded: (media: MediaPreview) => void = () => {}
+    renderButton(card, () => new Promise(resolve => { loaded = resolve }))
+    const save = await screen.findByRole('button', { name: 'Save to Saved' })
+    await waitFor(() => expect(save).toBeEnabled())
+    await userEvent.click(save)
+    expect(save).toBeDisabled()
+    expect(apiRequestMock).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'POST' }))
+    loaded({ ...card, raw: { id: 'tt123', cast: ['Someone'] } })
+    await waitFor(() => expect(apiRequestMock).toHaveBeenCalledWith('/api/lists/saved-list/items', expect.objectContaining({ body: expect.objectContaining({ meta: { id: 'tt123', cast: ['Someone'] } }) })))
   })
 })
