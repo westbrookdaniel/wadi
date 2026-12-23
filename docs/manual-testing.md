@@ -4,7 +4,8 @@ The desktop development build and sign-in window were opened, and the web login 
 
 ## Hosted API and data
 
-- Apply the schema and create an account, then login/logout and reconnect desktop through the browser.
+- Apply the schema and create the first account (no invite needed, becomes the admin), then login/logout and reconnect desktop through the browser.
+- As the admin, make an invite and join with it from a private window. Check that a second person is refused once it is used up, that a wrong email is refused on an invite for certain people, and that turning a link off stops someone who has not entered their email code yet. A member must not see **Invite someone**.
 - Import a copy of the old SQLite database into an empty Postgres database. Check profiles, addons, lists, settings and resume positions.
 - Confirm different users/profiles cannot access one another's data. Delete/select profiles and reorder addons.
 - Try expired, replayed and incorrect-verifier desktop sign-in codes. Only a fresh matching code should establish a session.
