@@ -40,7 +40,7 @@ export const settings = {
   hdr: { page: 'playback/fine-tuning', label: 'HDR and Dolby Vision', words: 'allow hdr10 dv' },
   'preferred-addon': { page: 'playback/fine-tuning', label: 'Preferred addon', words: 'preferred provider plugin' },
   'cached-mode': { page: 'playback/fine-tuning', label: 'Sources that start right away', words: 'cached streams prefer cached only debrid instant' },
-  'cached-indicator': { page: 'playback/fine-tuning', label: 'How to spot them', words: 'cached indicator symbol emoji marker ⚡ start right away' },
+  'cached-indicator': { page: 'playback/fine-tuning', label: 'How to spot them', words: 'cached indicator symbol emoji marker ⚡ start right away automatic' },
   'skip-cam': { page: 'playback/fine-tuning', label: 'Skip camera recordings', words: 'avoid cam telesync ts' },
   'missing-details': { page: 'playback/fine-tuning', label: 'Allow sources with missing details', words: 'unknown resolution size hdr' },
   'words-to-avoid': { page: 'playback/fine-tuning', label: 'Words to avoid', words: 'exclude words filter block dubbed sample' },

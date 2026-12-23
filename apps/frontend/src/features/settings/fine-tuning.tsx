@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { addonsQuery } from '@/api/queries'
 import { toast } from '@/components/ui/toast-context'
+import { AUTOMATIC_MARKER, isAutomatic } from '@/features/media/detail/starts-right-away'
 import { TYPING_DELAY } from '@/lib/autosave'
 import { useSourceHistory } from '@/store/source-history'
 import type { AutoPlaybackSettings } from '@/store/auto-playback'
@@ -8,7 +9,7 @@ import { ActionButton, AmountSelect, PageHeader, Section, SettingRow, Slider, Sw
 import { PlaybackReady } from './playback-settings'
 import { changedKeys, currentPreset, presets, resetKeys, resolutionLabel, type FineKey } from './presets'
 import type { SettingId } from './settings-index'
-import { isBlank, seconds, usePlaybackForm } from './use-playback-form'
+import { seconds, usePlaybackForm } from './use-playback-form'
 
 const back = { to: '/settings/playback', label: 'Playback' } as const
 export function FineTuning() {
@@ -34,7 +35,7 @@ function FineTuningForm() {
       action={changed.length ? <ActionButton onClick={() => update('reset', current => resetKeys(current, changedKeys(current)))}>Reset {changed.length} change{changed.length === 1 ? '' : 's'}</ActionButton> : null} />
 
     <Section title="Choosing a source">
-      {toggle('pick-for-me', 'enabled', 'Waits for your addons, then puts the best match first')}
+      {toggle('pick-for-me', 'enabled', 'Puts the best match first. The choices below decide which that is.')}
       <SettingRow {...row('preferred-resolution', 'preferredResolution')}>{resolutions('preferredResolution')}</SettingRow>
       <SettingRow {...row('highest-resolution', 'maxResolution')}>{resolutions('maxResolution')}</SettingRow>
       <SettingRow {...row('resolution-weight', 'qualityWeight')}><Slider value={settings.qualityWeight} format={percent} onChange={set('qualityWeight', TYPING_DELAY)} /></SettingRow>
@@ -43,9 +44,9 @@ function FineTuningForm() {
       <SettingRow {...row('video-format', 'codec')}><ValueSelect value={settings.codec} onChange={value => { if (value === 'any' || value === 'H.264' || value === 'HEVC' || value === 'AV1') set('codec')(value) }} options={[['any', 'Any'], ['H.264', 'H.264'], ['HEVC', 'HEVC'], ['AV1', 'AV1']]} /></SettingRow>
       {toggle('hdr', 'allowHdr')}
       <SettingRow {...row('preferred-addon', 'preferredAddon')}><ValueSelect value={settings.preferredAddon} onChange={set('preferredAddon')} options={[['', 'None'], ...(addons.data ?? []).map(addon => [addon.id, addon.manifest.name ?? addon.source_url] as const), ...(settings.preferredAddon && !known ? [[settings.preferredAddon, addons.data ? 'A removed addon' : 'Loading…'] as const] : [])]} /></SettingRow>
-      <SettingRow id="cached-mode" dense><ValueSelect value={settings.cachedMode} onChange={value => { if (value === 'any' || value === 'prefer' || value === 'only') update('cached', current => ({ ...current, cachedMode: value, cachedIndicator: isBlank(current.cachedIndicator) ? '⚡' : current.cachedIndicator })) }} options={[['any', 'No preference'], ['prefer', 'Pick these first'], ['only', 'Only these']]} /></SettingRow>
-      <SettingRow {...row('cached-indicator', 'cachedIndicator')} help="The symbol or text your addon puts in a source’s name or description">
-        <TextControl className="w-28 text-right" maxLength={80} placeholder="⚡ or [cached]" value={settings.cachedIndicator} onChange={value => set('cachedIndicator', TYPING_DELAY)(value)} problem={text => settings.cachedMode !== 'any' && isBlank(text) ? 'Enter a symbol, or choose No preference above.' : null} />
+      <SettingRow id="cached-mode" dense><ValueSelect value={settings.cachedMode} onChange={value => { if (value === 'any' || value === 'prefer' || value === 'only') update('cached', current => ({ ...current, cachedMode: value })) }} options={[['any', 'No preference'], ['prefer', 'Pick these first'], ['only', 'Only these']]} /></SettingRow>
+      <SettingRow {...row('cached-indicator', 'cachedIndicator')} help="Wadi knows what common addons write. Enter a symbol or word only if yours has its own.">
+        <TextControl className="w-28 text-right" maxLength={80} placeholder="Automatic" value={isAutomatic(settings.cachedIndicator) ? '' : settings.cachedIndicator} onChange={value => set('cachedIndicator', TYPING_DELAY)(isAutomatic(value) ? AUTOMATIC_MARKER : value)} />
       </SettingRow>
       {toggle('skip-cam', 'excludeCam')}
       {toggle('missing-details', 'allowUnknown', 'When resolution, size or HDR isn’t listed')}

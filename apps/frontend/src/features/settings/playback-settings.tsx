@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { introDbPreferencesQuery, updateIntroDbPreferences } from '@/api/introdb'
+import { AUTOMATIC_MARKER, isAutomatic } from '@/features/media/detail/starts-right-away'
 import { useAutosave } from '@/lib/autosave'
 import { useAppStore } from '@/store/app-store'
 import { usePlaybackDefaults } from '@/store/use-playback-defaults'
 import { LinkRow, LoadError, PageHeader, Section, Segmented, SettingRow, SettingsLoading, Switch, ValueSelect } from './controls'
 import { changedKeys, choosePreset, currentPreset, pictureSummary, presetIds, presets } from './presets'
-import { isBlank, seconds, usePlaybackForm } from './use-playback-form'
+import { seconds, usePlaybackForm } from './use-playback-form'
 
 const languages = [['any', 'Any'], ['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['ja', 'Japanese'], ['hi', 'Hindi'], ['it', 'Italian']] as const
 
@@ -26,7 +27,7 @@ function PlaybackForm() {
   const { settings, update } = usePlaybackForm()
   const changed = changedKeys(settings).length, preset = currentPreset(settings)
   const nextValue = settings.autoplayNext ? String(settings.countdownSeconds) : 'off'
-  const symbol = isBlank(settings.cachedIndicator) ? '⚡' : settings.cachedIndicator
+  const own = isAutomatic(settings.cachedIndicator) ? null : settings.cachedIndicator
   const language = languages.find(([value]) => value === settings.language)?.[1] ?? settings.language
   return <>
     <Section id="picture" title="Picture" className="mb-0 border-b border-border pb-4">
@@ -37,8 +38,9 @@ function PlaybackForm() {
       <SettingRow id="audio-language" help={settings.language === 'any' ? 'English subtitles turn on when the audio isn’t English.' : `Prefers sources that list ${language}. English subtitles still turn on when the audio isn’t English.`}>
         <ValueSelect value={settings.language} onChange={value => update('language', { language: value })} options={languages.some(([value]) => value === settings.language) ? languages : [...languages, [settings.language, settings.language]]} />
       </SettingRow>
-      <SettingRow id="start-right-away" help={settings.cachedMode === 'only' ? `Wadi only picks sources marked ${symbol}` : settings.cachedMode === 'prefer' ? `Off, but sources marked ${symbol} are picked first` : `Only picks ones your addons mark ${symbol}`}>
-        <Switch checked={settings.cachedMode === 'only'} onChange={only => update('cached', current => ({ ...current, cachedMode: only ? 'only' : 'any', cachedIndicator: isBlank(current.cachedIndicator) ? '⚡' : current.cachedIndicator }))} />
+      <SettingRow id="start-right-away" help={own ? settings.cachedMode === 'only' ? `Wadi only picks sources marked ${own}` : settings.cachedMode === 'prefer' ? `Off, but sources marked ${own} are picked first` : `Only picks ones your addons mark ${own}`
+        : settings.cachedMode === 'prefer' ? 'Off, but the ones that do are picked first' : 'Skips ones that have to download first. When an addon never says, its sources still count.'}>
+        <Switch checked={settings.cachedMode === 'only'} onChange={only => update('cached', current => ({ ...current, cachedMode: only ? 'only' : 'any', cachedIndicator: isAutomatic(current.cachedIndicator) ? AUTOMATIC_MARKER : current.cachedIndicator }))} />
       </SettingRow>
       <SettingRow id="switch-sources" help="Keeps your place and tries the next best match"><Switch checked={settings.autoRecover} onChange={autoRecover => update('recover', { autoRecover })} /></SettingRow>
       <SettingRow id="next-episode" help={`${settings.preferBingeGroup ? 'Stays on the same release when it can. ' : ''}Only when videos play in Wadi.`}>
