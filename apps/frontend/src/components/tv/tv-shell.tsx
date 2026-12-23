@@ -9,7 +9,7 @@ export function TvShell({ children, activePath, pageKey, label, hideNavigation, 
   return <div className="tv-shell dark">
     {!hideNavigation ? <nav className="tv-rail" aria-label="Primary navigation" data-tv-region="navigation">
       <span className="tv-wordmark">wadi</span>
-      {navItems.map(({ path, label: name, icon: Icon }) => <button type="button" key={path}
+      {navItems.filter(item => item.path !== '/channels').map(({ path, label: name, icon: Icon }) => <button type="button" key={path}
         data-tv-home={path === '/home' ? '' : undefined} aria-current={activePath === path ? 'page' : undefined} onClick={() => onNavigate(path)}>
         <Icon aria-hidden="true" /><span>{name}</span>
       </button>)}

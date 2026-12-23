@@ -62,6 +62,7 @@ export function readPlaybackSession(key: string | undefined, type: string, id: s
 type Checkpoint = { position: number; updatedAt: number; recordedAt?: number }
 const checkpointSchema = z.object({ position: z.number().finite().nonnegative(), updatedAt: z.number().finite().nonnegative(), recordedAt: z.number().finite().nonnegative().optional() })
 export function savePlaybackPosition(target: PlaybackTarget, position: number, updatedAt?: number) {
+  if (target.channel) return undefined
   const checkpoint = checkpointSchema.safeParse({ position, updatedAt: updatedAt ?? Math.max(Date.now(), (readCheckpoint(target)?.updatedAt ?? 0) + 1) })
   if (!checkpoint.success) return undefined
   writeCheckpoint(target, { ...checkpoint.data, recordedAt: checkpoint.data.updatedAt })

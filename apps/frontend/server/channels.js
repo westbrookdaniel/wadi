@@ -80,7 +80,7 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
   const watchedMark = lanes => digest(lanes.flatMap(lane => lane.shows.map(show => [show.key, show.episodes.filter(item => item.watched).map(item => item.video)])));
   const describe = (schedule, before, resolved) => {
     const names = {};
-    for (const { key } of schedule.items) names[key] ??= resolved.has(key) ? (({ type, id, name, poster, background, releaseInfo }) => ({ type, id, name, poster, background, releaseInfo }))(resolved.get(key)) : before?.[key];
+    for (const { key } of schedule.items) names[key] ??= resolved.has(key) ? (({ type, id, name, poster, background, releaseInfo, description }) => ({ type, id, name, poster, background, releaseInfo, description }))(resolved.get(key)) : before?.[key];
     return names;
   };
   const followsProgress = config => config.order === 'upTo' || config.slots.some(slot => slot.order === 'upTo');
@@ -199,7 +199,7 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
       const { key: titleKey, seconds: length, start, video, at: _at, left: _left, lane, ...rest } = item, title = record.names[titleKey] ?? {};
       return { ...rest, ...(lane === 'main' ? {} : { slot: lane }), video: video ?? null, start: start + shift, end: start + shift + length, media: title };
     });
-    return { id, kind, forYou: key === FOR_YOU && kind === 'ready', number, name, colour, mode: config.mode, order: config.order, items, pending: record ? record.pending ?? 0 : null };
+    return { id, kind, forYou: key === FOR_YOU && kind === 'ready', number, name, colour, mode: config.mode, order: config.order, position: record?.hold?.position ?? null, items, pending: record ? record.pending ?? 0 : null };
   }
   const present = async (user, channels, ready, pending = 0) => ({ now: seconds(), ready, pending, channels: channels.map(channel => view(channel)) });
 
@@ -294,7 +294,7 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
       await db.run("UPDATE channels SET kind='own',config_json=?,updated_at=? WHERE id=?", JSON.stringify({ ...channel.config, timeZone: zone }), now, channel.id);
       return res.json(view(await build(req.user, await own(req.user, channel.id))));
     }
-    const names = channel.record?.names ?? {}, sources = [...new Set(channel.record?.schedule.items.map(item => item.key))].map(key => names[key]).filter(Boolean);
+    const names = channel.record?.names ?? {}, sources = [...new Set(channel.record?.schedule.items.map(item => item.key))].flatMap(key => names[key] ? [names[key]] : []);
     if (!sources.length) fail(400, 'There is nothing on this channel to keep yet');
     const id = randomUUID(), taken = new Set((await all(req.user, true)).map(item => item.number));
     if ((await all(req.user, false)).length >= MAX_CHANNELS) fail(400, `You can have up to ${MAX_CHANNELS} channels`);

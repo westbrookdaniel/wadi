@@ -56,7 +56,7 @@ export function channelTitles({ db, titles, userAddons, clock = Date.now }) {
     for (const title of unique) {
       const key = keyOf(title.type, title.id), row = saved.facts.get(key);
       const facts = row?.facts_json ? JSON.parse(row.facts_json) : null;
-      const base = { key, type: title.type, id: title.id, name: facts?.name ?? title.name, poster: facts?.poster ?? title.poster, background: facts?.background ?? title.background, releaseInfo: facts?.releaseInfo ?? title.releaseInfo };
+      const base = { key, type: title.type, id: title.id, name: facts?.name ?? title.name, poster: facts?.poster ?? title.poster, background: facts?.background ?? title.background, releaseInfo: facts?.releaseInfo ?? title.releaseInfo, description: facts?.description?.slice(0, 220) };
       const art = base.background ?? base.poster;
       const states = watched.get(title.id) ?? [];
       if (title.type === 'movie') {

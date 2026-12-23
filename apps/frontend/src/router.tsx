@@ -49,6 +49,8 @@ const DiscoverPage = lazyPage(() => import('@/features/catalog/discover-page').t
 const WatchlistsPage = lazyPage(() => import('@/features/watchlists/watchlists-page').then(module => module.WatchlistsPage))
 const ProfileSettingsPage = lazyPage(() => import('@/features/app-shell/settings-page').then(module => module.ProfileSettingsPage))
 const AccountSettingsPage = lazyPage(() => import('@/features/app-shell/settings-page').then(module => module.AccountSettingsPage))
+// Only for those who open it: not preloaded, so other pages carry none of it.
+const ChannelsArea = lazyPage(() => import('@/features/channels/channels-area').then(module => module.ChannelsArea))
 const AddAddonPage = lazyPage(() => import('@/features/app-shell/settings-page').then(module => module.AddAddonPage))
 
 export async function preloadPages() {
@@ -132,6 +134,23 @@ function DiscoverRoute() {
   return <BrowseRoute label="Discover page">{openMedia => <DiscoverPage search={search} onChange={change} onOpenMedia={openMedia} />}</BrowseRoute>
 }
 
+// The page is rebuilt when the path changes, so moving between channels or into time slots only changes the search.
+type ChannelsSearch = { channel?: string; start?: true; slots?: true }
+const channelsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/channels', component: () => <ChannelsRoute /> })
+const channelRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/channels/$',
+  validateSearch: (search: Record<string, unknown>): ChannelsSearch => ({ channel: typeof search.channel === 'string' ? search.channel : undefined, start: search.start === true || undefined, slots: search.slots === true || undefined }),
+  component: () => <ChannelsRoute path={channelRoute.useParams()._splat} search={channelRoute.useSearch()} />,
+})
+function ChannelsRoute({ path = '', search = {} }: { path?: string; search?: ChannelsSearch }) {
+  const navigate = useNavigate()
+  const openMedia = useOpenMedia()
+  return <ProtectedRoute>{() => <AppShell activePath="/channels" hideNavigation={path === 'watch'} className="channels-page p-0 max-[800px]:p-0" label="channels page" onNavigate={to => navigate({ to })}>
+    <ChannelsArea path={path} {...search} onOpenMedia={openMedia} />
+  </AppShell>}</ProtectedRoute>
+}
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -178,6 +197,8 @@ const routeTree = rootRoute.addChildren([
   searchRoute,
   watchlistsRoute,
   discoverRoute,
+  channelsRoute,
+  channelRoute,
   moviesRoute,
   seriesRoute,
   settingsRoute,
@@ -268,20 +289,11 @@ function AccountSettingsRoute({ view = "account" }: { view?: "account" | "plugin
   )
 }
 
-function BrowseRoute({
-  children,
-  label,
-}: {
-  children: (
-    openMedia: (media: MediaPreview, preferredVideoId?: string | null) => void,
-    navigate: ReturnType<typeof useNavigate>,
-  ) => React.ReactNode
-  label: string
-}) {
+/** Opens a title's page from a card: its name and artwork show at once, and its details are asked for with the click. */
+function useOpenMedia() {
   const navigate = useNavigate()
-  const location = useLocation()
   const queryClient = useQueryClient()
-  const openMedia = (media: MediaPreview, preferredVideoId: string | null = null) => {
+  return (media: MediaPreview, preferredVideoId: string | null = null) => {
     queryClient.setQueryData(queryKeys.openedMedia(media.type, media.id), { ...media, raw: { id: media.id, type: media.type, background: media.background } })
     // Ask for the details with the click. Streams wait for the page, which knows what the viewer chose.
     void queryClient.prefetchQuery(metaQuery(media.type, media.id))
@@ -302,6 +314,21 @@ function BrowseRoute({
       },
     })
   }
+}
+
+function BrowseRoute({
+  children,
+  label,
+}: {
+  children: (
+    openMedia: (media: MediaPreview, preferredVideoId?: string | null) => void,
+    navigate: ReturnType<typeof useNavigate>,
+  ) => React.ReactNode
+  label: string
+}) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const openMedia = useOpenMedia()
 
   return (
     <ProtectedRoute>
@@ -500,6 +527,7 @@ function browsePath(path: string | undefined): NavPath {
   return path === '/search' ||
     path === '/watchlists' ||
     path === '/discover' ||
+    path === '/channels' ||
     path === '/settings'
     ? path
     : '/home'

@@ -1,0 +1,222 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { ArrowLeft, Radio, RotateCcw, Tv } from 'lucide-react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+
+import { Artwork } from '@/components/artwork'
+import { ErrorState } from '@/components/status'
+import { Button } from '@/components/ui/button'
+import { rankStreams } from '@/features/media/detail/auto-pick'
+import { ChannelPlaybackContext, type ChannelPlayer } from '@/features/media/detail/player/channel-playback'
+import type { PlayableStream, PlaybackTarget } from '@/features/media/detail/types'
+import { useSourceRanking } from '@/features/media/detail/use-source-ranking'
+import { useStreams } from '@/features/media/detail/use-streams'
+import { cn } from '@/lib/utils'
+import { usePlaybackDefaults } from '@/store/use-playback-defaults'
+
+import { clockTime, lineup, onNow, programmeLine, reportPlaying, toMedia, updateGuide, useGuide, useNow, type Channel, type Programme } from './channels'
+import { useChannelSurfing } from './use-channel-surfing'
+import { useProgrammeReports } from './use-programme-reports'
+
+const MediaPlayerPage = lazy(() => import('@/features/media/detail/player').then(module => ({ default: module.MediaPlayerPage })))
+/** A channel draws its own opening screen. */
+const ignoreOpening = () => {}
+const unixTime = () => Date.now() / 1000
+/** One attempt at one programme. `live` joins it where the channel is; otherwise it plays from the beginning. */
+type Tuned = { channel: string; item: Programme; live: boolean; attempt: number }
+
+export function WatchPage({ id, startOver, onTuned, onBack }: { id: string; startOver: boolean; onTuned: (id: string) => void; onBack: () => void }) {
+  const client = useQueryClient()
+  const { guide, error, refresh } = useGuide()
+  const channels = useMemo(() => (guide?.channels ?? []).filter(channel => channel.items.length), [guide])
+  const [tuned, setTuned] = useState<Tuned | null>(null)
+  const tune = useCallback((channelId: string, live = true) => {
+    const channel = channels.find(entry => entry.id === channelId), item = channel && onNow(channel, unixTime())
+    if (item) setTuned(current => ({ channel: channelId, item, live, attempt: (current?.attempt ?? 0) + 1 }))
+  }, [channels])
+  // Opening the page is a deliberate choice, so the first channel starts straight away.
+  if (!tuned && channels.some(channel => channel.id === id && onNow(channel, unixTime()))) tune(id, !startOver)
+  const surfing = useChannelSurfing(channels, tuned?.channel ?? id, channelId => { tune(channelId); onTuned(channelId) })
+  const channel = channels.find(entry => entry.id === tuned?.channel)
+
+  const next = useCallback(async (finished: boolean) => {
+    if (!tuned) return
+    let current = channel
+    if (channel?.mode === 'waits') {
+      // It only moves on once the programme is over, so the server has to hear about it first.
+      current = await reportPlaying(tuned.channel, { item: tuned.item.id, position: 0, ended: true }).catch(() => undefined)
+      if (current) updateGuide(client, current)
+    }
+    const items = current ? lineup(current, unixTime()) : []
+    const following = channel?.mode === 'waits' ? items[0] : items.find(item => item.id > tuned.item.id)
+    if (following) setTuned(previous => previous && ({ ...previous, item: following, live: false, attempt: previous.attempt + 1 }))
+    else if (finished) onBack()
+    if (items.length < 4) refresh()
+  }, [channel, client, onBack, refresh, tuned])
+
+  if (error && !guide) return <div className="grid min-h-dvh content-center gap-4 p-6"><ErrorState error={error} onRetry={() => void refresh()} /><Button variant="secondary" className="justify-self-start" onClick={onBack}>Back to the guide</Button></div>
+  const shared = { channels, surfing, onBack, onNext: next, onRetry: () => tuned && setTuned({ ...tuned, attempt: tuned.attempt + 1 }), onLive: () => tuned && tune(tuned.channel) }
+  if (!tuned || !channel) return <Screen>
+    <Cover title={guide ? 'Nothing on this channel yet' : 'Opening the guide…'} onBack={onBack} />
+    {guide ? <ChannelList {...shared} open /> : null}
+  </Screen>
+  return <TunedProgramme key={tuned.attempt} tuned={tuned} channel={channel} {...shared} />
+}
+
+type Shared = {
+  channels: Channel[]; surfing: ReturnType<typeof useChannelSurfing>
+  onBack: () => void; onNext: (finished: boolean) => Promise<void>; onRetry: () => void; onLive: () => void
+}
+
+function TunedProgramme({ tuned, channel, ...shared }: Shared & { tuned: Tuned; channel: Channel }) {
+  const { item } = tuned
+  const target = useMemo<PlaybackTarget>(() => {
+    const [, season, episode] = /^S(\d+) E(\d+)$/.exec(item.label ?? '') ?? []
+    return { mediaType: item.media.type, mediaId: item.media.id, videoId: item.video, channel: true, episodeContext: item.video ? { season: season ? Number(season) : null, episode: episode ? Number(episode) : null, title: item.title ?? '' } : null }
+  }, [item])
+  const { settings, ready } = usePlaybackDefaults()
+  const context = useSourceRanking(target)
+  const streams = useStreams(target.mediaType, target.videoId ?? target.mediaId, ready)
+  const best = ready ? rankStreams(streams.data, settings, context).find(row => row.eligible)?.stream : undefined
+  const [patient, setPatient] = useState(true)
+  const [sourcesOpen, setSourcesOpen] = useState(false)
+  const waiting = Boolean(best) && streams.isFetching && patient
+  useEffect(() => {
+    if (!best) return
+    const timer = window.setTimeout(() => setPatient(false), 4000)
+    return () => window.clearTimeout(timer)
+  }, [Boolean(best)]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Where to join is decided when a source is ready, not when the search for one began.
+  const [playing, setPlaying] = useState<{ stream: PlayableStream; startAt: number } | null>(null)
+  if (!playing && best && !waiting) setPlaying({ stream: best, startAt: !tuned.live ? 0 : channel.mode === 'waits' ? channel.position ?? 0 : Math.max(0, unixTime() - item.start) })
+  const searched = ready && !streams.isFetching && (streams.isSuccess || streams.isError)
+
+  const { send, finish, markWatched } = useProgrammeReports(channel, item)
+  const { onNext } = shared
+  const goOn = useCallback(async () => { if (await finish()) await onNext(true) }, [finish, onNext])
+
+  if (!playing) return <Screen>
+    {searched && !best ? <Failure tuned={tuned} channel={channel} {...shared} /> : <Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} />}
+    <ChannelList {...shared} open={shared.surfing.listOpen} />
+  </Screen>
+  const playback = {
+    startAt: playing.startAt, onEnded: () => void goOn(),
+    render: (player: ChannelPlayer) => <Overlay player={player} tuned={tuned} channel={channel} startAt={playing.startAt} finishRemaining={settings.finishRemainingSeconds} send={send} onWatched={markWatched} onOver={goOn} {...shared} />,
+  }
+  return <ChannelPlaybackContext value={playback}>
+    <Suspense fallback={<Screen><Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} /></Screen>}>
+      <MediaPlayerPage sourcesOpen={sourcesOpen} onSourcesOpenChange={setSourcesOpen} onOpeningChange={ignoreOpening} media={toMedia(item.media)} stream={playing.stream} target={target} onBack={shared.onBack} />
+    </Suspense>
+  </ChannelPlaybackContext>
+}
+
+function Overlay({ player, tuned, channel, startAt, finishRemaining, send, onWatched, onOver, ...shared }: Shared & {
+  player: ChannelPlayer; tuned: Tuned; channel: Channel; startAt: number; finishRemaining: number
+  send: (body: { position: number; duration?: number }) => void; onWatched: () => void; onOver: () => void
+}) {
+  const now = useNow(5)
+  const { state, seek, controlsVisible, failed, casting } = player
+  const { item } = tuned
+  const { currentTime: position, duration } = state, ready = state.status === 'ready' && duration > 0
+
+  // The real length is known now. It corrects the timetable, and shows when the programme had already ended.
+  const measured = useRef(false)
+  useEffect(() => {
+    if (!ready || measured.current) return
+    measured.current = true
+    send({ position: Math.min(startAt, duration), duration })
+    if (startAt >= duration - 3) onOver()
+  }, [duration, onOver, ready, send, startAt])
+
+  // A TV does not say when a programme ends, only how far it is.
+  useEffect(() => { if (casting && ready && position >= duration - 1.5) onOver() }, [casting, duration, onOver, position, ready])
+  // Once it has been on screen, a change of source or a move to the TV keeps the picture.
+  const [begun, setBegun] = useState(false)
+  if (ready && !begun) setBegun(true)
+
+  // Only a waiting channel remembers a place, and it is the channel's place, not the title's.
+  const latest = useRef(0), saved = useRef(startAt)
+  useEffect(() => {
+    if (!ready) return
+    latest.current = position
+    if (channel.mode === 'waits' && Math.abs(position - saved.current) >= 15) { saved.current = position; send({ position }) }
+  }, [channel.mode, position, ready, send])
+  useEffect(() => () => { if (channel.mode === 'waits' && latest.current > 0 && Math.abs(latest.current - saved.current) >= 1) send({ position: latest.current }) }, [channel.mode, send])
+
+  // Reaching the end counts as watched if they saw at least half of it, however they came in.
+  const seen = useRef({ at: startAt, total: 0, done: false })
+  useEffect(() => {
+    if (!ready || seen.current.done) return
+    const step = position - seen.current.at
+    seen.current.at = position
+    if (step > 0 && step < 3) seen.current.total += step
+    if (position >= Math.max(duration / 2, duration - Math.max(finishRemaining, 3)) && seen.current.total >= duration / 2) { seen.current.done = true; onWatched() }
+  }, [duration, finishRemaining, onWatched, position, ready])
+
+  const next = lineup(channel, now).find(entry => entry.id > item.id)
+  const behind = channel.mode === 'going' && ready && now - item.start - position > 60
+  if (failed) return <><Failure tuned={tuned} channel={channel} {...shared} /><ChannelList {...shared} open={shared.surfing.listOpen} /></>
+  return <>
+    {!begun ? <Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} /> : null}
+    <ChannelList {...shared} open={shared.surfing.listOpen} />
+    {ready ? <div data-visible={controlsVisible} className="pointer-events-none absolute inset-x-6 bottom-[112px] z-[6] flex items-end justify-between gap-4 opacity-0 transition-opacity duration-200 data-[visible=false]:invisible data-[visible=true]:opacity-100 max-[620px]:inset-x-4 max-[620px]:bottom-[150px]">
+      <div className={cn('pointer-events-auto flex flex-wrap items-center gap-2', shared.surfing.listOpen && 'invisible')}>
+        <span className="mr-1 text-sm font-medium text-white/85 tabular-nums">{clockTime(now, { period: true })}</span>
+        <Button className="bg-white/15 text-white hover:bg-white/25" onClick={shared.surfing.openList}><Tv aria-hidden="true" /> Channels</Button>
+        {position > 20 ? <Button className="bg-white/15 text-white hover:bg-white/25" onClick={() => seek(0)}><RotateCcw aria-hidden="true" /> Start over</Button> : null}
+        {behind ? <Button className="bg-white/15 text-white hover:bg-white/25" onClick={() => now < item.end ? seek(Math.min(now - item.start, duration - 1)) : shared.onLive()}><Radio aria-hidden="true" /> Back to live</Button> : null}
+      </div>
+      {next ? <div className="flex min-w-0 items-center gap-4 text-right max-[620px]:hidden"><div className="min-w-0"><p className="text-sm text-white/65">{channel.mode === 'waits' || behind ? 'Next' : `Next at ${clockTime(next.start)}`}</p><p className="truncate font-medium">{next.media.name}</p></div><Artwork src={next.art ?? next.media.poster} className="h-[70px] w-[124px] shrink-0 rounded-lg" /></div> : null}
+    </div> : null}
+  </>
+}
+
+const Screen = ({ children }: { children: React.ReactNode }) => <div className="dark relative h-dvh overflow-hidden bg-black text-white">{children}</div>
+
+function BackButton({ onBack }: { onBack: () => void }) {
+  return <Button variant="ghost" size="icon-lg" type="button" aria-label="Back to the guide" onClick={onBack} className="player-top-controls absolute top-6 left-6 size-11 rounded-full bg-black/55 !p-0 text-white hover:bg-white/15 hover:text-white [&_svg]:size-[22px]"><ArrowLeft aria-hidden="true" /></Button>
+}
+
+function Cover({ channel, title, detail, note, onBack }: { channel?: Channel; title: string; detail?: string; note?: string; onBack: () => void }) {
+  return <div className="absolute inset-0 z-[6] grid place-content-center justify-items-center gap-2 bg-black px-6 text-center" role="status">
+    <BackButton onBack={onBack} />
+    {channel ? <p className="text-sm font-medium text-primary"><span className="mr-2 tabular-nums">{channel.number}</span>{channel.name}</p> : null}
+    <p className="text-3xl font-semibold tracking-tight">{title}</p>
+    {detail ? <p className="text-sm text-white/65">{detail}</p> : null}
+    {note ? <p className="mt-4 text-sm text-white/65">{note}</p> : null}
+  </div>
+}
+
+function Failure({ tuned, channel, surfing, onBack, onNext, onRetry }: Shared & { tuned: Tuned; channel: Channel }) {
+  const next = lineup(channel, unixTime()).find(entry => entry.id > tuned.item.id)
+  return <div className={cn('absolute inset-0 z-[6] grid place-content-center justify-items-center gap-3 bg-black/95 px-6 text-center', surfing.listOpen && 'min-[1100px]:pl-[560px]')} role="alert">
+    <BackButton onBack={onBack} />
+    <p className="text-2xl font-semibold tracking-tight">{tuned.item.media.name} can’t be played right now</p>
+    <p className="max-w-md text-sm leading-6 text-white/65">None of your addons gave a source that works for {tuned.item.label && tuned.item.video ? tuned.item.label : 'it'}.</p>
+    <div className="mt-3 flex flex-wrap justify-center gap-2.5">
+      {next ? <Button onClick={() => void onNext(false)}>Play {next.media.name} instead</Button> : null}
+      <Button variant="secondary" onClick={surfing.openList}>Another channel</Button>
+      <Button variant="ghost" onClick={onRetry}>Try again</Button>
+    </div>
+  </div>
+}
+
+function ChannelList({ channels, surfing, open }: Pick<Shared, 'channels' | 'surfing'> & { open: boolean }) {
+  const now = useNow(5)
+  const list = useRef<HTMLUListElement>(null)
+  const { highlighted } = surfing
+  useEffect(() => { if (open) list.current?.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'center' }) }, [highlighted, open])
+  if (!open) return null
+  return <nav aria-label="Channels" className="pointer-events-none absolute inset-y-0 left-0 z-[7] flex w-[min(600px,100%)] animate-in items-center bg-linear-to-r from-black/85 via-black/60 to-transparent pl-10 duration-150 fade-in-0 motion-reduce:animate-none max-[620px]:pl-3">
+    <ul ref={list} onPointerMove={surfing.openList} className="no-scrollbar pointer-events-auto grid max-h-[calc(100dvh-260px)] w-[488px] max-w-[calc(100%-12px)] gap-1.5 overflow-y-auto py-4 [mask-image:linear-gradient(transparent,black_20px,black_calc(100%-20px),transparent)]">
+      {channels.map(channel => {
+        const item = onNow(channel, now), active = channel.id === highlighted
+        return <li key={channel.id}><button type="button" aria-current={active ? 'true' : undefined} onClick={() => surfing.choose(channel.id)} className={cn('grid w-full grid-cols-[52px_1fr] items-center gap-x-5 rounded-xl px-6 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white max-[620px]:grid-cols-[36px_1fr] max-[620px]:gap-x-3 max-[620px]:px-3', active ? 'bg-[#f1f2f4] py-6 text-black' : 'py-3 text-white hover:bg-white/10')}>
+          <span className={cn('text-right font-semibold tabular-nums', active ? 'text-[44px] leading-none max-[620px]:text-3xl' : 'text-3xl text-white/90 max-[620px]:text-2xl')}>{channel.number}</span>
+          <span className="min-w-0"><span className={cn('block truncate font-medium', active ? 'text-2xl max-[620px]:text-lg' : 'text-xl max-[620px]:text-base')}>{item?.media.name ?? 'Nothing on'}</span><span className={cn('block truncate text-sm', active ? 'text-black/60' : 'text-white/60')}>{channel.name}</span>
+            {item ? <span className={cn('mt-2.5 block h-1 overflow-hidden rounded-full', active ? 'bg-black/15' : 'bg-white/25')}><span className={cn('block h-full rounded-full', active ? 'bg-black' : 'bg-white/85')} style={{ width: `${Math.min(100, (now - item.start) / (item.end - item.start) * 100)}%` }} /></span> : null}
+          </span>
+        </button></li>
+      })}
+    </ul>
+  </nav>
+}

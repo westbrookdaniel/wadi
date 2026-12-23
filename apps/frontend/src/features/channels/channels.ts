@@ -1,0 +1,111 @@
+import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useEffect, useSyncExternalStore } from 'react'
+
+import { apiRequest } from '@/api/client'
+import { localDay, scopedKey } from '@/api/queries'
+import type { MediaPreview } from '@/api/types'
+
+export type Order = 'shuffle' | 'inOrder' | 'upTo'
+export type Colour = 'amber' | 'green' | 'blue' | 'coral' | 'violet' | 'pink' | 'teal'
+export type ChannelTitle = { type: 'movie' | 'series'; id: string; name: string; poster?: string; background?: string; releaseInfo?: string; description?: string; seasons?: number[] }
+export type Source = ChannelTitle | { list: string; name: string }
+export type Slot = { id: string; sources: Source[]; days: number[]; start: string; count: number; order: Order }
+/** Times are seconds since 1970. */
+export type Programme = { id: number; video: string | null; start: number; end: number; label?: string; title?: string; art?: string; reason?: string; slot?: string; season?: number | null; media: ChannelTitle }
+export type Channel = { id: string; kind: 'own' | 'ready'; forYou: boolean; number: number; name: string; colour: Colour; mode: 'going' | 'waits'; order: Order; /** Where a channel that waits was left. */ position: number | null; items: Programme[]; pending: number | null }
+export type ChannelConfig = { sources: Source[]; order: Order; mode: 'going' | 'waits'; timeZone: string; slots: Slot[] }
+export type ChannelInput = ChannelConfig & { name: string; number: number; colour: Colour; seed?: string }
+export type Guide = { now: number; ready: boolean; pending: number; channels: Channel[] }
+export type Preview = {
+  now: number; pending: number; items: Programme[]
+  slots: Array<{ id: string; times: Array<{ at: number; start: number; end: number; labels: string[] }> }>
+  titles: Array<{ key: string; seasons: number[]; missing: boolean }>
+}
+
+export const channelKeys = {
+  get guide() { return scopedKey(['channels']) },
+  detail: (id: string) => scopedKey(['channel', id]),
+}
+export const guideQuery = () => queryOptions({ queryKey: channelKeys.guide, queryFn: ({ signal }) => apiRequest<Guide>('/api/channels', { signal }), staleTime: Infinity })
+export const channelQuery = (id: string) => queryOptions({ queryKey: channelKeys.detail(id), queryFn: ({ signal }) => apiRequest<Channel & ChannelConfig>(`/api/channels/${id}`, { signal }), staleTime: 0 })
+export const previewQuery = (config: ChannelConfig, seed: string, id?: string) => queryOptions({
+  queryKey: scopedKey(['channel-preview', id, seed, config]),
+  queryFn: ({ signal }) => apiRequest<Preview>('/api/channels/preview', { method: 'POST', body: { ...config, seed, id }, signal }),
+  enabled: config.sources.length > 0,
+  // Long lists learn their episodes a few at a time.
+  refetchInterval: query => query.state.data?.pending && query.state.dataUpdateCount < 10 ? 400 : false,
+  staleTime: 60_000,
+})
+
+export const saveChannel = (input: ChannelInput, id?: string) => apiRequest<Channel>(id ? `/api/channels/${id}` : '/api/channels', { method: id ? 'PUT' : 'POST', body: input })
+export const deleteChannel = (id: string) => apiRequest<null>(`/api/channels/${id}`, { method: 'DELETE' })
+export const keepChannel = (id: string) => apiRequest<Channel>(`/api/channels/${id}/keep`, { method: 'POST', body: { timeZone: localTimeZone() } })
+export const somethingElse = (id: string) => apiRequest<Channel>(`/api/channels/${id}/something-else`, { method: 'POST', body: { day: localDay() } })
+export const reportPlaying = (id: string, body: { item: number; position: number; duration?: number; ended?: boolean }) => apiRequest<Channel>(`/api/channels/${id}/playing`, { method: 'PUT', body })
+
+/** Put one channel's fresh lineup into the guide. */
+export function updateGuide(client: QueryClient, channel: Channel) {
+  client.setQueryData<Guide>(channelKeys.guide, guide => guide && { ...guide, channels: [...guide.channels.filter(item => item.id !== channel.id), channel].sort((a, b) => a.number - b.number) })
+}
+
+/** The saved guide at once, then brought up to date in small steps while it is open. */
+export function useGuide() {
+  const client = useQueryClient()
+  const guide = useQuery(guideQuery())
+  const refresh = useQuery({
+    queryKey: scopedKey(['channels-refresh', localDay()]),
+    queryFn: async () => {
+      const fresh = await apiRequest<Guide>('/api/channels/refresh', { method: 'POST', body: { day: localDay() } })
+      client.setQueryData(channelKeys.guide, fresh)
+      return { pending: fresh.pending, at: Date.now() }
+    },
+    enabled: guide.isFetched,
+    refetchInterval: query => query.state.data?.pending && query.state.dataUpdateCount < 12 ? 500 : 20 * 60_000,
+    staleTime: 30_000,
+    retry: false,
+  })
+  return {
+    guide: guide.data, error: guide.error ?? (guide.data?.channels.length ? null : refresh.error),
+    isLoading: guide.isLoading || Boolean(guide.data && !guide.data.channels.length && refresh.isPending && refresh.fetchStatus !== 'idle'),
+    isFilling: Boolean(refresh.data?.pending),
+    refresh: () => (guide.error ? guide.refetch() : client.invalidateQueries({ queryKey: scopedKey(['channels-refresh', localDay()]) })),
+  }
+}
+
+// One clock for everything on screen.
+let second = Math.floor(Date.now() / 1000)
+const listeners = new Set<() => void>()
+let timer: ReturnType<typeof setInterval> | undefined
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  timer ??= setInterval(() => { second = Math.floor(Date.now() / 1000); listeners.forEach(notify => notify()) }, 1000)
+  return () => { listeners.delete(listener); if (!listeners.size) { clearInterval(timer); timer = undefined } }
+}
+/** The time in seconds, rounded down so a page only renders as often as it needs to. */
+export function useNow(step = 10) {
+  useEffect(() => { second = Math.floor(Date.now() / 1000) }, [])
+  return useSyncExternalStore(subscribe, () => Math.floor(second / step) * step, () => 0)
+}
+/** A channel that waits starts when the viewer does, so its times are worked out from now. */
+export function lineup(channel: Channel, now: number): Programme[] {
+  if (channel.position === null || !channel.items.length) return channel.items
+  const shift = now - channel.position - channel.items[0].start
+  return channel.items.map(item => ({ ...item, start: item.start + shift, end: item.end + shift }))
+}
+export const onNow = (channel: Channel, now: number) => lineup(channel, now).find(item => item.start <= now && item.end > now)
+export const nextOn = (channel: Channel, item: Programme | undefined) => item && channel.items[channel.items.findIndex(entry => entry.id === item.id) + 1]
+
+export const localTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+export function clockTime(at: number, { period = false, timeZone }: { period?: boolean; timeZone?: string } = {}) {
+  const parts = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone }).formatToParts(at * 1000)
+  return parts.filter(part => part.type !== 'dayPeriod').map(part => part.value).join('').trim() + (period && parts.some(part => part.type === 'dayPeriod') ? ` ${parts.find(part => part.type === 'dayPeriod')?.value.toLowerCase()}` : '')
+}
+export const programmeLine = (item: Programme) => [item.label, item.title].filter(Boolean).join(', ')
+export const toMedia = ({ type, id, name, poster, background, releaseInfo, description }: ChannelTitle): MediaPreview => ({ id, type, name, poster, background, releaseInfo, description, raw: { id, type, name, poster, background } })
+export const sourceKey = (source: Source) => 'list' in source ? `list:${source.list}` : `${source.type}:${source.id}`
+
+export const numberColour: Record<Colour, string> = {
+  amber: 'text-amber-600 dark:text-[#eabf48]', green: 'text-emerald-700 dark:text-[#5fa777]', blue: 'text-blue-600 dark:text-[#5b8def]', coral: 'text-red-600 dark:text-[#e4715c]',
+  violet: 'text-violet-600 dark:text-[#8f7fe3]', pink: 'text-pink-600 dark:text-[#d667a5]', teal: 'text-teal-700 dark:text-[#4fb3b3]',
+}
+export const tileColour: Record<Colour, string> = { amber: 'bg-[#eabf48]', green: 'bg-[#5fa777]', blue: 'bg-[#6f9bf2]', coral: 'bg-[#e4715c]', violet: 'bg-[#a294ec]', pink: 'bg-[#df7fb3]', teal: 'bg-[#4fb3b3]' }

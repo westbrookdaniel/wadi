@@ -12,6 +12,7 @@ Enable **Settings → Experimental → TV mode** on any computer or browser. The
 - Home uses large content rows, with Continue Watching first when enabled. Details use a large overview followed by episodes/streams. Search/discovery/watchlists use larger shared content controls. Settings show one category at a time; layout/addon reordering has explicit up/down actions.
 - The TV player has its own input owner. OK reveals hidden controls; left/right from hidden controls enters seek preview. Seek moves by ten seconds, OK applies, Back cancels. Back hides controls before returning to details. Controls hide after four seconds of idle playback and stay available while paused, seeking or choosing an option.
 - Audio/subtitles, speed, subtitle size/timing and episodes use in-app controls. Up-next is a scoped in-app dialog. TV mode sets app gain to full, without mute/volume controls, leaving listening volume to the TV/computer. External/copy playback preferences are retained but bypassed while TV mode is active. Unsupported streams show an in-app explanation and Back action.
+- Channels are not in TV mode yet. The rail leaves them out, and opening the address says so with a way back to Home.
 
 ## Implementation boundaries
 
