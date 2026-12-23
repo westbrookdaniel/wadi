@@ -40,7 +40,7 @@ export function FailedScreen({ media, tried, untried, loadingSources, stopped, e
   const player = externalPlayers.find(item => item.id === external.preferences.external_player_preset)
   const playerName = player && !['choose', 'custom', 'm3u'].includes(player.id) ? player.label : 'another player'
   const conversion = onEnableConversion && tried.some(item => needsConversion(item.reason))
-  const hints = tellApart(untried)
+  const hints = tellApart(untried, () => true)
   const avatar = (stream: PlayableStream) => {
     const { addon, name } = streamAddon(addons.data, stream)
     return <AddonAvatar manifest={addon?.manifest} sourceUrl={addon?.source_url} fallback={name ?? 'S'} />

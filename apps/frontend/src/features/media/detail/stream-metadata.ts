@@ -22,6 +22,56 @@ function afterTitle(line: string) {
   return marker ? line.slice(marker.index + marker[0].length) : line
 }
 
+/** Names that start like this describe the file: its picture, sound, words, edition, or the service it came from. */
+const notAGroup = new RegExp(`^(?:${[
+  'web(?:[ ._-]?(?:dl|rip))?|dl|\\w*rip|ray|blu[ ._-]?ray|bd(?:mv|remux)?|dvd\\d?|hdtv|hdcam|cam|remux|uhd|fhd|hd|sd|sdr|hdr\\d*|hlg|dv|dovi|dolby|4k|\\d+(?:p|i|bit|fps)|hi10p?|main10|hevc|avc|av1|vp9|xvid|divx|[xh][ ._-]?26\\d|mp4|mkv|avi',
+  'aac\\d*|flac|opus|mp3|e?[ ._-]?ac[ ._-]?3|dd[p+]?\\d*|dts\\w*|ma|truehd|atmos|(?:multi|dual)?audio|multi|dual|(?:e|fan|hard|soft|multi)?sub(?:s|bed|title[sd]?)?|dub(?:s|bed)?|raws?|legendado|dublado|lektor|napisy|vost\\w*|vf[fiq]?|ch[st]|big5|jp(?:sc|tc)?|cn|gb|pt|br|pl|nl',
+  'batch|complete|end|final|finale|pilot|season|part|vol(?:ume)?|episode|s\\d+|v\\d|specials?|ova|ona|oad|nc(?:op|ed)|movie|film|tv|series|anime|(?:un)?censored|uncut|unrated|extended|theatrical|director\'?s|remaster(?:ed)?|imax|criterion|colou?rized|repack|proper|upscaled',
+  'amzn|nf|netflix|dsnp|hmax|hulu|atvp|cr|crunchyroll|(?:un)?cached|download|instant|rd|ad|pm|tb',
+].join('|')})(?![\\p{L}\\p{N}])`, 'iu')
+
+/** The name when it can be a release group. Nothing is better than a wrong one. */
+function groupName(name = '') {
+  const group = name.trim()
+  return /^(?=.{2,30}$)(?=.*\p{L})[\p{L}\p{N}][\p{L}\p{M}\p{N} ._&-]*$/u.test(group) && !notAGroup.test(group) && !languageNames.some(([, pattern]) => pattern.test(group)) ? group : null
+}
+
+/** What follows an addon's symbol, up to the next one. */
+const afterSymbol = (line: string, symbol: string | RegExp) => line.split(symbol)[1]?.split(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}]/u)[0].replace(/^\uFE0F/, '').trim()
+
+function labelledGroup(text: string) {
+  for (const line of text.split('\n')) {
+    // StremThru writes the edition after 🏷 and the group after ⚙, then where it is from. For the rest ⚙ is where it is from.
+    const from = Math.max(line.lastIndexOf('🔍'), line.lastIndexOf('🔗')), before = (symbol: string) => line.includes(symbol) && line.indexOf(symbol) < from
+    const group = groupName(before('⚙') ? afterSymbol(line, '⚙') : before('🏷') ? '' : afterSymbol(line, '🏷')?.split(/[|•]/)[0])
+    if (group) return group
+  }
+  return null
+}
+
+function dashedGroup(text: string) {
+  for (const line of text.split('\n')) {
+    const group = groupName(line.match(/[a-z0-9)\]]-([a-z][a-z0-9]{1,14})(?:\[[^\]]*\])?(?:\.(?:mkv|mp4|avi|webm|ts|m2ts))?\s*$/i)?.[1])
+    if (group) return group
+  }
+  return null
+}
+
+/** Fansub releases name the group in brackets before the title, or as the last of several after it. */
+function bracketedGroup(text: string) {
+  for (const line of text.split('\n')) {
+    const file = line.replace(/^[\p{Extended_Pictographic}\uFE0F\s]+/u, '').replace(/\.(?:mkv|mp4|avi|webm|ts|m2ts)\s*$/i, '').trim()
+    // Only a line that names an episode or a year is a file name. Addons also put their own tags in brackets.
+    if (afterTitle(file) === file && !/^\[[^\]]+\].* - \d/.test(file)) continue
+    // With no title after it, what is in the first brackets is the title. One tag after a plain name is usually the site's.
+    for (const name of [file.match(/^\[(\p{L}[^\]]{1,19})\]\s*(?=\p{L})(?!S\d)/iu)?.[1], file.match(/[\])]\s*\[([a-z][a-z0-9_-]{1,19})\]$/i)?.[1]]) {
+      const group = groupName(name)
+      if (group && !/^[\da-f]{8}$/i.test(group) && !/^(?:www|rarbg|rartv|eztv\w*|ettv|tgx|\w*torrent\w*)(?![a-z])|[ .](?:to|com|org|net|mx|re|cc|me|io|tv)$/i.test(group)) return group
+    }
+  }
+  return null
+}
+
 /** Far more than any addon needs to describe a source. What is longer would only slow the whole list down. */
 const LONGEST_TEXT = 2000
 
@@ -96,8 +146,20 @@ function parse(input: unknown) {
     }),
     episode,
     /** Who released the file, and where the addon found it. Only used to tell two alike sources apart. */
-    releaseGroup: extract(text => text.split('\n').map(line => line.match(/[a-z0-9)\]]-([a-z][a-z0-9]{1,14})(?:\[[^\]]*\])?(?:\.(?:mkv|mp4|avi|webm|ts|m2ts))?\s*$/i)?.[1]).find(group => group && !/^(?:dl|rip|ray|hd|ma|x26[45]|h26[45]|hdr\d*|sdr|mp4|mkv)$/i.test(group)) ?? null),
-    site: extract(text => text.match(/(?:⚙|🔎|🔍|🔗)\uFE0F?\s*([^\n]{2,40}?)(?=\s*(?:\n|$|\p{Extended_Pictographic}))/u)?.[1].trim() ?? null),
+    releaseGroup: [labelledGroup, dashedGroup, bracketedGroup].map(read => extract(read)).find(found => found.value) ?? unknownValue<string>(),
+    site: extract(text => {
+      // In an addon's name these symbols say what kind of link it is.
+      if (text === name) return null
+      for (const line of text.split('\n')) {
+        const site = afterSymbol(line, /[🔎🔍🔗]/u) ?? afterSymbol(line, '⚙')
+        if (!site || site.length > 40) continue
+        // Comet writes who told it as well, as in "Torrentio|EXT", and its own word for what someone already has.
+        if (/(?:^|\|)DebridAccount(?:\||$)/i.test(site)) return 'In your library'
+        const last = site.split('|').findLast(part => part.trim())?.trim()
+        if (last && last.length > 1 && !/^direct(?: stream)?$/i.test(last)) return last
+      }
+      return null
+    }),
     bingeGroup: hints?.bingeGroup ? {value:hints.bingeGroup,source:'structured' satisfies 'structured'} : unknownValue<string>(),
     raw: { filename, description, title, name },
   }

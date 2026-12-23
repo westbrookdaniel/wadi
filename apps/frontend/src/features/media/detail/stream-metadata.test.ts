@@ -69,4 +69,24 @@ describe('what common addons write', () => {
     expect([releaseGroup.value, site.value]).toEqual(['GROUP', 'ExampleSite'])
     expect(parseStreamMetadata({ title: 'Paper.Lanterns.2024.1080p.WEB-DL.mkv' }).releaseGroup.value).toBeNull()
   })
+  it.each([
+    ['Paper Lanterns S01E01 [1080p][Kestrel]', 'Kestrel'], ['[Kestrel-Raws] Paper Lanterns - 01 (1080p) [A1B2C3D4]', 'Kestrel-Raws'], ['[字幕组] Paper Lanterns - 01', '字幕组'],
+    // The title, a site, or something about the file.
+    ['[Paper Lanterns] S01E01', null], ['[Paper Lanterns] 2024', null], ['[Site to] Paper Lanterns S01E01', null], ['[ABCDEFAB] Paper Lanterns - 01', null], ['Paper Lanterns S01E01 1080p WEB H264 [Site]', null],
+    ...['BluRay', 'REMUX', 'DTS', 'Dub', 'MultiSubs', 'DualAudio', 'CHS', 'ITA', 'AMZN', 'v2', 'eztv', 'DEADBEEF', 'A Quiet Harbour'].map(tag => [`Paper Lanterns S01E01 [1080p][${tag}]`, null]),
+  ])('reads the group in %s as %s', (filename, group) => expect(parseStreamMetadata({ behaviorHints: { filename: `${filename}.mkv` } }).releaseGroup.value).toBe(group))
+  // In the format of each addon's public source code.
+  it.each([
+    ['StremThru', { description: '💿 WEB\n🏷️ Extended ⚙️ kestrel 🔍 Nyaa\n📄 Paper Lanterns S01E01.mkv' }, 'kestrel', 'Nyaa'],
+    ['StremThru without a group', { description: '💿 WEB\n🏷️ Collector 🔗 Nyaa' }, null, 'Nyaa'],
+    ['MediaFusion', { name: 'MediaFusion 🔗 1080p', description: '🔗 Direct Stream\n🔗 Prowlarr | 🏷️ kestrel | 🧑‍💻 Someone' }, 'kestrel', 'Prowlarr'],
+    ['MediaFusion, only its name', { name: '[🔗] MediaFusion 1080p', description: 'WEB-DL' }, null, null],
+    ['AIOStreams', { description: '🎥 WEB 🏷 kestrel 📡 NF\n📦 1 GB 🔍 Nyaa' }, 'kestrel', 'Nyaa'],
+    ['Jackettio', { title: 'Paper Lanterns S01E01\n💾1 GB 👥3 ⚙️example 🇬🇧' }, null, 'example'],
+    ['Comet, over a tag in the file name', { description: '🏷️ kestrel • heron\n👤 1 🔎 Comet|Jackett|Nyaa', behaviorHints: { filename: 'Paper Lanterns S01E01 [1080p][Heron].mkv' } }, 'kestrel', 'Nyaa'],
+    ['a label that is not a group', { description: '🏷️ WEB-DL' }, null, null],
+  ])('reads the labels of %s', (_, stream, group, from) => {
+    const { releaseGroup, site } = parseStreamMetadata(stream)
+    expect([releaseGroup.value, site.value]).toEqual([group, from])
+  })
 })
