@@ -27,6 +27,9 @@ const rememberChoice = (token: string) => {
   try { window.sessionStorage.setItem(CHOSEN_KEY, token) } catch { /* Kept for this page only. */ }
 };
 
+// One element for good: a new one on every render would navigate again, and navigating renders this again.
+const toLogin = <Navigate to="/login" replace />;
+
 /**
  * Opens the app as soon as the profile is known and confirms the session behind it.
  * Every library request carries its profile, and the server checks that the session owns it,
@@ -79,7 +82,7 @@ export function ProtectedRoute({
   };
 
   if (!token) {
-    return <Navigate to="/login" replace />;
+    return toLogin;
   }
 
   // A known profile is enough to stay open: a failed account request alone must not close a page or a film.

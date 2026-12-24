@@ -65,6 +65,13 @@ afterEach(() => { vi.restoreAllMocks(); cleanup(); video.restore(); localStorage
 
 const openShow = async () => { await start('/discover?type=series'); await press(/^Open Paper Trail/); await settled('/media/series/show') }
 
+it('goes to the login page once when signed out', async () => {
+  await start('/home'); await screen.findByRole('button', { name: /Profile and settings/ })
+  const go = vi.spyOn(router, 'navigate')
+  await act(async () => useAppStore.getState().setToken(null)); await settled('/login')
+  expect(go).toHaveBeenCalledTimes(1)
+})
+
 it('closes an episode’s sources with Back or the arrow, and leaves the show only after that', async () => {
   await openShow()
   // Another season is not a step.
