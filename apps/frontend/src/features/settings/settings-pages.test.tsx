@@ -236,12 +236,19 @@ describe('Home', () => {
     const top = await screen.findByRole('combobox', { name: 'Top of Home' })
     expect(top).toHaveValue('off'); expect(top).not.toHaveAccessibleDescription(/is gone/)
   })
-  it('keeps the New episodes options', async () => {
+  it('turns new episodes off with the row that once showed them, and keeps their options', async () => {
     const app = createSettingsApp(request)
     await app.open('/settings/home#release-days')
     await choose('Count releases from', '30'); await choose('Follow shows from', 'list-friday')
     await userEvent.click(await toggle('Include specials'))
     await waitFor(() => expect(app.api.state.layouts).toMatchObject({ 'qa-profile': { newEpisodes: { days: 30, listId: 'list-friday', includeSpecials: true } } }))
+    await userEvent.click(await toggle('Show new episodes'))
+    await waitFor(() => expect(app.api.state.layouts).toMatchObject({ 'qa-profile': { pages: { home: { hidden: ['new_episodes'] } } } }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^New episodes/ })).toBeNull())
+    // The +1 badges still follow the rest of these.
+    expect(screen.getByRole('switch', { name: 'Include specials' })).toBeEnabled()
+    await userEvent.click(await toggle('Show +1 badges on shows'))
+    for (const name of ['Follow shows from', 'Count releases from']) expect(screen.getByRole('combobox', { name })).toBeDisabled()
   })
 })
 

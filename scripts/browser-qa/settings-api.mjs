@@ -42,9 +42,11 @@ const playerDefaults = { subtitles_enabled: true, subtitle_language: null, subti
 export function createSettingsApi(name = 'settings') {
   const initial = scene(name);
   const picks = name === 'player' || name === 'empty' ? [] : Array.from({ length: 8 }, (_, index) => pick(index, index ? null : 'Because you finished Salt Road'));
-  const state = { ...initial, invites: [], active: initial.profiles[0].id, layouts: {}, playback: {}, styles: {}, skip: {}, playerDefaults, preferences: { stream_action: 'internal', external_player_preset: 'vlc', external_player_template: 'vlc://{url}' }, next: 1 };
+  const state = { ...initial, invites: [], shows: [], bells: {}, active: initial.profiles[0].id, layouts: {}, playback: {}, styles: {}, skip: {}, playerDefaults, preferences: { stream_action: 'internal', external_player_preset: 'vlc', external_player_template: 'vlc://{url}' }, next: 1 };
   const ok = (body, status = 200) => ({ status, body }), fail = (status, error) => ({ status, body: { error } });
   const media = (type, id, index) => ({ id: `${type}-${id}-${index}`, type, name: titles[(index + id.length) % 8], poster: art(index + id.length), background: art(index + id.length, true), releaseInfo: String(2010 + index), description: 'An invented title for testing.' });
+
+  const bellOf = id => state.bells[id] ?? { opened_at: null, cleared: [] };
 
   /** Returns { status, body }, or null when this API does not have the route. */
   function handle({ method = 'GET', path, body = {}, profileId }) {
@@ -70,7 +72,13 @@ export function createSettingsApi(name = 'settings') {
       case 'PUT /api/addons/order': if (body.ids?.length !== state.addons.length) return fail(400, 'Invalid addon order'); state.addons = body.ids.map(id => state.addons.find(item => item.id === id)); return ok({ items: state.addons });
       case 'GET /api/catalogs': return ok({ items: state.addons.flatMap(item => (item.manifest.catalogs ?? []).map(catalog => ({ addon_id: item.id, addon_name: item.manifest.name, catalog }))) });
       case 'GET /api/lists': return ok({ items: state.lists });
-      case 'GET /api/episode-library': return ok({ items: [], truncated: false });
+      // `shows` holds what a test wants the bell to list.
+      case 'GET /api/episode-library': return ok({ items: state.shows, truncated: false, bell: bellOf(current) });
+      case 'PUT /api/new-episodes/opened': state.bells[current] = { ...bellOf(current), opened_at: new Date().toISOString() }; return ok({ opened_at: bellOf(current).opened_at });
+      case 'PUT /api/new-episodes/cleared': {
+        const pairs = body.items.flatMap(item => item.video_ids.map(id => [item.media_id, id])), others = bellOf(current).cleared.filter(([show, id]) => !pairs.some(pair => pair[0] === show && pair[1] === id));
+        state.bells[current] = { ...bellOf(current), cleared: body.cleared ? [...others, ...pairs] : others }; return ok(null);
+      }
       case 'GET /api/continue-watching': return ok({ items: [] });
       case 'GET /api/picks': case 'POST /api/picks/refresh': return ok({ day: '2030-01-01', stale: false, items: picks });
       case 'GET /api/channels': case 'POST /api/channels/refresh': return ok({ now: Math.floor(Date.now() / 1000), ready: state.layouts[current]?.madeForYou?.channels ?? true, pending: 0, channels: [] });

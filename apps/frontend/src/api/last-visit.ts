@@ -56,8 +56,9 @@ const parts: Record<string, { shape: z.ZodType; keep?: (data: never) => unknown;
     keep: (data: Picks) => ({ ...data, items: data.items.filter(item => !isKnownTitle(item.facts)).slice(0, ROW_ITEMS).map(item => pick.parse({ ...item, facts: { ...item.facts, cast: [], description: item.facts.description?.slice(0, 300) } })) }),
   },
   'episode-library': { shape: z.object({ items: z.array(z.object({ media_id: text, title: text, poster: text.nullable(), fresh: z.boolean(), episodes: z.array(episode) })), truncated: z.boolean() }) },
+  'new-episodes': { shape: z.object({ opened_at: text.nullable(), cleared: z.array(z.tuple([text, text])) }) },
 }
-const order = ['profiles', 'browse-layout', 'catalogs', 'lists', 'continue-watching', 'picks', 'list-items', 'episode-library', 'meta', 'catalog']
+const order = ['profiles', 'browse-layout', 'catalogs', 'lists', 'continue-watching', 'picks', 'list-items', 'new-episodes', 'episode-library', 'meta', 'catalog']
 const required = ['profiles', 'browse-layout', 'catalogs', 'lists', 'continue-watching']
 const partName = (head: readonly unknown[]) => String(head[0] === 'lists' && head.length > 1 ? head[1] : head[0])
 

@@ -76,6 +76,15 @@ The desktop development build and sign-in window were opened, and the web login 
 - Delay one addon while another responds quickly. Fast results should appear immediately, and late ones must not move the row under the pointer or the focused row; a hung addon should fail after its own ten-second timeout.
 - Fail one provider (including TorBox), then all providers. Confirm named non-blocking messages, a reason where known, and a retry for each failed addon. Retry should not refetch successful addons, and working/cached streams should remain usable. Repeat in the Sources drawer and the player's episode picker.
 
+## New episodes
+
+- Save shows with episodes that came out today, yesterday and last week, one with several, and one with only upcoming episodes. The bell counts the shows that are new, the list groups them by day, and nothing upcoming is in it. Open and close it: the count goes, and the dots with it the next time.
+- Clear one line with the mouse and one with the keyboard, then everything, and use Undo each time without the list closing. Sign in on another device: the same lines are gone there, for this profile only.
+- Watch an episode and mark another watched. Both leave the list and the +1 badges.
+- Close the list with Escape, Back, and a press beside it. The bell has the focus again. Press a line for several episodes: the first unwatched one opens.
+- Try it at 900 pixels wide, in a window under 560 pixels high (the bell joins the links), with fifty shows, with none, with very long names, in both themes, and on Settings and a title's page.
+- Turn off **Show new episodes** in Home settings: the bell goes, also while Wadi loads, and the +1 badges stay. A profile that had hidden the old row starts like that.
+
 ## Import from Stremio
 
 - Export your own data from Stremio's settings and import it in **Settings → Addons**. Compare the addons, Saved, Continue Watching and a half-watched show with Stremio. Tests only use made-up files.

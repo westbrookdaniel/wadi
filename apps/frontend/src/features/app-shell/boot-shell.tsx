@@ -1,6 +1,7 @@
 import { HomeSkeleton } from '@/components/status'
-import { appBackground, appNavigation, appNavigationItem, appNavigationList, appPage, pagePadding } from '@/lib/styles'
+import { appBackground, appBell, appNavigation, appNavigationItem, appNavigationList, appPage, pagePadding } from '@/lib/styles'
 import { cn } from '@/lib/utils'
+import { Bell } from 'lucide-react'
 import { navItems } from './nav-items'
 
 /**
@@ -11,6 +12,7 @@ import { navItems } from './nav-items'
 export function BootShell() {
   return <><div data-boot-player className="fixed inset-0 bg-[#0c0e12]" /><div data-boot-shell className={cn('min-h-svh', appBackground)}>
     <div className={appNavigation}>
+      <div className={appBell} aria-hidden="true"><span className={cn('inline-flex items-center justify-center', appNavigationItem)}><Bell /></span></div>
       <nav className={appNavigationList} aria-hidden="true">
         {navItems.map(({ path, icon: Icon }) => <span key={path} data-boot-path={path} className={cn('inline-flex items-center justify-center', appNavigationItem)}><Icon /></span>)}
       </nav>
@@ -21,10 +23,10 @@ export function BootShell() {
 
 /**
  * Runs before the first paint: applies the saved theme, and shows the frame when a session and
- * profile are saved, or the sign-in pages' dark background without a session. It reads only whether they exist.
+ * profile are saved, without the bell when the last visit had none, or the sign-in pages' dark background without a session. It reads only whether they exist.
  * It also goes back to the channel that was playing in another app when the phone closed Wadi, with Home
  * behind it. That is done here because Next puts back any address changed after it has started. Keep it in
- * step with app-store, device-store, playback-settings, opened-channel and back.
+ * step with app-store, device-store, playback-settings, opened-channel, last-visit and back.
  */
 export const bootScript = `(function(){try{
 var root=document.documentElement,store=localStorage,device=(JSON.parse(store.getItem('wadi.device')||'{}').state)||{};
@@ -37,7 +39,8 @@ if(!token||!profile)return;
 if(home&&returns(profile))return;
 if(device.askForProfile&&sessionStorage.getItem('wadi.profile.selected_token')!==token)return;
 if(playback){if(sessionStorage.getItem('wadi.playback.'+profile+'.'+playback[1]))root.dataset.boot='player';return}
-if(/^\\/(|home|search|watchlists|discover|movies|series|settings.*|media\\/.*)$/.test(path))root.dataset.boot=home?'home':'app';
+if(/^\\/(|home|search|watchlists|discover|movies|series|settings.*|media\\/.*)$/.test(path)){root.dataset.boot=home?'home':'app';
+if(/"hidden":\\[[^\\]]*"new_episodes"/.test(store.getItem('wadi.last-visit')))root.dataset.bootBell='off'}
 }catch(e){}
 function returns(profile){try{
 var last=JSON.parse(localStorage.getItem('wadi.last-channel')),now=Date.now()/1000,action=JSON.parse(localStorage.getItem('wadi.device.playback.v1')).stream_action;

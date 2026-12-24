@@ -1,4 +1,3 @@
-import { NewEpisodesSection } from './new-episodes'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
 import { discoverSearchForRow } from './discover'
@@ -23,7 +22,6 @@ export function BrowseSections({
   return (
     <>
       {rows.map((row) => {
-        if (row.kind === 'new-episodes') return <NewEpisodesSection key={row.key} onOpenMedia={onOpenMedia} />
         if (row.kind === 'catalog' && row.catalogEntry) {
           return (
             <CatalogSection

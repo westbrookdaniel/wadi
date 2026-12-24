@@ -236,7 +236,14 @@ select {
 .featured-film-shade { background: linear-gradient(90deg, rgb(8 12 18 / 80%), rgb(8 12 18 / 10%)), linear-gradient(0deg, #0c0e12 0%, transparent 100%); }
 .featured-film-copy { position: absolute; inset: auto 28px 28px; }
 /* Short landscape screens have no room under the main links; phones hide these extras too. */
-@media (max-height: 600px) { .app-navigation > :not(nav) { display: none; } }
+@media (max-height: 600px) { .app-navigation > :not(nav, .app-bell) { display: none; } }
+/* No room above the links either: the bell becomes the first of them. */
+@media (min-width: 801px) and (max-height: 560px) {
+  .app-navigation:has(.app-bell) { align-content: center; }
+  .app-navigation:has(.app-bell), .app-navigation:has(.app-bell) > nav { gap: 4px; }
+  .app-navigation .app-bell { position: relative; inset: auto; }
+  .app-navigation:has(.app-bell) :is(button, [data-boot-path]), .app-bell > span:not(.sr-only) { width: clamp(36px, (100dvh - 44px) / 7, 48px); height: clamp(36px, (100dvh - 44px) / 7, 48px); }
+}
 @media (max-width: 1000px) { .home-top { grid-template-columns: minmax(0, 1fr); } .continue-panel { height: auto; max-height: 370px; } }
 
 .media-card-item > button { border: 0; transition: transform 180ms ease, box-shadow 180ms ease; }
@@ -559,6 +566,7 @@ p.auth-copy { text-align: center; text-wrap: balance; }
 /* The prerendered frame shows only for a saved session. See boot-shell.tsx. */
 [data-boot-shell], [data-boot-home], [data-boot-player] { display: none; }
 [data-boot="app"] [data-boot-shell], [data-boot="home"] [data-boot-shell], [data-boot="home"] [data-boot-home], [data-boot="player"] [data-boot-player] { display: block; }
+[data-boot-bell="off"] .app-bell { display: none; }
 [data-boot="home"] [data-boot-path="/home"] { background: var(--muted); color: var(--foreground); scale: 1.06; }
 
 /* An addon's logo, over its first letter until that has loaded. */

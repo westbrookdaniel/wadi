@@ -154,7 +154,7 @@ function ChannelsRoute({ path = '', search = {} }: { path?: string; search?: Cha
     if (search.start) void navigate({ to: '/channels/$', params: { _splat: path }, search: { ...search, start: undefined }, replace: true })
     openMedia(media, video)
   }
-  return <ProtectedRoute>{() => <AppShell activePath="/channels" hideNavigation={path === 'watch'} className="channels-page p-0 max-[800px]:p-0" label="channels page" onNavigate={to => navigate({ to })}>
+  return <ProtectedRoute>{() => <AppShell activePath="/channels" hideNavigation={path === 'watch'} className="channels-page p-0 max-[800px]:p-0" label="channels page" onNavigate={to => navigate({ to })} onOpenMedia={openDetails}>
     <ChannelsArea path={path} {...search} onOpenMedia={openDetails} />
   </AppShell>}</ProtectedRoute>
 }
@@ -266,12 +266,13 @@ function AuthRoute({ mode, inviteCode }: { mode: 'login' | 'register'; inviteCod
 
 function SettingsRoute() {
   const navigate = useNavigate()
+  const openMedia = useOpenMedia()
   const page = useMatches({ select: matches => matches.at(-1)?.pathname.replace(/^\/settings\/?|\/$/g, '') ?? '' })
 
   return (
     <ProtectedRoute>
       {() => (
-        <AppShell activePath="/settings" label="settings page" onNavigate={(path) => navigate({ to: path })}>
+        <AppShell activePath="/settings" label="settings page" onNavigate={(path) => navigate({ to: path })} onOpenMedia={openMedia}>
           <SettingsArea page={page} />
         </AppShell>
       )}
@@ -285,8 +286,12 @@ function useOpenMedia() {
   const queryClient = useQueryClient()
   return (media: MediaPreview, preferredVideoId: string | null = null) => {
     const page = { to: '/media/$type/$id', params: { type: media.type, id: media.id } } as const
-    // Pressed twice.
-    if (router.buildLocation(page).pathname === router.latestLocation.pathname) return
+    const here = router.latestLocation, search: MediaSearch = here.search
+    if (router.buildLocation(page).pathname === here.pathname) {
+      // Another episode of the title on screen. Otherwise it was pressed twice.
+      if (preferredVideoId && preferredVideoId !== search.episode) void navigate({ ...page, search: { from: search.from, episode: preferredVideoId }, resetScroll: false })
+      return
+    }
     queryClient.setQueryData(queryKeys.openedMedia(media.type, media.id), { ...media, raw: { id: media.id, type: media.type, background: media.background, genres: media.raw.genres ?? media.raw.genre, runtime: media.raw.runtime, imdbRating: media.raw.imdbRating } })
     // Ask for the details with the click. Streams wait for the page, which knows what the viewer chose.
     void queryClient.prefetchQuery(metaQuery(media.type, media.id))
@@ -328,6 +333,7 @@ function BrowseRoute({
           activePath={location.pathname}
           label={label}
           onNavigate={(path) => navigate({ to: path })}
+          onOpenMedia={openMedia}
         >
           {children(openMedia, navigate)}
         </AppShell>
@@ -399,6 +405,7 @@ function MediaRoute() {
           className="p-0 max-[800px]:p-0"
           label={knownMedia ? `${knownMedia.name} page` : 'Title page'}
           onNavigate={(path) => navigate({ to: path })}
+          onOpenMedia={openMedia}
         >
           <Dialog open={Boolean(launchFailure)} onOpenChange={open => { if (!open) externalLaunch.dismiss() }}>
             <DialogContent><DialogTitle>Open source</DialogTitle><DialogDescription>{launchFailure?.message}</DialogDescription>

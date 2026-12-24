@@ -60,6 +60,7 @@ export const queryKeys = {
   // The card a viewer opened, shown on the detail page until its metadata arrives.
   openedMedia: (type: string, id: string) => scopedKey(['opened-media', type, id]),
   episodeLibrary: (listId: string) => scopedKey(['lists', 'episode-library', listId]),
+  get bell() { return scopedKey(['new-episodes']) },
   get browseLayout() { return scopedKey(['browse-layout']) },
   get picks() { return scopedKey(['picks']) },
   similar: (type: string, id: string) => scopedKey(['similar', type, id]),

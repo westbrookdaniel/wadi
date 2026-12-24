@@ -203,6 +203,7 @@ export type BrowseLayoutPage = {
   hidden: string[]
 }
 
+/** `showCalendar` no longer does anything. The release before this one cannot save without it. */
 export type NewEpisodesPreferences = { showBadges: boolean; showCalendar: boolean; days: number; includeSpecials: boolean; listId: string }
 
 export type BrowseLayout = {

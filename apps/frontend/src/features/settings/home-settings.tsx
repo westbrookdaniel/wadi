@@ -1,19 +1,16 @@
 import { useMemo } from 'react'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { SlidersHorizontal } from 'lucide-react'
 import { browseLayoutQuery, catalogQuery, catalogsQuery, listItemsQuery, listsQuery, picksQuery, queryKeys, updateBrowseLayout } from '@/api/queries'
 import type { BrowseLayout, NewEpisodesPreferences } from '@/api/types'
-import { Dialog, DialogDescription, DialogTitle, ReturnFocusDialogContent } from '@/components/ui/dialog'
 import { useAutosave } from '@/lib/autosave'
 import { useAppStore } from '@/store/app-store'
 import { cn } from '@/lib/utils'
-import { buildBrowseRowCandidates, createDefaultBrowseLayout, normalizeBrowseLayout, resolveOrderedBrowseRows, resolveVisibleBrowseRows, type BrowseRowCandidate } from '../catalog/browse-layout'
+import { NEW_EPISODES_ROW_KEY, buildBrowseRowCandidates, createDefaultBrowseLayout, normalizeBrowseLayout, resolveOrderedBrowseRows, resolveVisibleBrowseRows, type BrowseRowCandidate } from '../catalog/browse-layout'
 import { readMadeForYou, writeMadeForYou, type MadeForYou } from '../for-you/preferences'
 import { defaultReleasePreferences } from '../catalog/release-feed'
 import { ActionButton, LoadError, PageHeader, Section, SettingRow, SettingsLoading, Switch, ValueSelect } from './controls'
 import { OptionsMenu } from './options-menu'
 import { SortableList, SortableRow, moveOptions } from './sortable'
-import { useDialogFor } from './settings-target'
 
 type Mode = 'combined' | 'movie' | 'series'
 const modes: [Mode, string][] = [['combined', 'Films and series'], ['movie', 'Films'], ['series', 'Series']]
@@ -42,7 +39,6 @@ function HomeForm({ saved, candidates }: { saved: BrowseLayout; candidates: Brow
     if (readMadeForYou(next).channels !== readMadeForYou(before).channels) for (const queryKey of [['channels'], ['channels-refresh']]) void client.invalidateQueries({ queryKey })
     return result
   })
-  const [episodesOpen, setEpisodesOpen] = useDialogFor(['follow-shows', 'release-days', 'release-badges', 'release-calendar', 'release-specials'])
 
   const hero = { hidden: false, source: 'auto', rotate: true, ...layout.hero }
   const sources = candidates.filter(row => row.kind === 'catalog' || row.kind === 'watchlist')
@@ -58,11 +54,11 @@ function HomeForm({ saved, candidates }: { saved: BrowseLayout; candidates: Brow
   const releases: NewEpisodesPreferences = { ...defaultReleasePreferences, ...layout.newEpisodes }
   const changeReleases = (patch: Partial<NewEpisodesPreferences>) => change(`releases:${Object.keys(patch)[0]}`, current => ({ ...current, newEpisodes: { ...defaultReleasePreferences, ...current.newEpisodes, ...patch } }))
   const lists = candidates.flatMap(row => row.list ? [row.list] : [])
-  const listName = releases.listId ? lists.find(list => list.id === releases.listId)?.name ?? 'A list that’s gone' : 'All lists'
+  const showNew = !page.hidden.includes(NEW_EPISODES_ROW_KEY), counts = showNew || releases.showBadges
+  const show = (key: string, shown: boolean) => changePage(`show:${key}`, current => ({ hidden: shown ? current.hidden.filter(item => item !== key) : [...current.hidden, key] }))
 
   const describe = (row: BrowseRowCandidate) => {
     if (row.kind === 'continue') return 'Always first'
-    if (row.kind === 'new-episodes') return `${listName}, last ${releases.days} days`
     if (row.kind === 'watchlist') return 'Watchlist'
     const mode = page.catalogModes?.[row.key]
     const types = (row.catalogEntries?.length ?? 0) > 1 ? typeName(mode ?? 'combined') : typeName(row.catalogEntry?.catalog.type ?? '')
@@ -84,19 +80,26 @@ function HomeForm({ saved, candidates }: { saved: BrowseLayout; candidates: Brow
         <SettingRow id="ready-channels" help="Your own channels are always in the guide"><Switch checked={madeForYou.channels} onChange={channels => choose({ channels })} /></SettingRow>
       </Section>
 
+      <Section title="New episodes">
+        <SettingRow id="new-episodes"><Switch checked={showNew} onChange={shown => show(NEW_EPISODES_ROW_KEY, shown)} /></SettingRow>
+        <SettingRow id="release-badges"><Switch checked={releases.showBadges} onChange={showBadges => changeReleases({ showBadges })} /></SettingRow>
+        <SettingRow id="follow-shows" disabled={!counts}><ValueSelect disabled={!counts} value={releases.listId || 'all'} onChange={list => changeReleases({ listId: list === 'all' ? '' : list })} options={[['all', 'All lists'], ...lists.map(list => [list.id, list.name] as const), ...(releases.listId && !lists.some(list => list.id === releases.listId) ? [[releases.listId, 'A list that’s gone'] as const] : [])]} /></SettingRow>
+        <SettingRow id="release-days" disabled={!counts}><ValueSelect disabled={!counts} value={String(releases.days)} onChange={days => changeReleases({ days: Number(days) })} options={[...new Set([7, 14, 30, 90, releases.days])].map(days => [String(days), `Last ${days} days`])} /></SettingRow>
+        <SettingRow id="release-specials" disabled={!counts}><Switch disabled={!counts} checked={releases.includeSpecials} onChange={includeSpecials => changeReleases({ includeSpecials })} /></SettingRow>
+      </Section>
+
       <Section id="home-rows" title="Rows">
         <SortableList label="Home rows" ids={ids} onReorder={reorder}>
           {rows.map(row => {
             const hidden = page.hidden.includes(row.key), both = (row.catalogEntries?.length ?? 0) > 1
             const menu = <OptionsMenu label={`Options for ${row.title}`} options={[
-              ...(row.kind === 'new-episodes' ? [{ label: 'New episodes options', icon: SlidersHorizontal, onSelect: () => setEpisodesOpen(true) }] : []),
               ...(both ? modes.map(([mode, label]) => ({ label, checked: (page.catalogModes?.[row.key] ?? 'combined') === mode, onSelect: () => changePage(`mode:${row.key}`, current => ({ catalogModes: { ...current.catalogModes, [row.key]: mode } })) })) : []),
               ...moveOptions(row.key, ids, reorder),
             ]} />
             return <SortableRow key={row.key} id={row.key} title={row.title} fixed={row.kind === 'continue'} className="min-h-[60px] py-2">
               <div className={cn('min-w-0 flex-1', hidden && 'opacity-50')}><p className="truncate font-medium" title={row.title}>{row.title}</p><p className="truncate text-[13px] text-muted-foreground">{describe(row)}</p></div>
               {row.kind === 'continue' ? null : both ? <span data-setting="row-types">{menu}</span> : menu}
-              <Switch label={`Show ${row.title}`} checked={!hidden} onChange={show => changePage(`show:${row.key}`, current => ({ hidden: show ? current.hidden.filter(item => item !== row.key) : [...current.hidden, row.key] }))} />
+              <Switch label={`Show ${row.title}`} checked={!hidden} onChange={shown => show(row.key, shown)} />
             </SortableRow>
           })}
         </SortableList>
@@ -105,19 +108,6 @@ function HomeForm({ saved, candidates }: { saved: BrowseLayout; candidates: Brow
       <Section><SettingRow id="reset-home" help="Puts everything on this page back to how it started"><ActionButton onClick={() => change('reset', createDefaultBrowseLayout)}>Reset</ActionButton></SettingRow></Section>
     </div>
     <HomePreview layout={layout} candidates={candidates} />
-
-    <Dialog open={episodesOpen} onOpenChange={setEpisodesOpen}>
-      <ReturnFocusDialogContent className="settings sm:max-w-lg">
-        <div className="grid gap-1 pr-8"><DialogTitle>New episodes</DialogTitle><DialogDescription>Which releases count, and where they show up.</DialogDescription></div>
-        <div>
-          <SettingRow dense id="follow-shows"><ValueSelect value={releases.listId || 'all'} onChange={list => changeReleases({ listId: list === 'all' ? '' : list })} options={[['all', 'All lists'], ...lists.map(list => [list.id, list.name] as const), ...(releases.listId && !lists.some(list => list.id === releases.listId) ? [[releases.listId, listName] as const] : [])]} /></SettingRow>
-          <SettingRow dense id="release-days"><ValueSelect value={String(releases.days)} onChange={days => changeReleases({ days: Number(days) })} options={[...new Set([7, 14, 30, 90, releases.days])].map(days => [String(days), `Last ${days} days`])} /></SettingRow>
-          <SettingRow dense id="release-badges"><Switch checked={releases.showBadges} onChange={showBadges => changeReleases({ showBadges })} /></SettingRow>
-          <SettingRow dense id="release-calendar"><Switch checked={releases.showCalendar} onChange={showCalendar => changeReleases({ showCalendar })} /></SettingRow>
-          <SettingRow dense id="release-specials"><Switch checked={releases.includeSpecials} onChange={includeSpecials => changeReleases({ includeSpecials })} /></SettingRow>
-        </div>
-      </ReturnFocusDialogContent>
-    </Dialog>
   </div>
 }
 

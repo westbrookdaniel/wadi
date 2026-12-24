@@ -15,10 +15,10 @@ export const settings = {
   'ready-channels': { page: 'home', label: 'Made for you channels', words: 'ready-made tv guide automatic' },
   'home-rows': { page: 'home', label: 'Rows', words: 'layout reorder order drag hide show continue watching catalogs watchlists lists sections' },
   'row-types': { page: 'home', label: 'Films or series in a row', words: 'combined movies tv shows mode content both', within: 'home-rows' },
+  'new-episodes': { page: 'home', label: 'Show new episodes', words: 'bell notifications alerts release calendar upcoming schedule row' },
   'follow-shows': { page: 'home', label: 'Follow shows from', words: 'new episodes list watchlist releases' },
   'release-days': { page: 'home', label: 'Count releases from', words: 'new episodes days week month' },
   'release-badges': { page: 'home', label: 'Show +1 badges on shows', words: 'new episodes +x badge count cards' },
-  'release-calendar': { page: 'home', label: 'Show upcoming episodes', words: 'new episodes release calendar schedule' },
   'release-specials': { page: 'home', label: 'Include specials', words: 'new episodes season 0' },
   'reset-home': { page: 'home', label: 'Reset Home', words: 'defaults layout restore' },
 
@@ -108,6 +108,7 @@ export const oldLinks: Record<string, { page: SettingsPageId; id?: SettingId }> 
   profiles: { page: 'account', id: 'profiles' }, home: { page: 'home' }, playback: { page: 'device' },
   'skip-segments': { page: 'playback', id: 'skip-segments' }, 'auto-pick': { page: 'playback' }, plugins: { page: 'addons' },
   account: { page: 'account' }, experimental: { page: 'device' }, 'tv-mode': { page: 'device' }, 'api-keys': { page: 'account', id: 'connected-apps' },
+  'release-calendar': { page: 'home', id: 'new-episodes' },
 }
 
 /** Where a link to the old settings page, or to one setting, leads now. */

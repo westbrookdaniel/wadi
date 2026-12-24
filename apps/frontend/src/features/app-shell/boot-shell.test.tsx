@@ -65,3 +65,10 @@ it('holds nothing personal and nothing to click', () => {
   const { container } = render(<BootShell />)
   expect(container.querySelector('button, a')).toBeNull()
 })
+it('leaves the bell out of the frame when the last visit had none', () => {
+  const visit = (hidden: string[]) => localStorage.setItem(LAST_VISIT_KEY, JSON.stringify({ entries: [[['browse-layout'], 1, { pages: { home: { order: ['new_episodes'], hidden } } }]] }))
+  delete document.documentElement.dataset.bootBell
+  visit(['other']); boot(); expect(document.documentElement.dataset.bootBell).toBeUndefined()
+  visit(['other', 'new_episodes']); boot(); expect(document.documentElement.dataset.bootBell).toBe('off')
+  delete document.documentElement.dataset.bootBell
+})
