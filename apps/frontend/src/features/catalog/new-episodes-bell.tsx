@@ -18,7 +18,8 @@ export function NewEpisodesBell({ onOpenMedia }: { onOpenMedia: OpenMedia }) {
     <Tooltip><TooltipTrigger asChild><Popover.Trigger asChild>
       <Button variant="ghost" size="icon-lg" type="button" aria-label={count ? `New episodes, ${count} new` : 'New episodes'} className={cn(appNavigationItem, 'relative data-[state=open]:bg-muted data-[state=open]:text-foreground')}><Bell aria-hidden="true" /><NewCount count={count} className="ring-sidebar top-px -right-[3px] ring-[3px]" /></Button>
     </Popover.Trigger></TooltipTrigger><TooltipContent side="right">New episodes</TooltipContent></Tooltip>
-    <span role="status" className="sr-only">{count ? `New episodes, ${count} new` : ''}</span>
+    {/* While it is open the list says it. */}
+    <span role="status" className="sr-only">{count && !open ? `New episodes, ${count} new` : ''}</span>
     <Popover.Portal><Popover.Content side="right" align="start" sideOffset={38} alignOffset={-4} collisionPadding={12} aria-label="New episodes"
       onOpenAutoFocus={event => { event.preventDefault(); (event.currentTarget as HTMLElement).focus() }}
       // Undo is outside, and leaves the list open.

@@ -44,6 +44,8 @@ it('counts shows that are new since the list was last opened, and keeps their do
   expect(panel()).toHaveFocus()
   await waitFor(() => expect(Date.parse(saved().opened_at!)).toBeGreaterThan(Date.now() - 5000))
   expect(screen.getAllByText('New')).toHaveLength(2)
+  // The list says it, and a message says what was cleared.
+  expect(screen.queryByText(/2 new/)).toBeNull()
   await userEvent.keyboard('{Escape}')
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(bell()).toHaveFocus(); expect(bell()).toHaveAccessibleName('New episodes')
