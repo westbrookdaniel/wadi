@@ -19,7 +19,9 @@ vi.mock('@/api/client', () => ({ apiRequest: (...args: unknown[]) => request(...
 vi.mock('@/features/media/detail/player/web-source', async original => ({ ...await original<object>(), openFile: async () => 'closed' }))
 
 const episodes = [[1, 1], [1, 2], [2, 1], [2, 2]].map(([season, episode]) => ({ id: `s${season}e${episode}`, videoIds: [`s${season}e${episode}`], addonIds: ['a'], title: `Part ${episode}`, season, episode, released: '2020-01-01', releasePrecision: 'date', releaseState: 'released', releaseConflicting: false, watched: false, position_seconds: 0 }))
-const channel = { id: 'c1', number: 1, name: 'Channel one', colour: 'blue', mode: 'going', position: null, pending: null, items: [{ id: 7, video: null, start: 0, end: 9e9, media: { type: 'movie', id: 'ferry', name: 'Night Ferry' } }] }
+// Just begun. One that began long ago is over as soon as it opens, and the channel goes back to the guide by itself.
+const onAir = Math.floor(Date.now() / 1000)
+const channel = { id: 'c1', number: 1, name: 'Channel one', colour: 'blue', mode: 'going', position: null, pending: null, items: [{ id: 7, video: null, start: onAir, end: 9e9, media: { type: 'movie', id: 'ferry', name: 'Night Ferry' } }] }
 const answer = (path: string): unknown => {
   const [, , kind, type, id] = path.split('?')[0].split('/')
   if (path === '/api/auth/me') return { id: 'user', email: 'viewer@example.test' }
@@ -31,7 +33,8 @@ const answer = (path: string): unknown => {
   if (path.endsWith('/playback-settings')) return { settings: null }
   if (path.endsWith('/subtitle-style')) return { style: null }
   if (kind === 'catalog') return { responses: [{ addon_id: 'a', response: { metas: [{ id: type === 'series' ? 'show' : 'film', type, name: type === 'series' ? 'Paper Trail' : 'Synthetic film' }] } }] }
-  if (kind === 'channels') return { now: 0, ready: true, pending: 0, channels: [channel] }
+  if (path.endsWith('/playing')) return channel
+  if (kind === 'channels') return { now: onAir, ready: true, pending: 0, channels: [channel] }
   if (kind === 'meta') return { responses: [{ addon_id: 'a', response: { meta: { id, type, name: `Title ${id}`, cast: ['Ada Example'] } } }] }
   if (kind === 'episodes') return { media_type: 'series', media_id: id, stale: false, items: episodes, sources: [] }
   if (kind === 'watch-data') return { media_type: type, media_id: id, items: [] }
