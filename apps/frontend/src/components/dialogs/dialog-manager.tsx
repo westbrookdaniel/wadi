@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { canSubmitForm, fieldError, fieldErrorClass } from '@/lib/form'
+import { notALogin } from '@/lib/passwords'
 
 export type DialogKey = 'watchlistCreate' | 'watchlistSettings' | 'addonConfigure'
 
@@ -331,6 +332,7 @@ function AddonConfigureDialog({
                     </Select>
                   ) : (
                     <Input
+                      {...notALogin}
                       id={`${addon.id}-${field.key}`}
                       value={String(formField.state.value ?? '')}
                       type={field.type === 'number' ? 'number' : field.type === 'password' ? 'password' : 'text'}

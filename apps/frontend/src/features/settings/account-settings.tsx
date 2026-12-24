@@ -7,7 +7,9 @@ import type { Profile } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogDescription, DialogHeader, DialogTitle, ReturnFocusDialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/ui/password-input'
 import { desktopBridge } from '@/lib/desktop'
+import { newPassword, notALogin, offerToSave } from '@/lib/passwords'
 import { useAppStore } from '@/store/app-store'
 import { ProfileAvatar } from '../app-shell/profile-avatar'
 import { ConnectedApps } from './connected-apps'
@@ -68,28 +70,29 @@ function Profiles() {
 
 function AccountDialog({ kind, email, onClose, onChanged }: { kind: 'password' | 'delete'; email: string; onClose: () => void; onChanged: () => void }) {
   const client = useQueryClient()
-  const [current, setCurrent] = useState(''), [next, setNext] = useState(''), [repeat, setRepeat] = useState(''), [confirmation, setConfirmation] = useState('')
+  const [current, setCurrent] = useState(''), [next, setNext] = useState(''), [confirmation, setConfirmation] = useState('')
   const submit = useMutation({
     // Never keep a password in the mutation cache.
     gcTime: 0,
     mutationFn: async () => {
       if (kind === 'delete') return apiRequest('/api/account', { method: 'DELETE', body: { email: confirmation, password: current } })
-      if (next !== repeat) throw new Error('New passwords do not match.')
       return apiRequest('/api/account/password', { method: 'POST', body: { currentPassword: current, newPassword: next } })
     },
     onSuccess: () => {
       if (kind === 'delete') { useAppStore.getState().setToken(null); client.clear() }
-      else { onChanged(); void client.invalidateQueries({ queryKey: ['account-integrations'] }) }
+      else { offerToSave(email, next); onChanged(); void client.invalidateQueries({ queryKey: ['account-integrations'] }) }
       onClose()
     },
   })
-  const field = (label: string, value: string, set: (value: string) => void, props: React.ComponentProps<'input'>) => <label className="grid gap-2 text-sm">{label}<Input required value={value} onChange={event => set(event.target.value)} {...props} /></label>
+  const password = (id: string, label: string, value: string, set: (value: string) => void, props: React.ComponentProps<typeof PasswordInput>) => <div className="grid gap-2 text-sm"><label htmlFor={id} className="w-fit">{label}</label><PasswordInput {...props} id={id} name={id} required className="h-11" value={value} onChange={event => set(event.target.value)} masked={submit.isPending} /></div>
   return <Dialog open onOpenChange={open => { if (!open && !submit.isPending) onClose() }}><ReturnFocusDialogContent>
     <DialogHeader><DialogTitle>{kind === 'delete' ? 'Delete your account?' : 'Change password'}</DialogTitle><DialogDescription>{kind === 'delete' ? 'This permanently deletes all your profiles, addons, lists, channels, settings and watch history. Download your data first if you want a copy.' : 'Use at least 8 characters. Your other devices will be signed out, and API keys and connected apps will lose access.'}</DialogDescription></DialogHeader>
-    <form className="grid gap-4" onSubmit={event => { event.preventDefault(); submit.mutate() }}>
-      {kind === 'delete' ? field(`Enter ${email} to confirm`, confirmation, setConfirmation, { type: 'email', autoComplete: 'email' }) : null}
-      {field('Current password', current, setCurrent, { type: 'password', autoComplete: 'current-password' })}
-      {kind === 'password' ? <>{field('New password', next, setNext, { type: 'password', autoComplete: 'new-password', minLength: 8, maxLength: 1024 })}{field('Repeat new password', repeat, setRepeat, { type: 'password', autoComplete: 'new-password', minLength: 8, maxLength: 1024 })}</> : null}
+    <form id={kind === 'delete' ? 'delete-account' : 'change-password'} method="post" className="relative grid gap-4" onSubmit={event => { event.preventDefault(); submit.mutate() }}>
+      {/* Tells password managers whose password this is. */}
+      <input type="email" name="username" autoComplete="username" aria-hidden="true" tabIndex={-1} readOnly value={email} className="sr-only" />
+      {kind === 'delete' ? <label className="grid gap-2 text-sm">{`Enter ${email} to confirm`}<Input {...notALogin} required name="confirmation" inputMode="email" autoCapitalize="none" spellCheck={false} value={confirmation} onChange={event => setConfirmation(event.target.value)} /></label> : null}
+      {password('current-password', 'Current password', current, setCurrent, { autoComplete: 'current-password' })}
+      {kind === 'password' ? password('new-password', 'New password', next, setNext, newPassword) : null}
       {submit.error ? <p role="alert" className="text-sm text-destructive">{submit.error.message}</p> : null}
       <div className="flex justify-end gap-2"><Button type="button" variant="secondary" disabled={submit.isPending} onClick={onClose}>Cancel</Button><Button type="submit" variant={kind === 'delete' ? 'destructive' : 'default'} disabled={submit.isPending || kind === 'delete' && confirmation.trim().toLowerCase() !== email.toLowerCase()}>{submit.isPending ? 'Working…' : kind === 'delete' ? 'Delete account permanently' : 'Change password'}</Button></div>
     </form>

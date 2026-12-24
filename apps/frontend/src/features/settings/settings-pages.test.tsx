@@ -337,14 +337,16 @@ describe('Account', () => {
   it('changes the password and says what happens to other devices and apps', async () => {
     const app = createSettingsApp(request)
     await app.open('/settings/account')
-    const fill = async (current: string, next: string, repeat: string) => { for (const [name, value] of [['Current password', current], ['New password', next], ['Repeat new password', repeat]]) fireEvent.change(await screen.findByLabelText(name), { target: { value } }); await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Change password' })) }
+    const fill = async (current: string, next: string) => { for (const [name, value] of [['Current password', current], ['New password', next]]) fireEvent.change(await screen.findByLabelText(name), { target: { value } }); await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Change password' })) }
     await userEvent.click(await screen.findByRole('button', { name: 'Change password' }))
     expect(screen.getByRole('dialog')).toHaveTextContent('API keys and connected apps will lose access')
-    await fill('old-password', 'new-password', 'other-password')
-    expect(await screen.findByRole('alert')).toHaveTextContent('New passwords do not match.')
-    await fill('wrong-password', 'new-password', 'new-password')
+    // In the order password managers expect, with the account they belong to.
+    const form = document.querySelector<HTMLFormElement>('form#change-password')!
+    expect([...form.querySelectorAll('input')].map(input => [input.name, input.autocomplete])).toEqual([['username', 'username'], ['current-password', 'current-password'], ['new-password', 'new-password']])
+    expect(new FormData(form).get('username')).toBe('qa@example.invalid'); expect(form.method).toBe('post'); expect(screen.getByLabelText('Current password')).toHaveFocus()
+    await fill('wrong-password', 'new-password')
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Current password is incorrect.'))
-    await fill('old-password', 'new-password', 'new-password')
+    await fill('old-password', 'new-password')
     expect(await screen.findByText(/Your other devices are signed out/)).toBeInTheDocument()
     expect(app.writes('/api/account/password')).toHaveLength(2)
   })
@@ -382,6 +384,7 @@ describe('Account', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Delete account' }))
     const confirm = screen.getByRole('button', { name: 'Delete account permanently' })
     expect(confirm).toBeDisabled()
+    expect(screen.getByLabelText('Enter qa@example.invalid to confirm')).toHaveAttribute('autocomplete', 'off'); expect(screen.getByLabelText('Enter qa@example.invalid to confirm')).toHaveAttribute('data-1p-ignore')
     await userEvent.type(screen.getByLabelText('Enter qa@example.invalid to confirm'), 'qa@example.invalid'); await userEvent.type(screen.getByLabelText('Current password'), 'secret')
     await userEvent.click(confirm)
     await waitFor(() => expect(app.writes('/api/account')).toMatchObject([{ method: 'DELETE', body: { email: 'qa@example.invalid', password: 'secret' } }]))
