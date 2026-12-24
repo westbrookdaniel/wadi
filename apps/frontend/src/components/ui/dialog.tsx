@@ -114,7 +114,7 @@ function DialogContent({
 function ReturnFocusDialogContent(props: React.ComponentProps<typeof DialogContent>) {
   const opener = React.useRef<Element | null>(null)
   return <DialogContent {...props}
-    onOpenAutoFocus={() => { opener.current = document.activeElement }}
+    onOpenAutoFocus={event => { opener.current = document.activeElement; props.onOpenAutoFocus?.(event) }}
     onCloseAutoFocus={event => {
       const element = opener.current
       // Another panel took its place, and the focus is already there.

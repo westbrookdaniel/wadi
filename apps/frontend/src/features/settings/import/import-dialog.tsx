@@ -26,7 +26,7 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const phone = useIsPhone(), [busy, setBusy] = useState(false)
   // A stray click must not stop an import. The close button does.
   return <Dialog open={open} onOpenChange={next => { if (!next) onClose() }}>
-    <ReturnFocusDialogContent sheet={phone} showCloseButton aria-describedby={undefined} onInteractOutside={event => { if (busy) event.preventDefault() }} className={cn('grid-cols-[minmax(0,1fr)] gap-4 text-base', !phone && 'rounded-[22px] sm:max-w-[520px]')}>
+    <ReturnFocusDialogContent sheet={phone} showCloseButton aria-describedby={undefined} onOpenAutoFocus={event => { event.preventDefault(); (event.currentTarget as HTMLElement).focus() }} onInteractOutside={event => { if (busy) event.preventDefault() }} className={cn('grid-cols-[minmax(0,1fr)] gap-4 text-base *:data-[slot=dialog-close]:top-6 *:data-[slot=dialog-close]:right-5', phone ? '*:data-[slot=dialog-close]:top-10' : 'rounded-[22px] sm:max-w-[520px]')}>
       <DialogTitle className="flex items-center gap-3 pr-8 text-[22px] font-semibold tracking-[-0.025em]"><StremioTile />Import from Stremio</DialogTitle>
       <StremioImport phone={phone} onBusy={setBusy} onClose={onClose} />
     </ReturnFocusDialogContent>
@@ -115,8 +115,8 @@ function Guide({ phone, onRead }: { phone: boolean; onRead: (found: StremioExpor
       {/* What the button to look for looks like. It is not one. */}
       <Step number={2} label="Export user data"><span aria-hidden="true" className="pointer-events-none grid h-[38px] place-items-center rounded-[10px] bg-[#7b5bf5]/20 px-3.5 text-sm font-medium text-[#5a3bd6] select-none dark:text-[#cbbcff]">Export</span></Step>
     </ol>
-    {phone ? <><label className={cn(wideButton, 'grid cursor-pointer place-items-center bg-primary text-primary-foreground focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring', reading && 'opacity-60')}>{input}{reading ? <LoaderCircle className="animate-spin" aria-label="Reading" /> : 'Choose the file'}</label>{error}</>
-      : <label data-over={over || undefined} className="grid min-h-[148px] cursor-pointer place-items-center content-center gap-2.5 rounded-2xl border-2 border-dashed border-foreground/20 p-4 text-center font-medium transition-colors focus-within:border-ring hover:border-foreground/35 data-over:border-primary data-over:bg-primary/10">
+    {phone ? <><label className={cn(wideButton, 'grid cursor-pointer place-items-center bg-primary text-primary-foreground has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring', reading && 'opacity-60')}>{input}{reading ? <LoaderCircle className="animate-spin" aria-label="Reading" /> : 'Choose the file'}</label>{error}</>
+      : <label data-over={over || undefined} className="grid min-h-[148px] cursor-pointer place-items-center content-center gap-2.5 rounded-2xl border-2 border-dashed border-foreground/20 p-4 text-center font-medium transition-colors has-focus-visible:border-ring hover:border-foreground/35 data-over:border-primary data-over:bg-primary/10">
         {input}{reading ? <LoaderCircle className="size-[26px] animate-spin text-primary-text" aria-label="Reading" /> : <FileUp className="size-[26px] text-primary-text" aria-hidden="true" />}
         <span>Drop stremioExport.json or <span className="text-primary-text">choose it</span></span>{error}
       </label>}
