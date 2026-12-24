@@ -129,13 +129,13 @@ try {
     },{timeout:15000,intervals:[100,200,300]}).toBeGreaterThanOrEqual(3);
   }
   const panel=page.getByRole('dialog',{name:'Audio & subtitles',exact:true});
-  const openTracks=async()=>{await reveal();await button(/^Audio & subtitles/).click();await expect(panel).toBeVisible();};
+  const openTracks=async(kind='Subtitles')=>{await reveal();await button(/^Audio & subtitles/).click();await expect(panel).toBeVisible();await panel.getByRole('tab',{name:kind,exact:true}).click();};
   const closeTracks=async()=>{await page.keyboard.press('Escape');await expect(panel).toBeHidden();await expect(button(/^Audio & subtitles/)).toBeFocused();};
   const track=(kind,name)=>panel.getByRole('region',{name:kind,exact:true}).getByRole('button',{name,exact:true});
-  async function chosen(kind,name) {await openTracks();await expect(track(kind,name)).toHaveAttribute('aria-pressed','true');await closeTracks();}
+  async function chosen(kind,name) {await openTracks(kind);await expect(track(kind,name)).toHaveAttribute('aria-pressed','true');await closeTracks();}
   async function speed(name) {await reveal();await button(/^Playback speed/).click();await page.getByRole('menuitemradio',{name}).click();}
   async function audio(name,hz,playing=true) {
-    await openTracks();await track('Audio',name).click();await expect(track('Audio',name)).toHaveAttribute('aria-pressed','true');await closeTracks();
+    await openTracks('Audio');await track('Audio',name).click();await expect(track('Audio',name)).toHaveAttribute('aria-pressed','true');await closeTracks();
     await expect(page.getByRole('status',{name:'Loading stream',exact:true})).toBeHidden();
     if(playing) await frequency(hz);
   }
@@ -186,7 +186,7 @@ try {
     await subtitle(/^French/,'FRENCH QA CAPTION');await english();
     await alternate();await subtitle('Off',null);await subtitle(/^French/,'FRENCH QA CAPTION');
     // The panel leaves the video in use, so pressing that doesn't close it.
-    await openTracks();await page.mouse.click(400,200);await expect(panel).toBeVisible();await track('Audio',/^Japanese/).focus();await closeTracks();
+    await openTracks('Audio');await page.mouse.click(400,200);await expect(panel).toBeVisible();await track('Audio',/^Japanese/).focus();await closeTracks();
     // Clicking the media surface also toggles playback; restore via real UI.
     await startPlaying();
   });

@@ -159,8 +159,8 @@ scenarios['Jumping about leaves nothing behind'] = async use => {
 scenarios['Commentary is left for last and sound switches in place'] = async use => {
   const player = await use('cors', 'multi.mkv', { position: 30 });
   await player.shown(); await player.plays(30);
-  const tracks = player.page.getByRole('dialog', { name: 'Audio & subtitles', exact: true }).getByRole('region', { name: 'Audio', exact: true });
-  const openTracks = async () => { await player.reveal(); await player.button(/^Audio & subtitles/).click(); };
+  const panel = player.page.getByRole('dialog', { name: 'Audio & subtitles', exact: true }), tracks = panel.getByRole('region', { name: 'Audio', exact: true });
+  const openTracks = async () => { await player.reveal(); await player.button(/^Audio & subtitles/).click(); await panel.getByRole('tab', { name: 'Audio', exact: true }).click(); };
   const checked = async name => { await openTracks(); await expect(tracks.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true'); await player.page.keyboard.press('Escape'); };
   await openTracks(); await expect(tracks.getByRole('button')).toHaveText([/^English.*commentary/i, /^English/, /^Japanese/]); await player.page.keyboard.press('Escape');
   await checked(/^English(?!.*[Cc]ommentary)/);
@@ -178,7 +178,8 @@ scenarios['Commentary is left for last and sound switches in place'] = async use
 scenarios['Sound the browser refuses leaves the other playing, and is not remembered'] = async use => {
   const player = await use('cors', 'one-refused.mkv', { position: 10 });
   await player.shown(); await player.plays(10); await player.reveal(); await player.button(/^Audio & subtitles/).click();
-  const tracks = player.page.getByRole('dialog', { name: 'Audio & subtitles', exact: true }).getByRole('region', { name: 'Audio', exact: true });
+  const panel = player.page.getByRole('dialog', { name: 'Audio & subtitles', exact: true }), tracks = panel.getByRole('region', { name: 'Audio', exact: true });
+  await panel.getByRole('tab', { name: 'Audio', exact: true }).click();
   await tracks.getByRole('button', { name: /^Japanese/ }).click();
   await player.page.getByText("This browser can't play that audio track").waitFor();
   await expect(tracks.getByRole('button', { name: /^English/ })).toHaveAttribute('aria-pressed', 'true');

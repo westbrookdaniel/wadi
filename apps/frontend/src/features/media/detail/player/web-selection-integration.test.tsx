@@ -20,6 +20,7 @@ const sound = (id: string, language: string, more: Partial<FileAudio> = {}): Fil
 const inside: Record<string, FileAudio[]> = {
   one: [sound('1', 'eng', { channels: 6, default: true }), sound('2', 'eng', { channels: 2, kind: 'commentary' }), sound('3', 'eng', { channels: 2, kind: 'description' }), sound('4', 'jpn', { channels: 2 })],
   two: [sound('1', 'jpn'), sound('2', 'eng', { default: true }), sound('9', 'eng', { kind: 'commentary' })],
+  three: [sound('1', 'eng', { default: true }), sound('7', 'fra')],
 }
 const subtitles = ['eng', 'fra'].map(lang => ({ id: lang, lang, url: `https://example.test/${lang}.srt` }))
 const streams = [{ url: 'https://example.test/one.mkv', title: '1080p\n20 GB', subtitles }, { url: 'https://example.test/two.mkv', title: '720p\n2 GB', subtitles }]
@@ -39,7 +40,7 @@ beforeEach(() => {
   useAppStore.setState({ activeProfileId: 'web-tracks' })
   mocks.plan.mockImplementation(async (track: unknown) => ({ track, type: 'audio/mp4' }))
   mocks.open.mockImplementation(async (url: string): Promise<OpenFile> => ({
-    container: 'video/x-matroska', audios: inside[/(one|two)/.exec(url)![1]], ranges: true, leave: () => {}, close: () => {}, measure: async () => ({ duration: 1000, start: 0 }),
+    container: 'video/x-matroska', audios: inside[/(one|two|three)/.exec(url)![1]], ranges: true, leave: () => {}, close: () => {}, measure: async () => ({ duration: 1000, start: 0 }),
     video: { getCodecParameterString: async () => 'avc1.640028', getCodec: async () => 'avc' } as unknown as OpenFile['video'],
   }))
   mocks.request.mockImplementation(async (path: string) => {
@@ -67,16 +68,22 @@ const press = (element: Element) => act(async () => { fireEvent.click(element) }
 async function tracks() {
   if (!screen.queryByRole('dialog', { name: 'Audio & subtitles' })) await press(screen.getByRole('button', { name: /^Audio & subtitles/ }))
   const panel = within(await screen.findByRole('dialog', { name: 'Audio & subtitles' }))
-  return { panel, audio: within(panel.getByRole('region', { name: 'Audio' })), subtitles: within(panel.getByRole('region', { name: 'Subtitles' })) }
+  return { panel, show: async (name: 'Audio' | 'Subtitles') => {
+    const tab = panel.getByRole('tab', { name })
+    await act(async () => { fireEvent.mouseDown(tab, { button: 0 }) })
+    expect(tab).toHaveAttribute('aria-selected', 'true')
+    return within(panel.getByRole('region', { name }))
+  } }
 }
 const on = (region: { getAllByRole: (role: string, options: { pressed: boolean }) => HTMLElement[] }) => region.getAllByRole('button', { pressed: true }).map(button => button.getAttribute('aria-label') ?? button.textContent)
 
 it('names the sound in a file, and keeps the kind, language and subtitles for another source but not their sync', async () => {
   const view = await show()
-  const { panel, audio, subtitles } = await tracks()
+  const { panel, show: open } = await tracks(), audio = await open('Audio')
   expect(audio.getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['English, 5.1', 'English, Stereo, commentary', 'English, Stereo, audio description', 'Japanese, Stereo'])
   await press(audio.getByRole('button', { name: 'English, Stereo, commentary' }))
   await waitFor(() => expect(mocks.setAudio).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ track: expect.objectContaining({ id: '2' }) })))
+  const subtitles = await open('Subtitles')
   await press(subtitles.getByRole('button', { name: /^French|All languages/ }))
   if (subtitles.queryByRole('button', { name: /^French/, pressed: false })) await press(subtitles.getByRole('button', { name: /^French/ }))
   await screen.findByText('FRENCH'); expect(mocks.open).toHaveBeenCalledOnce()
@@ -87,14 +94,14 @@ it('names the sound in a file, and keeps the kind, language and subtitles for an
   await waitFor(() => expect(mocks.open).toHaveBeenLastCalledWith(streams[1].url, expect.anything()))
   await waitFor(() => expect(mocks.setAudio).toHaveBeenLastCalledWith(expect.objectContaining({ track: expect.objectContaining({ id: '9' }) })))
   const next = await tracks()
-  expect(on(next.audio)).toEqual([expect.stringMatching(/commentary/i)]); expect(on(next.subtitles)).toEqual([expect.stringMatching(/^French/)])
-  expect(next.panel.getByText('No change')).toBeInTheDocument()
+  expect(on(await next.show('Subtitles'))).toEqual([expect.stringMatching(/^French/)]); expect(next.panel.getByText('No change')).toBeInTheDocument()
+  expect(on(await next.show('Audio'))).toEqual([expect.stringMatching(/commentary/i)])
   view.close()
 })
 
 it('goes back to the sound that plays, and forgets the one the browser refused', async () => {
   mocks.plan.mockImplementation(async (track: { id: string }) => track.id === '4' ? null : { track, type: 'audio/mp4' })
-  const view = await show(), { audio } = await tracks(), saved = () => Object.entries(localStorage).filter(([key]) => key.includes('override')).map(([, value]) => value as string).join()
+  const view = await show(), audio = await (await tracks()).show('Audio'), saved = () => Object.entries(localStorage).filter(([key]) => key.includes('override')).map(([, value]) => value as string).join()
   await press(audio.getByRole('button', { name: 'Japanese, Stereo' }))
   await screen.findByText("This browser can't play that audio track")
   await waitFor(() => expect(on(audio)).toEqual(['English, 5.1'])); await waitFor(() => expect(saved()).not.toContain('jpn'))
@@ -104,7 +111,7 @@ it('goes back to the sound that plays, and forgets the one the browser refused',
 it('goes back past every sound that was refused, however quickly they were tried', async () => {
   let answer = () => {}
   mocks.plan.mockImplementation((track: { id: string }) => track.id === '1' ? Promise.resolve({ track, type: 'audio/mp4' }) : track.id === '4' ? new Promise(resolve => { answer = () => resolve(null) }) : Promise.resolve(null))
-  const view = await show(), { audio } = await tracks(), saved = () => Object.entries(localStorage).filter(([key]) => key.includes('override')).map(([, value]) => value as string).join()
+  const view = await show(), audio = await (await tracks()).show('Audio'), saved = () => Object.entries(localStorage).filter(([key]) => key.includes('override')).map(([, value]) => value as string).join()
   await press(audio.getByRole('button', { name: 'Japanese, Stereo' })); expect(saved()).toContain('jpn')
   await press(audio.getByRole('button', { name: 'English, Stereo, commentary' })); await act(async () => answer())
   await waitFor(() => expect(on(audio)).toEqual(['English, 5.1'])); await waitFor(() => expect(saved()).not.toMatch(/jpn|commentary/))
@@ -114,7 +121,7 @@ it('goes back past every sound that was refused, however quickly they were tried
 it('still puts on the subtitles someone picks when their settings cannot be fetched', async () => {
   const answer = mocks.request.getMockImplementation()!
   mocks.request.mockImplementation(async (path: string) => { if (/player-(defaults|override)/.test(path)) throw new Error('offline'); return answer(path) })
-  const view = await show(), { subtitles } = await tracks()
+  const view = await show(), subtitles = await (await tracks()).show('Subtitles')
   await press(subtitles.getByRole('button', { name: /^English/ })); await screen.findByText('ENGLISH')
   view.close()
 })
@@ -122,7 +129,7 @@ it('still puts on the subtitles someone picks when their settings cannot be fetc
 it('lends the subtitles that are on to an iPhone’s fullscreen, moved as far as in the panel', async () => {
   const cues: Array<{ startTime: number; endTime: number; text: string }> = [], track = { mode: 'disabled', cues, addCue: (cue: typeof cues[number]) => cues.push(cue), removeCue: (cue: typeof cues[number]) => cues.splice(cues.indexOf(cue), 1) }
   Object.defineProperty(HTMLMediaElement.prototype, 'addTextTrack', { configurable: true, value: () => track })
-  const view = await show(), { panel, subtitles } = await tracks(), element = document.querySelector('video')!
+  const view = await show(), { panel, show: open } = await tracks(), subtitles = await open('Subtitles'), element = document.querySelector('video')!
   await press(subtitles.getByRole('button', { name: /^English/ })); await screen.findByText('ENGLISH')
   await press(panel.getByRole('button', { name: '0.5 seconds later' })); expect(cues).toEqual([])
   act(() => { element.dispatchEvent(new Event('webkitbeginfullscreen')) })
@@ -130,3 +137,93 @@ it('lends the subtitles that are on to an iPhone’s fullscreen, moved as far as
   await press(subtitles.getByRole('button', { name: 'Off' })); expect(cues).toEqual([]); expect(track.mode).toBe('disabled')
   view.close()
 })
+
+it('changes to a source with a language this one lacks, and goes back to the old choice when it is not there', async () => {
+  const answer = mocks.request.getMockImplementation()!, three = 'https://example.test/three.mkv'
+  mocks.request.mockImplementation(async (path: string) => path.includes('/streams/') ? { responses: [{ addon_id: 'provider', response: { streams: [streams[0], { url: three, title: 'Film 2024 1080p English French Italian\n5 GB' }] } }] } : answer(path))
+  const view = await show(), { panel, show: open } = await tracks()
+  await open('Audio')
+  const elsewhere = within(await panel.findByRole('region', { name: 'From another source' }))
+  expect(elsewhere.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual(['French, 1080p, 5.0 GB', 'Italian, 1080p, 5.0 GB'])
+  await press(elsewhere.getByRole('button', { name: /^French/ }))
+  await waitFor(() => expect(mocks.open).toHaveBeenLastCalledWith(three, expect.anything()))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Audio & subtitles' })).not.toBeInTheDocument())
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled())
+  const next = await tracks()
+  expect(on(await next.show('Audio'))).toEqual(['French'])
+  view.close()
+})
+
+it('says when a source turns out not to have the language, and keeps what was on before', async () => {
+  const answer = mocks.request.getMockImplementation()!, three = 'https://example.test/three.mkv'
+  mocks.request.mockImplementation(async (path: string) => path.includes('/streams/') ? { responses: [{ addon_id: 'provider', response: { streams: [streams[0], { url: three, title: 'Film 2024 1080p English\n💬 Italian\n5 GB', subtitles }] } }] } : answer(path))
+  const view = await show(), { panel, show: open } = await tracks(), list = await open('Subtitles')
+  await press(list.getByRole('button', { name: /^English/ })); await screen.findByText('ENGLISH')
+  await press(await panel.findByRole('button', { name: 'Italian, 1080p, 5.0 GB' }))
+  await waitFor(() => expect(mocks.open).toHaveBeenLastCalledWith(three, expect.anything()))
+  await screen.findByText('No Italian subtitles found in that source', undefined, { timeout: 5000 })
+  await screen.findByText('ENGLISH')
+  view.close()
+})
+
+/** Asks for Italian subtitles from the second source, with English ones on. */
+async function askItalian(more: object = {}, others: object[] = []) {
+  const answer = mocks.request.getMockImplementation()!, three = 'https://example.test/three.mkv'
+  mocks.request.mockImplementation(async (path: string) => path.includes('/streams/') ? { responses: [{ addon_id: 'provider', response: { streams: [streams[0], { url: three, title: 'Film 2024 1080p English\n💬 Italian\n5 GB', subtitles, ...more }, ...others] } }] } : answer(path))
+  const view = await show(), { panel, show: open } = await tracks(), list = await open('Subtitles')
+  await press(list.getByRole('button', { name: /^English/ })); await screen.findByText('ENGLISH')
+  const row = await panel.findByRole('button', { name: 'Italian, 1080p, 5.0 GB' })
+  return { view, three, ask: () => press(row) }
+}
+const savedSubtitles = () => JSON.parse(localStorage.getItem('wadi.playback.web-tracks.subtitles.movie.film')!) as { language: string }
+
+it('brings back the old subtitles when the other source fails and the first one takes over again', async () => {
+  const { view, three, ask } = await askItalian(), open = mocks.open.getMockImplementation()!
+  mocks.open.mockImplementation(async (url: string) => { if (url === three) throw new Error('gone'); return open(url) })
+  await ask()
+  await waitFor(() => expect(mocks.open).toHaveBeenCalledWith(three, expect.anything()))
+  await waitFor(() => expect(mocks.open).toHaveBeenLastCalledWith(streams[0].url, expect.anything()), { timeout: 4000 })
+  await screen.findByText('ENGLISH', undefined, { timeout: 5000 })
+  expect(savedSubtitles().language).toBe('eng'); expect(screen.queryByText(/^No Italian/)).toBeNull()
+  view.close()
+}, 15_000)
+
+it('does not take signs in a language for its subtitles', async () => {
+  const { view, ask } = await askItalian({ subtitles: [...subtitles, { id: 'ita', lang: 'ita', label: 'Signs', url: 'https://example.test/ita.srt' }] })
+  await ask()
+  await screen.findByText('No Italian subtitles found in that source', undefined, { timeout: 5000 })
+  await screen.findByText('ENGLISH')
+  view.close()
+}, 15_000)
+
+it('keeps the old choice when someone leaves before the language turned up', async () => {
+  const { view, three, ask } = await askItalian()
+  await ask()
+  await waitFor(() => expect(mocks.open).toHaveBeenLastCalledWith(three, expect.anything()))
+  expect(savedSubtitles().language).toBe('it')
+  view.close()
+  expect(savedSubtitles().language).toBe('eng')
+})
+
+it('goes back past every language that was asked for and not found', async () => {
+  const { view, three, ask } = await askItalian({}, [{ ...streams[1], title: 'Film 2024 720p English\n💬 German\n2 GB' }])
+  await ask()
+  await waitFor(() => expect(mocks.open).toHaveBeenLastCalledWith(three, expect.anything()))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled())
+  const { panel, show: open } = await tracks(); await open('Subtitles')
+  await press(await panel.findByRole('button', { name: 'German, 720p, 2.0 GB' }))
+  await screen.findByText('No German subtitles found in that source', undefined, { timeout: 5000 })
+  await screen.findByText('ENGLISH'); expect(savedSubtitles().language).toBe('eng')
+  view.close()
+}, 15_000)
+
+it('keeps something picked during the check', async () => {
+  const { view, three, ask } = await askItalian()
+  await ask()
+  await waitFor(() => expect(mocks.open).toHaveBeenLastCalledWith(three, expect.anything()))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled())
+  await press((await (await tracks()).show('Subtitles')).getByRole('button', { name: /^French/ })); await screen.findByText('FRENCH')
+  await act(() => new Promise(resolve => setTimeout(resolve, 3300)))
+  expect(screen.getByText('FRENCH')).toBeInTheDocument(); expect(screen.queryByText(/^No Italian/)).toBeNull()
+  view.close(); expect(savedSubtitles().language).toBe('fra')
+}, 15_000)

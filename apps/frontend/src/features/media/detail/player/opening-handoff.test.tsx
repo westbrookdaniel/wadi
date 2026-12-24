@@ -153,6 +153,7 @@ it('keeps the last frame visible through a desktop audio change', async () => {
   const view = await play()
   const change = holdStarts()
   fireEvent.click(screen.getByRole('button', { name: /^Audio & subtitles/ }))
+  fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Audio' }), { button: 0 })
   fireEvent.click(await screen.findByRole('button', { name: 'Japanese' }))
   await waitFor(() => expect(mocks.starts.at(-1)?.audio).toBe('2'))
   expect(opening()).toBeNull()
