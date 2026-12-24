@@ -69,7 +69,7 @@ export function FeaturedTitles({ films: all, loading = false, failed = false, on
       {preview ? loading ? null : <p className="absolute top-5 right-5 z-10 rounded-full bg-black/65 px-3.5 py-1.5 text-sm font-medium text-white">{count === 1 ? '1 title' : `${count} titles`}</p> : all.some(film => film?.pick) ? <div role="status" className="absolute inset-x-4 top-4 z-10 flex justify-end">
         {notice ? <p className="flex min-w-0 items-center gap-1 rounded-lg bg-black/75 py-1 pr-1 pl-3.5 text-xs text-white">
           <span className="min-w-0 truncate py-2 pr-2.5">{notice.failed ? 'That was not saved. Try again.' : `${notice.media.name} won’t be suggested again`}</span>
-          {notice.failed ? null : <button ref={undoButton} type="button" onClick={() => { setCurrent({ key: keyOf(notice.media), at: notice.position }); undo(); watchButton.current?.focus({ preventScroll: true }) }} className="shrink-0 rounded-md px-2.5 py-2 font-semibold text-primary hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white">Undo</button>}
+          {notice.failed ? null : <button ref={undoButton} type="button" onClick={() => { setCurrent({ key: keyOf(notice.media), at: notice.position }); undo(); watchButton.current?.focus({ preventScroll: true }) }} className="shrink-0 rounded-md px-2.5 py-2 font-semibold underline underline-offset-3 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white">Undo</button>}
         </p> : null}
       </div> : null}
       {films.length > 1 ? <div className="absolute bottom-5 right-5 z-10 flex items-center gap-2">

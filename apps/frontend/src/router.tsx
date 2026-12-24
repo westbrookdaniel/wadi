@@ -177,7 +177,9 @@ const settingsRoutes = [
   createRoute({ getParentRoute: () => settingsRoute, path: '/subtitles/exact' }),
   createRoute({ getParentRoute: () => settingsRoute, path: '/addons' }),
   createRoute({ getParentRoute: () => settingsRoute, path: '/account' }),
-  createRoute({ getParentRoute: () => settingsRoute, path: '/device' }),
+  createRoute({ getParentRoute: () => settingsRoute, path: '/appearance' }),
+  // The theme was here once.
+  createRoute({ getParentRoute: () => settingsRoute, path: '/device', beforeLoad: ({ location }) => { if (location.hash === 'appearance') throw redirect({ to: '/settings/appearance', hash: 'appearance', replace: true }) } }),
   // Links from before settings had their own pages.
   createRoute({ getParentRoute: () => settingsRoute, path: '/plugins', beforeLoad: () => { throw redirect({ to: '/settings/addons', replace: true }) } }),
   createRoute({ getParentRoute: () => settingsRoute, path: '/account/add-addon', beforeLoad: () => { throw redirect({ to: '/settings/addons', hash: 'add-addon', replace: true }) } }),

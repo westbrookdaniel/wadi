@@ -53,6 +53,13 @@ const suppliesMetadata = (addon, type, id) => addon.manifest.resources.some(reso
 // The key of cleared_episodes holds two of these, and Postgres refuses one over 2,700 bytes.
 const videoId = z.string().min(1).max(512).refine(value => Buffer.byteLength(value) <= 1000 && !value.includes('\0'));
 const MAX_CLEARED = 10000;
+/** Takes episodes out of the bell's list, inside a transaction that holds the profile. Of two times the later counts. */
+export async function clearEpisodes(tx, profile, items, now = Date.now()) {
+  await tx.run(`INSERT INTO cleared_episodes(profile_id,media_id,video_id,cleared_at) SELECT ?,show,video,max(at) FROM json_to_recordset(?::json) AS t(show text,video text,at text) GROUP BY show,video
+    ON CONFLICT(profile_id,media_id,video_id) DO UPDATE SET cleared_at=GREATEST(cleared_episodes.cleared_at,excluded.cleared_at)`, profile, JSON.stringify(items));
+  // Those are too old by now to be listed at all, or more than anyone could have cleared by hand.
+  await tx.run('DELETE FROM cleared_episodes WHERE profile_id=? AND (cleared_at<? OR (media_id,video_id) IN (SELECT media_id,video_id FROM cleared_episodes WHERE profile_id=? ORDER BY cleared_at DESC OFFSET ?))', profile, new Date(now - 100 * 86400000).toISOString(), profile, MAX_CLEARED);
+}
 const clearedInput = z.object({ items: z.array(z.object({ media_id: videoId, video_ids: z.array(videoId).min(1).max(1000) })).min(1).max(50), cleared: z.boolean() });
 // The longest time a viewer can choose is 90 days back. A week ahead, so an app left open lists an episode when it comes out.
 const inReleaseWindow = (episode, now) => episode.released && Date.parse(episode.released) >= now - 91 * 86400000 && Date.parse(episode.released) <= now + 8 * 86400000;
@@ -89,14 +96,12 @@ export function addEpisodeRoutes(app, { db, userAddons, fetchMetadata, clock = D
   });
   app.put('/api/new-episodes/cleared', async (req, res) => {
     const { items, cleared } = clearedInput.parse(req.body), profile = req.user.profile_id;
-    const pairs = items.flatMap(item => item.video_ids.map(video => [item.media_id, video])), columns = [pairs.map(([show]) => show), pairs.map(([, video]) => video)];
+    const at = new Date(clock()).toISOString(), episodes = items.flatMap(item => item.video_ids.map(video => ({ show: item.media_id, video, at })));
     await db.transaction(async tx => {
       // Two devices clearing the same episodes take turns, instead of each waiting for the other.
       await tx.get('SELECT 1 FROM profiles WHERE id=? FOR NO KEY UPDATE', profile);
-      if (!cleared) return tx.run('DELETE FROM cleared_episodes USING unnest(?::text[],?::text[]) AS item(media_id,video_id) WHERE profile_id=? AND cleared_episodes.media_id=item.media_id AND cleared_episodes.video_id=item.video_id', ...columns, profile);
-      await tx.run('INSERT INTO cleared_episodes(profile_id,media_id,video_id,cleared_at) SELECT ?,media_id,video_id,? FROM unnest(?::text[],?::text[]) AS item(media_id,video_id) ON CONFLICT DO NOTHING', profile, new Date(clock()).toISOString(), ...columns);
-      // Those are too old by now to be listed at all, or more than anyone could have cleared by hand.
-      await tx.run('DELETE FROM cleared_episodes WHERE profile_id=? AND (cleared_at<? OR (media_id,video_id) IN (SELECT media_id,video_id FROM cleared_episodes WHERE profile_id=? ORDER BY cleared_at DESC OFFSET ?))', profile, new Date(clock() - 100 * 86400000).toISOString(), profile, MAX_CLEARED);
+      if (cleared) await clearEpisodes(tx, profile, episodes, clock());
+      else await tx.run('DELETE FROM cleared_episodes WHERE profile_id=? AND (media_id,video_id) IN (SELECT show,video FROM json_to_recordset(?::json) AS t(show text,video text))', profile, JSON.stringify(episodes));
     });
     res.sendStatus(204);
   });

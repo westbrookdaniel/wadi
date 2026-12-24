@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, LoaderCircle } from 'lucide-react'
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { introDbPreferencesQuery } from '@/api/introdb'
-import { addonsQuery, episodesQuery, playbackPreferencesQuery } from '@/api/queries'
+import { addonsQuery, episodesQuery, playbackPreferencesQuery, watchDataQuery } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast-context'
@@ -13,7 +13,9 @@ import { cn } from '@/lib/utils'
 import { useAppStore } from '@/store/app-store'
 import { useDeviceStore } from '@/store/device-store'
 import { usePlaybackDefaults } from '@/store/use-playback-defaults'
+import { hasSeen, useShownTitle, useSpoilers } from '../../spoilers'
 import { nextReleasedEpisode } from '../auto-pick'
+import { watchStates } from '../episodes'
 import { FailedScreen } from '../failed-screen'
 import type { OpeningState } from '../opening-screen'
 import { savePlaybackPosition } from '../playback-session'
@@ -76,6 +78,9 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
   const setConversionEnabled = useDeviceStore(state => state.setConversionEnabled)
   const releaseCatalog = useQuery({ ...episodesQuery(target.mediaId, profileId), enabled: !target.channel && target.mediaType === 'series' && Boolean(profileId) })
   const episodes = releaseCatalog.data?.items ?? target.seriesEpisodes
+  const spoilers = useSpoilers(), shownTitle = useShownTitle(target)
+  const watchData = useQuery({ ...watchDataQuery(target.mediaType, target.mediaId), enabled: spoilers.hidesPicture(false) && !target.channel })
+  const states = useMemo(() => watchStates(episodes ?? [], watchData.data?.items), [episodes, watchData.data])
   const introDbPreferences = useQuery(introDbPreferencesQuery(accountRevision))
   const introDbEnabled = !introDbPreferences.isError && introDbPreferences.data?.enabled === true
   const segments = useQuery(skipSegmentsQuery(target, introDbEnabled, accountRevision))
@@ -187,7 +192,7 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
   useMediaSession({
     enabled: !desktop && state.status === 'ready',
     title: media.name,
-    line: channel?.line ?? (target.episodeContext ? `${episodeBadge(target.episodeContext)} · ${target.episodeContext.title}` : undefined),
+    line: channel?.line ?? (target.episodeContext ? [episodeBadge(target.episodeContext), shownTitle].filter(Boolean).join(' · ') : undefined),
     artwork: media.background ?? media.poster ?? undefined,
     playing: state.playing, position: state.currentTime, duration: state.live ? 0 : state.duration, speed: playbackState.playbackSpeed,
     onPlay: () => { setUpNext(null); void play() }, onPause: pause, onSeek,
@@ -244,7 +249,7 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
             mediaName={media.name}
             state={state}
             channelLine={channel?.line}
-            episodeContext={target.episodeContext ?? null}
+            episodeContext={target.episodeContext ? { ...target.episodeContext, title: shownTitle } : null}
             hasEpisodeSwapper={Boolean(target.seriesEpisodes?.length)}
             forceVisible={controls.visible || !state.playing || episodeChange.open || panelOpen}
             onOpenEpisodeSwapper={() => { setUpNext(null); episodeChange.onOpenChange(true) }}
@@ -282,12 +287,12 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
             keepRelease={sources.keepRelease} onKeepRelease={sources.setKeepRelease} />
           {sources.exhausted && !failed && !opening ? <div className="absolute inset-x-4 top-24 z-[6] rounded bg-black/80 p-3 text-sm" role="status">{sources.notice}<Button className="ml-3" onClick={() => onSourcesOpenChange(true)}>Choose source</Button></div> : null}
           {upNext && settings.autoplayNext && playsHere ? asking
-            ? <StillWatching next={`Next: S${upNext.episode.season} E${upNext.episode.episode}, ${upNext.episode.title}`} back="Back to the show" onKeep={startNext} onBack={leave} />
-            : <NextEpisodePrompt key={upNext.episode.id} sourcesOpen={panelOpen} episode={upNext.episode} seconds={settings.countdownSeconds}
+            ? <StillWatching next={`Next: S${upNext.episode.season} E${upNext.episode.episode}${spoilers.hidesTitle(hasSeen(states.get(upNext.episode.id))) ? '' : `, ${upNext.episode.title}`}`} back="Back to the show" onKeep={startNext} onBack={leave} />
+            : <NextEpisodePrompt key={upNext.episode.id} sourcesOpen={panelOpen} episode={spoilers.safe(upNext.episode, hasSeen(states.get(upNext.episode.id)))} seconds={settings.countdownSeconds}
               paused={settings.nextEpisodeLeadSeconds > 0 && player.state.currentTime < player.state.duration - 2 && (!state.playing || state.status !== 'ready')}
               onCancel={() => setUpNext(null)} onContinue={() => { if (shouldAsk(settings)) setUpNext({ ...upNext, ask: true }); else startNext() }} /> : null}
           {channel?.render({ state, seek: onSeek, controlsVisible: controls.visible || !state.playing, failed: failed || sources.exhausted && state.status !== 'ready', failures: sources.failures, stream: described, openSources: () => onSourcesOpenChange(true) })}
-          <EpisodeSheet target={target} episodes={episodes ?? []} change={episodeChange} onSelect={episode => { setUpNext(null); episodeChange.start(episode) }} />
+          <EpisodeSheet target={target} episodes={episodes ?? []} states={states} change={episodeChange} onSelect={episode => { setUpNext(null); episodeChange.start(episode) }} />
 
           <span className="absolute size-px overflow-hidden whitespace-nowrap [clip:rect(0,0,0,0)]" aria-live="polite">
             {state.status === 'ready' ? `Playing ${media.name}, ${Number.isFinite(state.duration) ? `${Math.round(state.duration / 60)} min` : 'Unknown duration'}` : null}

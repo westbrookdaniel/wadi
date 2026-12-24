@@ -8,8 +8,7 @@ export function PlayerCaptions({ text, value }: { text: string; value: LocalPlay
   return <div className="player-captions pointer-events-none absolute z-[4] text-center" style={{
     '--caption-offset': `${value.subtitlePosition * 100 + value.subtitleOffsetY}px`,
     transform: `translateX(${value.subtitleOffsetX}px)`,
-    ...captionStyle(value),
   } as CSSProperties}>
-    <span style={captionBackgroundStyle(value)}>{text}</span>
+    <div className="caption-words" style={captionStyle(value)}><span style={captionBackgroundStyle(value)}>{text}</span></div>
   </div>
 }

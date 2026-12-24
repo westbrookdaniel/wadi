@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useSwipeAway } from '@/hooks/use-swipe-away'
 import { cn } from '@/lib/utils'
+import { hasSeen, useSpoilers } from '../media/spoilers'
 import { useClearNewEpisodes, type NewEpisodes } from './new-episodes-state'
 import { dayLabel, episodeLine, releaseDay, ReleaseContext, type NewShow } from './release-feed'
 
@@ -51,7 +52,8 @@ export function NewEpisodesPanel({ list, title: Title, sheet = false, onOpenMedi
 /** The phone's own swipe back starts closer to the edge than this. */
 const EDGE = 28
 function Line({ entry: { show, episodes }, swipes, isNew, onOpen, onClear }: { entry: NewShow; swipes: boolean; isNew: boolean; onOpen: () => void; onClear: (line: HTMLElement) => void }) {
-  const several = episodes.length > 1, line = several ? `${episodes.length} episodes` : episodeLine(episodes[0])
+  const { hidesPicture, hidesTitle } = useSpoilers(), first = episodes[0], seen = hasSeen(first)
+  const several = episodes.length > 1, line = several ? `${episodes.length} episodes` : episodeLine(hidesTitle(seen) ? { ...first, title: '' } : first) || 'Episode'
   const swipe = useSwipeAway({ sideways: true, down: false, far: 110, onAway: (element, _, direction) => {
     element.style.transition = 'translate 180ms ease-out, opacity 180ms ease-out'
     element.style.translate = `${direction * 100}% 0`
@@ -61,7 +63,7 @@ function Line({ entry: { show, episodes }, swipes, isNew, onOpen, onClear }: { e
   const start = (event: PointerEvent<HTMLElement>) => { if (event.clientX > EDGE && event.clientX < window.innerWidth - EDGE) swipe.onPointerDown(event) }
   return <li {...(swipes ? { ...swipe, onPointerDown: start } : undefined)} className={cn('group/line relative rounded-2xl has-[:focus-visible]:bg-muted', swipes ? 'touch-pan-y pointer-fine:hover:bg-muted' : 'hover:bg-muted')}>
     <button type="button" onClick={onOpen} className="grid w-full grid-cols-[min(118px,30vw)_minmax(0,1fr)] items-center gap-3.5 rounded-2xl py-2 pr-13 pl-2.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring pointer-coarse:pr-16">
-      <Picture stacked={several}><Artwork src={episodes[0].thumbnail} fallback={show.poster ?? undefined} className="aspect-video rounded-[10px]" /></Picture>
+      <Picture stacked={several}><Artwork src={first.thumbnail} spoiler={hidesPicture(seen)} fallback={show.poster ?? undefined} className="aspect-video rounded-[10px]" /></Picture>
       <span className="min-w-0"><span className="block truncate text-[15.5px] leading-[1.3] font-semibold tracking-[-0.01em]" title={show.title}>{show.title}</span><span className="block truncate text-sm text-muted-foreground" title={line}>{line}</span>{isNew ? <span className="sr-only">New</span> : null}</span>
     </button>
     {isNew ? <span aria-hidden="true" className="pointer-events-none absolute top-1/2 right-[21px] size-[9px] -translate-y-1/2 rounded-full bg-primary pointer-fine:group-hover/line:opacity-0 pointer-fine:group-has-[:focus-visible]/line:opacity-0 pointer-coarse:right-12" /> : null}

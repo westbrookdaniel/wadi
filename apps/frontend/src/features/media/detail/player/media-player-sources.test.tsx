@@ -5,6 +5,7 @@ import { StreamPlaybackPage } from '../stream-playback-page'
 import { initialLocalPlaybackState, initialPlayerState } from './state'
 import { useAutoPlayback } from '@/store/auto-playback'
 import { useAppStore } from '@/store/app-store'
+import { useDeviceStore } from '@/store/device-store'
 import { noteInput } from './still-watching'
 import { useSourceHistory } from '@/store/source-history'
 
@@ -34,15 +35,15 @@ beforeEach(() => {
     return { items: [] }
   })
 })
-afterEach(() => { vi.clearAllMocks(); useAutoPlayback.getState().reset(); useAppStore.setState({ activeProfileId: null }); useSourceHistory.setState({ reliability: {}, families: {}, familyChoices: {} }); localStorage.clear() })
+afterEach(() => { vi.clearAllMocks(); useAutoPlayback.getState().reset(); useDeviceStore.setState({ spoilers: 'off' }); useAppStore.setState({ activeProfileId: null }); useSourceHistory.setState({ reliability: {}, families: {}, familyChoices: {} }); localStorage.clear() })
 /** As if nothing had been pressed for this long. */
 function idle(hours: number) { vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - hours * 3_600_000 }); noteInput(); vi.useRealTimers() }
 const requested = (part: string) => mocks.request.mock.calls.filter(([path]) => path.includes(part)).length
 const end = () => act(() => mocks.options.mock.lastCall![0].onEnded())
-function show(series = false) {
+function show(series = false, more = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const change = vi.fn(), back = vi.fn()
-  const target = series ? { mediaType: 'series', mediaId: 'show', videoId: 'one', seriesEpisodes: [{ id: 'one', season: 1, episode: 1, title: 'One' }, { id: 'two', season: 1, episode: 2, title: 'Two', released: '2020-01-01' }], episodeContext: { season: 1, episode: 1, title: 'One' } } : { mediaType: 'movie', mediaId: 'film', videoId: null }
+  const target = series ? { mediaType: 'series', mediaId: 'show', videoId: 'one', seriesEpisodes: [{ id: 'one', season: 1, episode: 1, title: 'One', ...more }, { id: 'two', season: 1, episode: 2, title: 'Two', released: '2020-01-01' }], episodeContext: { season: 1, episode: 1, title: 'One' } } : { mediaType: 'movie', mediaId: 'film', videoId: null }
   const view = render(<QueryClientProvider client={client}><StreamPlaybackPage media={{ id: target.mediaId, type: target.mediaType, name: 'Film', raw: {} }} stream={sources[0]} target={target} onBack={back} onPlaybackChange={change} /></QueryClientProvider>)
   return { ...view, change, client, back }
 }
@@ -222,4 +223,29 @@ describe('are you still watching', () => {
     expect(requested('/streams/series/two')).toBe(0)
     view.unmount(); view.client.clear()
   })
+})
+
+it('hides the titles of unwatched episodes in the player, its episodes, the next one and the question', async () => {
+  useDeviceStore.setState({ spoilers: 'titles' }); useAutoPlayback.getState().update({ autoplayNext: true }); mocks.time = 1000; idle(0)
+  const view = show(true), titles = () => document.body.innerHTML.match(/\b(One|Two)\b/g)
+  await waitFor(() => expect(requested('/streams/series/one')).toBe(1))
+  fireEvent.click(screen.getByRole('button', { name: 'Choose episode' }))
+  const sheet = await screen.findByRole('dialog', { name: 'Episodes' })
+  expect(within(sheet).getByText('Episode 1')).toBeInTheDocument(); expect(within(sheet).getByText('Episode 2')).toBeInTheDocument(); expect(titles()).toBeNull()
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }))
+  end(); expect(screen.getByRole('region', { name: 'Up next' })).toHaveTextContent('Episode 2'); expect(titles()).toBeNull()
+  view.unmount(); view.client.clear()
+  idle(4)
+  const later = show(true); await waitFor(() => expect(requested('/streams/series/one')).toBe(2)); end()
+  expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription('Next: S1 E2'); expect(titles()).toBeNull()
+  later.unmount(); later.client.clear()
+})
+
+it('shows the title of an episode that was watched under the id another addon gives it', async () => {
+  useDeviceStore.setState({ spoilers: 'titles' })
+  const reply = mocks.request.getMockImplementation()!
+  mocks.request.mockImplementation(async (path: string, options?: object) => path.includes('/watch-data/') ? { media_type: 'series', media_id: 'show', items: [{ media_type: 'series', media_id: 'show', video_id: 'other-one', watched: true, position_seconds: 0, duration_seconds: null }] } : reply(path, options))
+  const view = show(true, { videoIds: ['one', 'other-one'] })
+  await waitFor(() => expect(screen.getByText(/· One$/)).toBeInTheDocument())
+  view.unmount(); view.client.clear()
 })

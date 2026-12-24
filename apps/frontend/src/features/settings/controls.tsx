@@ -45,14 +45,14 @@ export function Setting({ id, children, className, ...props }: { id: SettingId; 
   return <section ref={ref} data-setting={id} className={cn('settings-target', className)} {...props}>{children}</section>
 }
 
-export function SettingRow({ id, label = settings[id].label, help, error, changed, onReset, dense, disabled, children }: {
-  id: SettingId; label?: string; help?: ReactNode; error?: ReactNode; changed?: boolean; onReset?: () => void; dense?: boolean; disabled?: boolean; children?: ReactNode
+export function SettingRow({ id, label = settings[id].label, help, error, changed, onReset, dense, disabled, stacked, children }: {
+  id: SettingId; label?: string; help?: ReactNode; error?: ReactNode; changed?: boolean; onReset?: () => void; dense?: boolean; disabled?: boolean; /** More than one button: on a phone they go below the text. */ stacked?: boolean; children?: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useReveal(ref, id)
   const control = `setting-${id}`
   return <div ref={ref} data-setting={id} className={cn('settings-target settings-row', dense ? 'min-h-[52px] py-1.5' : 'min-h-[66px] py-[11px]')}>
-    <div className={cn('min-w-0 flex-1 basis-32', disabled && 'opacity-55')}>
+    <div className={cn('min-w-0 flex-1 basis-32', stacked && 'max-[800px]:basis-full', disabled && 'opacity-55')}>
       <label htmlFor={control} className="font-medium [overflow-wrap:anywhere]">{label}</label>
       {changed ? <span className="ml-2 inline-block size-[7px] rounded-full bg-primary align-middle"><span className="sr-only">Changed</span></span> : null}
       {help ? <div id={`${control}-help`} className="text-[13px] leading-snug text-muted-foreground">{help}</div> : null}
@@ -133,12 +133,15 @@ export function Slider({ value, onChange, min = 0, max = 100, step = 1, format }
 export function Choices<T extends string>({ label, value, onChange, options, className, itemClassName }: { label: string; value: T | null; onChange: (value: T) => void; options: readonly { value: T; label: string; content?: ReactNode }[]; className?: string; itemClassName?: string }) {
   const current = Math.max(0, options.findIndex(option => option.value === value))
   return <div role="radiogroup" aria-label={label} className={className} onKeyDown={event => {
+    const radios = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')]
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
     if (!step) return
     event.preventDefault()
-    const radios = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')]
     const from = event.target instanceof HTMLElement ? radios.indexOf(event.target) : current
-    const next = (from + step + options.length) % options.length
+    const order = options.map((_, index) => index)
+    // Up and down go through one column after another, which in a single row is the same as left and right.
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { const columns = radios.filter(radio => radio.offsetTop === radios[0].offsetTop).length; order.sort((a, b) => a % columns - b % columns || a - b) }
+    const next = order[(order.indexOf(from) + step + order.length) % order.length]
     radios[next]?.focus(); onChange(options[next].value)
   }}>
     {options.map((option, index) => <button key={option.value} type="button" role="radio" aria-label={option.label} aria-checked={option.value === value} tabIndex={index === current ? 0 : -1} className={itemClassName} onClick={() => onChange(option.value)}>{option.content ?? option.label}</button>)}

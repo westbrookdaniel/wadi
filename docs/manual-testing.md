@@ -45,6 +45,15 @@ The desktop development build and sign-in window were opened, and the web login 
 - Save custom settings, reload, and verify they are shared with desktop through Postgres.
 - Use the **Copy link** button during playback; verify the exact current URL and query parameters. Change sources, copy again, and test the selectable-link fallback when clipboard access is denied.
 
+## Appearance
+
+- In Settings → Appearance, choose each theme and look at Home, a show, the guide, a dialog and the player. Reload in each: no other colour may appear first. Check the colour of the browser's bar on a phone, and that Match system follows the system while Wadi is open.
+- Drag the size slider with a mouse, with a finger and with the arrow keys. Nothing changes until it is let go, and it stays under the pointer where the page can scroll. At 80% and 150%, open menus, reorder Home's rows, use the source panel, the guide, time slots and the player. The video and its subtitles keep their size.
+- On an iPhone and an Android phone, only 100%, 110% and 125% are offered. Rotate it, pinch, and open the keyboard: the size stays.
+- On desktop, use View → Zoom In, Zoom Out and Actual Size and check that the slider follows. Restart: the window opens in the chosen size and colour. Check the space around the macOS window buttons at 80% and 150%.
+- Hide pictures and titles, then look at a show you have partly watched, the player's episodes, the next-episode card, New episodes, the guide and a playing channel. Tick an episode as watched and it appears at once. No title may be left in a tooltip or for a screen reader.
+- Try sizes and themes in Firefox as well.
+
 ## Packaging
 
 - Build/install Windows, macOS and Linux packages on their target architectures.
@@ -82,7 +91,8 @@ The desktop development build and sign-in window were opened, and the web login 
 - Clear one line with the mouse and one with the keyboard, then everything, and use Undo each time without the list closing. Sign in on another device: the same lines are gone there, for this profile only.
 - Watch an episode and mark another watched. Both leave the list and the +1 badges.
 - Close the list with Escape, Back, and a press beside it. The bell has the focus again. Press a line for several episodes: the first unwatched one opens.
-- Try it at 900 pixels wide, in a window under 560 pixels high (the bell joins the links), with fifty shows, with none, with very long names, in both themes, and on Settings and a title's page.
+- Try it at 900 pixels wide, in a window under 560 pixels high (the bell joins the links), with fifty shows, with none, with very long names, in Light, Sand and Oasis, at 80% and 150%, and on Settings and a title's page.
+- Turn on **Hide spoilers**: the pictures of unwatched episodes are blurred from the start, and with titles hidden a line says only S1 E9. An episode that was begun shows both.
 - Turn off **Show new episodes** in Home settings: the bell goes, also while Wadi loads, and the +1 badges stay. A profile that had hidden the old row starts like that.
 
 ## The bar on a phone
@@ -91,7 +101,7 @@ The desktop development build and sign-in window were opened, and the web login 
 - Press the middle button, slide to a choice and let go there, on a real iPhone and Android phone as well. Let go beside the choices: they stay. Swipe home from the bottom edge starting on the button: they go.
 - With something new there is a dot on the button and a count on New episodes, and both go once the list has been open. On Channels, Discover and titles opened from them the middle button is the current one. Turn off **Show new episodes**: the other two come out, evenly.
 - In the list, swipe a line left and right, clear one with its X, clear everything, and use Undo each time without the list closing. Pull the sheet down on its handle, its title and a line. With fifty shows it scrolls, and scrolling never clears a line. On an iPhone, swipe back from the left edge over a line: the line stays.
-- Repeat at 320 pixels, on its side, installed on a phone with a home indicator, with larger text, in both themes, with reduced motion (a fade only) and with VoiceOver or TalkBack. Up to 800 pixels wide a mouse gets the same bar, and from 801 the rail and its bell are as before.
+- Repeat at 320 pixels, on its side, installed on a phone with a home indicator, with larger text, in Light, Sand and Oasis, at 110% and 125% where they are offered, with reduced motion (a fade only) and with VoiceOver or TalkBack. Up to 800 pixels wide a mouse gets the same bar, and from 801 the rail and its bell are as before.
 
 ## Top of Home
 
@@ -101,9 +111,22 @@ The desktop development build and sign-in window were opened, and the web login 
 - Reload Home: the banner is there at once with the last titles. Turn everything off: no banner. Turn off **Also keep these as rows**: those rows go from Home, and come back as they were.
 - Change the top of Home in the release before this one, on another device. The new one follows.
 
+## Profile pictures
+
+- On a real iPhone and Android phone, edit a profile: scroll to the last picture, choose it and save, then type a name with the keyboard open. **Save** stays in reach, also in landscape.
+- With VoiceOver and TalkBack, move through the pictures: each is read out by name, with the chosen one marked.
+- Reload Home with a picture chosen, on a slow connection. The picture is in the navigation from the start, without the first letter showing before it.
+- In a packaged desktop app, turn the network off and reopen Wadi. The pictures still show.
+
 ## Import from Stremio
 
 - Export your own data from Stremio's settings and import it in **Settings → Addons**. Compare the addons, Saved, Continue Watching and a half-watched show with Stremio. Tests only use made-up files.
+
+## Restore from Wadi
+
+- Download your data in **Settings → Account**, delete a list and a profile, watch something, then restore the file. What was deleted is back, what you watched since is kept, and **Settings** starts switched off. Restore it once more: nothing changes.
+- Restore the same file into a new account and compare Home, the lists, Continue Watching, the channels and the addons. Repeat on a phone.
+- With a large account on the hosted version, check that the download is complete.
 
 ## Playback defaults and source switching
 

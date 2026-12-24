@@ -21,3 +21,11 @@ it('shows the fallback for missing or failed artwork, then the placeholder', () 
   expect(screen.getByRole('img', { name: 'Still, artwork unavailable' })).toBeInTheDocument()
   expect(view.container.querySelector('img')).toBeNull()
 })
+
+it('blurs a spoiler from the first moment, without words about it, but never the picture that stands in for it', () => {
+  const view = render(<Artwork src="/still.jpg" fallback="/poster.jpg" alt="She did it" spoiler />)
+  const image = () => view.container.querySelector('img')!
+  expect(image().closest('[data-spoiler]')).not.toBeNull(); expect(image()).toHaveAttribute('alt', '')
+  fireEvent.error(image())
+  expect(image()).toHaveAttribute('src', '/poster.jpg'); expect(image().closest('[data-spoiler]')).toBeNull()
+})

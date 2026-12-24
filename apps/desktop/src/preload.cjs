@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('wadiDesktop', {
   getStartFullscreen: () => ipcRenderer.invoke('start-fullscreen-get'),
   setStartFullscreen: value => ipcRenderer.invoke('start-fullscreen-set', value),
   onStartFullscreenChanged: callback => { const listener = (_event, value) => callback(value); ipcRenderer.on('start-fullscreen-changed', listener); return () => ipcRenderer.removeListener('start-fullscreen-changed', listener); },
+  setLook: look => ipcRenderer.invoke('look-set', look),
+  onSizeStep: callback => { const listener = (_event, step) => callback(step); ipcRenderer.on('size-step', listener); return () => ipcRenderer.removeListener('size-step', listener); },
   updateState: () => ipcRenderer.invoke('update-state'),
   checkUpdates: () => ipcRenderer.invoke('update-check'),
   downloadUpdate: () => ipcRenderer.invoke('update-download'),

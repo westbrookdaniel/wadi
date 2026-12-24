@@ -14,6 +14,7 @@ import { useAppStore } from '@/store/app-store'
 import { ProfileAvatar } from '../app-shell/profile-avatar'
 import { ConnectedApps } from './connected-apps'
 import { ActionButton, LoadError, PageHeader, Section, Setting, SettingRow, SettingsLoading } from './controls'
+import { RestoreDialog } from './import/restore-dialog'
 import { ProfileDialog } from './profile-dialog'
 import { PROFILE_LIMIT, useSignOut } from './use-session'
 
@@ -21,9 +22,11 @@ const sourceCode = 'https://github.com/westbrookdaniel/wadi'
 
 export function AccountSettings() {
   const me = useQuery(meQuery(true)), signOut = useSignOut()
-  const [dialog, setDialog] = useState<'password' | 'delete' | null>(null), [passwordChanged, setPasswordChanged] = useState(false)
+  const [dialog, setDialog] = useState<'password' | 'delete' | null>(null), [restoring, setRestoring] = useState(false), [passwordChanged, setPasswordChanged] = useState(false)
   const download = useMutation({ mutationFn: async () => {
     const data = await apiRequest('/api/account/export')
+    // One that stopped half way is no JSON. It must not become a file that looks whole.
+    if (!data || typeof data !== 'object') throw new Error('Incomplete download')
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
     const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'wadi-account.json'
     document.body.append(anchor); anchor.click(); anchor.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000)
@@ -41,7 +44,7 @@ export function AccountSettings() {
     <Profiles />
     <ConnectedApps />
     <Section title="Leaving">
-      <SettingRow id="download-data" help={download.isSuccess ? <span role="status">Download ready. Keep it private: it includes addon links, which can hold private keys.</span> : 'Includes addon links, which can hold private keys'} error={download.error ? 'Couldn’t prepare your data. Please try again.' : null}><ActionButton disabled={download.isPending} onClick={() => download.mutate()}>{download.isPending ? 'Preparing…' : 'Download'}</ActionButton></SettingRow>
+      <SettingRow id="download-data" stacked help={download.isSuccess ? <span role="status">Download ready. Keep it private: it includes addon links, which can hold private keys.</span> : 'Includes addon links, which can hold private keys'} error={download.error ? 'Couldn’t prepare your data. Please try again.' : null}><ActionButton disabled={download.isPending} onClick={() => download.mutate()}>{download.isPending ? 'Preparing…' : 'Download'}</ActionButton><Setting id="restore-data"><ActionButton id={undefined} aria-label="Restore your data" aria-describedby={undefined} onClick={() => setRestoring(true)}>Restore</ActionButton></Setting></SettingRow>
       <SettingRow id="sign-out"><ActionButton disabled={signOut.isPending} onClick={() => signOut.mutate()}>Sign out</ActionButton></SettingRow>
       <SettingRow id="delete-account" help="Removes every profile, list and addon"><ActionButton className="text-destructive" onClick={() => setDialog('delete')}>Delete</ActionButton></SettingRow>
     </Section>
@@ -49,6 +52,7 @@ export function AccountSettings() {
       <a href="/terms" onClick={openPage('/terms')}>Terms</a><a href="/privacy" onClick={openPage('/privacy')}>Privacy</a>
       <a href={sourceCode} onClick={event => { const desktop = desktopBridge(); if (desktop) { event.preventDefault(); void desktop.openExternal(sourceCode) } }}>Source code</a>
     </Setting>
+    <RestoreDialog open={restoring} onClose={() => setRestoring(false)} opener='[data-setting="restore-data"] button' />
     {dialog ? <AccountDialog kind={dialog} email={me.data.email} onClose={() => setDialog(null)} onChanged={() => setPasswordChanged(true)} /> : null}
   </>
 }
@@ -94,7 +98,7 @@ function AccountDialog({ kind, email, onClose, onChanged }: { kind: 'password' |
       {password('current-password', 'Current password', current, setCurrent, { autoComplete: 'current-password' })}
       {kind === 'password' ? password('new-password', 'New password', next, setNext, newPassword) : null}
       {submit.error ? <p role="alert" className="text-sm text-destructive">{submit.error.message}</p> : null}
-      <div className="flex justify-end gap-2"><Button type="button" variant="secondary" disabled={submit.isPending} onClick={onClose}>Cancel</Button><Button type="submit" variant={kind === 'delete' ? 'destructive' : 'default'} disabled={submit.isPending || kind === 'delete' && confirmation.trim().toLowerCase() !== email.toLowerCase()}>{submit.isPending ? 'Working…' : kind === 'delete' ? 'Delete account permanently' : 'Change password'}</Button></div>
+      <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="secondary" disabled={submit.isPending} onClick={onClose}>Cancel</Button><Button type="submit" variant={kind === 'delete' ? 'destructive' : 'default'} disabled={submit.isPending || kind === 'delete' && confirmation.trim().toLowerCase() !== email.toLowerCase()}>{submit.isPending ? 'Working…' : kind === 'delete' ? 'Delete account permanently' : 'Change password'}</Button></div>
     </form>
   </ReturnFocusDialogContent></Dialog>
 }

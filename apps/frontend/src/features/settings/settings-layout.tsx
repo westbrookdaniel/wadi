@@ -1,24 +1,25 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, Navigate, useLocation } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { Captions, ChevronRight, House, Monitor, Puzzle, SlidersHorizontal, User, type LucideIcon } from 'lucide-react'
+import { Captions, ChevronRight, House, Monitor, Palette, Puzzle, SlidersHorizontal, User, type LucideIcon } from 'lucide-react'
 import { addonsQuery, browseLayoutQuery, catalogsQuery, listsQuery, profilesQuery, subtitleStyleQuery } from '@/api/queries'
 import { useIsPhone } from '@/hooks/use-media-query'
 import { useAppStore } from '@/store/app-store'
+import { useDeviceStore } from '@/store/device-store'
 import { usePlaybackDefaults } from '@/store/use-playback-defaults'
 import { ProfileAvatar } from '../app-shell/profile-avatar'
 import { buildBrowseRowCandidates } from '../catalog/browse-layout'
 import { topSummary } from '../catalog/top-of-home'
 import { PageHeader } from './controls'
 import { pictureLabel } from './presets'
-import { fromHash, pageTitles } from './settings-index'
+import { fromHash, pageTitles, themeNames } from './settings-index'
 import { SettingsSearch } from './settings-search'
 import { SettingsTargetContext } from './settings-target'
 import { sizeLabel } from './subtitle-styles'
 
-type TopPage = 'home' | 'playback' | 'subtitles' | 'addons' | 'account' | 'device'
-const icons: Record<TopPage, LucideIcon> = { home: House, playback: SlidersHorizontal, subtitles: Captions, addons: Puzzle, account: User, device: Monitor }
-const groups: { title: string | null; pages: TopPage[] }[] = [{ title: null, pages: ['home', 'playback', 'subtitles'] }, { title: 'Whole account', pages: ['addons', 'account'] }, { title: 'This device', pages: ['device'] }]
+type TopPage = 'home' | 'playback' | 'subtitles' | 'addons' | 'account' | 'appearance' | 'device'
+const icons: Record<TopPage, LucideIcon> = { home: House, playback: SlidersHorizontal, subtitles: Captions, addons: Puzzle, account: User, appearance: Palette, device: Monitor }
+const groups: { title: string | null; pages: TopPage[] }[] = [{ title: null, pages: ['home', 'playback', 'subtitles'] }, { title: 'Whole account', pages: ['addons', 'account'] }, { title: 'This device', pages: ['appearance', 'device'] }]
 
 function useProfileHeading() {
   const profiles = useQuery(profilesQuery()), activeProfileId = useAppStore(state => state.activeProfileId)
@@ -74,11 +75,13 @@ function usePageValues(): Partial<Record<TopPage, string>> {
   const layout = useQuery(browseLayoutQuery()).data, catalogs = useQuery(catalogsQuery()).data, lists = useQuery(listsQuery()).data
   const playback = usePlaybackDefaults(), subtitles = useQuery(subtitleStyleQuery(profileId)).data
   const addons = useQuery(addonsQuery()).data, profiles = useQuery(profilesQuery()).data
+  const theme = useDeviceStore(state => state.theme)
   return {
     home: layout && catalogs && lists ? topSummary(layout, buildBrowseRowCandidates(catalogs, lists)) : undefined,
     playback: playback.ready && !playback.profileError ? pictureLabel(playback.settings) : undefined,
     subtitles: subtitles ? sizeLabel(subtitles.style ?? subtitles.device) : undefined,
     addons: addons ? String(addons.length) : undefined,
     account: profiles ? `${profiles.length} ${profiles.length === 1 ? 'profile' : 'profiles'}` : undefined,
+    appearance: themeNames[theme],
   }
 }

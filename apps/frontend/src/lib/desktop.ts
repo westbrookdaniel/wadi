@@ -4,6 +4,10 @@ export type DesktopBridge = {
   getStartFullscreen: () => Promise<boolean>
   setStartFullscreen: (value: boolean) => Promise<boolean>
   onStartFullscreenChanged: (callback: (value: boolean) => void) => () => void
+  /** The window's own zoom in percent, and its colour while a page loads. Kept for the next start. */
+  setLook?: (look: { size?: number; background?: string }) => Promise<void>
+  /** The zoom in the View menu: one step up or down, or 0 for the usual size. */
+  onSizeStep?: (callback: (step: -1 | 0 | 1) => void) => () => void
   updateState: () => Promise<DesktopUpdate>
   checkUpdates: () => Promise<DesktopUpdate>
   downloadUpdate: () => Promise<void>

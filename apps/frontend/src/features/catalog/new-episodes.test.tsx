@@ -6,6 +6,7 @@ import { ToastProvider } from '@/components/ui/toast'
 import { useToastStore } from '@/components/ui/toast-context'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useAppStore } from '@/store/app-store'
+import { useDeviceStore } from '@/store/device-store'
 import { createSettingsApi } from '../../../../../scripts/browser-qa/settings-api.mjs'
 import type { OpenMedia } from './new-episodes'
 import { NewEpisodesBell } from './new-episodes-bell'
@@ -33,7 +34,7 @@ beforeEach(() => {
     return structuredClone(api.handle({ profileId: 'qa-profile', ...options, path } as Parameters<typeof api.handle>[0])!.body)
   })
 })
-afterEach(() => { cleanup(); useToastStore.setState({ items: [] }) })
+afterEach(() => { cleanup(); useToastStore.setState({ items: [] }); useDeviceStore.setState({ spoilers: 'off' }) })
 
 it('counts shows that are new since the list was last opened, and keeps their dots until it closes', async () => {
   open([show('a', episode('a1', ago(1))), show('b', episode('b1', ago(2), 1), episode('b2', ago(1.5), 2)), show('c', episode('c1', ago(5)))], { opened_at: ago(3), cleared: [] })
@@ -110,4 +111,15 @@ it('shows the poster when an episode has no picture, or one that does not load',
   expect(pictures()).toEqual(['/a.jpg', '/still.jpg'])
   act(() => { fireEvent.error(document.querySelectorAll('img')[1]) })
   expect(pictures()).toEqual(['/a.jpg', '/b.jpg'])
+})
+it('hides what an episode looks like and is called as Settings says, unless it was begun', async () => {
+  useDeviceStore.setState({ spoilers: 'titles' })
+  open([show('a', episode('a1', ago(1), 1, { thumbnail: '/a1.jpg' })), show('b', episode('b1', ago(2), 1, { thumbnail: '/b1.jpg', position_seconds: 40 })), show('c', episode('c1', ago(3), 1, { thumbnail: '/c1.jpg' }), episode('c2', ago(2.5), 2)), show('d', episode('d1', ago(4), 1, { season: null, episode: null }))])
+  await userEvent.click(await screen.findByRole('button', { name: 'New episodes, 4 new' }))
+  expect(lines()).toEqual(['Show aS1 E1New', 'Show bS1 E1, Part b1New', 'Show c2 episodesNew', 'Show dEpisodeNew'])
+  // The poster of a show gives nothing away.
+  expect([...panel().querySelectorAll('[data-spoiler] img')].map(image => image.getAttribute('src'))).toEqual(['/a1.jpg', '/c1.jpg'])
+  expect(panel().innerHTML).not.toContain('Part a1')
+  act(() => useDeviceStore.setState({ spoilers: 'pictures' }))
+  expect(lines()[0]).toBe('Show aS1 E1, Part a1New'); expect(panel().querySelectorAll('[data-spoiler]')).toHaveLength(2)
 })
