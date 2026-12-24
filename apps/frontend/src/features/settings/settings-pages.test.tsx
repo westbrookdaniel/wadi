@@ -197,7 +197,7 @@ describe('Home', () => {
     await choose('Top of Home', 'first')
     await waitFor(() => expect(saved()).toMatchObject({ hero: { hidden: false, source: 'first' } }))
     expect(top).not.toHaveTextContent('No longer available')
-    await userEvent.click(await toggle('Suggestions in Search')); await userEvent.click(await toggle('Ready-made channels'))
+    await userEvent.click(await toggle('Suggestions in Search')); await userEvent.click(await toggle('Made for you channels'))
     await waitFor(() => expect(saved()).toMatchObject({ hero: { hidden: false, source: 'first' }, madeForYou: { search: false, channels: false } }))
     await undo()
     await waitFor(() => expect(saved()).toMatchObject({ madeForYou: { search: false, channels: true } }))
@@ -205,11 +205,11 @@ describe('Home', () => {
   it('turns Search and channels back on with Undo and with Reset', async () => {
     const app = createSettingsApp(request), saved = () => (app.api.state.layouts as Record<string, object>)['qa-profile']
     await app.open('/settings/home')
-    await userEvent.click(await toggle('Ready-made channels'))
+    await userEvent.click(await toggle('Made for you channels'))
     await waitFor(() => expect(saved()).toMatchObject({ madeForYou: { channels: false } }))
     await undo()
     await waitFor(() => expect(saved()).toMatchObject({ madeForYou: { search: true, channels: true } }))
-    await waitFor(() => expect(screen.getByRole('switch', { name: 'Ready-made channels' })).toBeChecked())
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Made for you channels' })).toBeChecked())
     await userEvent.click(await toggle('Suggestions in Search'))
     await waitFor(() => expect(saved()).toMatchObject({ madeForYou: { search: false } }))
     await userEvent.click(screen.getByRole('button', { name: 'Reset Home' }))
@@ -223,7 +223,7 @@ describe('Home', () => {
     await screen.findByRole('button', { name: 'Undo' })
     layouts()['qa-profile'] = { ...layouts()['qa-profile'], madeForYou: { search: false, channels: false } }
     fireEvent.focus(window)
-    await waitFor(() => expect(screen.getByRole('switch', { name: 'Ready-made channels' })).not.toBeChecked())
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Made for you channels' })).not.toBeChecked())
     // Undo would put the other window's change back too.
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
     await userEvent.click(await toggle('Show Continue Watching'))

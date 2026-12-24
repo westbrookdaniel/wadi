@@ -12,7 +12,7 @@ export const settings = {
   'top-of-home': { page: 'home', label: 'Top of Home', words: 'for you picks made for you hero content show hide featured banner first available catalog spotlight' },
   'rotate-top': { page: 'home', label: 'Change what’s shown', words: 'rotate suggestions rotation hero carousel' },
   'search-suggestions': { page: 'home', label: 'Suggestions in Search', words: 'made for you picks recommendations suggested' },
-  'ready-channels': { page: 'home', label: 'Ready-made channels', words: 'made for you tv guide automatic' },
+  'ready-channels': { page: 'home', label: 'Made for you channels', words: 'ready-made tv guide automatic' },
   'home-rows': { page: 'home', label: 'Rows', words: 'layout reorder order drag hide show continue watching catalogs watchlists lists sections' },
   'row-types': { page: 'home', label: 'Films or series in a row', words: 'combined movies tv shows mode content both', within: 'home-rows' },
   'follow-shows': { page: 'home', label: 'Follow shows from', words: 'new episodes list watchlist releases' },
