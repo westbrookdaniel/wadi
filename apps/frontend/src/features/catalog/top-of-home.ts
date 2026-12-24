@@ -41,12 +41,14 @@ export function withoutTopRows(rows: BrowseRowCandidate[], layout: BrowseLayout,
 }
 
 const fromList = (items: ListItem[]): MediaPreview[] => items.map(item => ({ id: item.media_id, type: item.media_type, name: item.title, poster: item.poster ?? undefined, background: stringValue(item.meta?.background), releaseInfo: item.release_info ?? undefined, raw: item.meta ?? {} }))
+/** What a source that failed has to show. */
+const nothing: MediaPreview[] = []
 const contentsQuery = ({ entry, list }: Source) => (entry ? catalogQuery(entry.catalog.type, entry.catalog.id, { addon_id: entry.addon_id }) : { ...listItemsQuery(list!.id), select: fromList }) as UseQueryOptions<MediaPreview[]>
 
 /**
  * The titles at the top of Home: one from each source in turn. A source that hasn't answered keeps its places,
  * as null, so whoever answers first is shown where it belongs. What a source first showed stays while the page
- * is open; newer titles are used the next time, as with picks.
+ * is open; newer titles are used the next time, as with picks. One that failed may still come when nothing else did.
  * `candidates` is null until the catalogs and lists are known.
  */
 export function useTopOfHome(layout: BrowseLayout | null, candidates: BrowseRowCandidate[] | null) {
@@ -70,13 +72,13 @@ export function useTopOfHome(layout: BrowseLayout | null, candidates: BrowseRowC
   const first = !mixed.length && on.some(source => !source.list) && candidates ? describeSource('first', candidates) : null
   const asked = [...needed, ...(first && !needed.some(source => source.key === 'first') ? [first] : [])].filter(source => source.entry || source.list)
   const answers = useQueries({ queries: asked.map(contentsQuery) })
+  const films = first ? first.missing ? [] : filmsOf(first) ?? [null] : mixed
   const fresh = asked.flatMap((source, index) => {
     const { data, isError } = answers[index]
-    return !held[source.key] && (data || isError) ? [[source.key, (data ?? []).filter(film => film.background || film.poster)] as const] : []
+    const known = held[source.key], wanted = known === nothing ? data && !films.some(Boolean) : !known && (data || isError)
+    return wanted ? [[source.key, data?.filter(film => film.background || film.poster) ?? nothing] as const] : []
   })
   if (fresh.length) setHeld({ ...held, ...Object.fromEntries(fresh) })
-
-  const films = first ? first.missing ? [] : filmsOf(first) ?? [null] : mixed
   return {
     films, loading: films.some(film => !film),
     failed: Boolean(first) && answers.some(answer => answer.isError),

@@ -24,7 +24,7 @@ With nothing to start from, Home waits at most two seconds for saved picks, then
 Settings → Home → Top of Home lists what feeds the banner: Made for you, any catalog and any watchlist, each with a switch and in the viewer's order. `src/features/catalog/top-of-home.ts` takes one title from each in turn, six in all, without doubles.
 
 - **Loading.** Only the first six sources that are on are asked, and another when one of those has nothing. They share their requests with the rows below. One that has not answered keeps its places as empty dots, so whoever answers first is shown where it belongs and nothing moves when the others follow.
-- **What was first shown stays** while the page is open. Newer titles are used the next time Home opens, as with picks.
+- **What was first shown stays** while the page is open. Newer titles are used the next time Home opens, as with picks. A source that failed is shown as soon as it does answer, if nothing else is there by then.
 - **Failing, empty or missing sources** are skipped. When that leaves nothing, the first catalog is shown, except when only empty watchlists are chosen: then there is no banner. The page offers to remove what is gone.
 - **Above the title** stands a pick's own reason, or the name of the catalog or list.
 - **As rows too.** With that off, the chosen catalogs and lists are left out below for as long as they are on. The order, switches and types of those rows are kept.

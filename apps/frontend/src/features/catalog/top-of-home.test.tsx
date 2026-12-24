@@ -106,6 +106,25 @@ describe('the banner', () => {
     expect(asked()).not.toContain('eight'); expect(asked()).toContain('seven')
     expect(screen.queryByText(/unavailable/)).toBeNull()
   })
+  it('shows what failed as soon as it answers, unless something else is there by then', async () => {
+    catalogs.one = 'fail'; const again = () => act(() => client.refetchQueries({ queryKey: ['catalog'] }))
+    home(layoutOf([key('one')]))
+    expect(await screen.findByText(/unavailable/)).toBeInTheDocument()
+    catalogs.one = ['A1', 'A2']; await again()
+    await waitFor(() => expect(shown()).toBe('A1'))
+    cleanup(); client.clear(); catalogs.one = 'fail'
+    home(layoutOf([key('one'), key('two')]))
+    await waitFor(() => expect(dots()).toEqual(['B1', 'B2', 'B3', 'B4']))
+    catalogs.one = ['A1', 'A2']; await again()
+    await screen.findByRole('button', { name: 'Open A1' })
+    expect(dots()).toEqual(['B1', 'B2', 'B3', 'B4'])
+    cleanup(); client.clear(); catalogs.two = 'fail'
+    home(layoutOf([key('two')]))
+    await waitFor(() => expect(shown()).toBe('A1'))
+    catalogs.two = ['B1']; await again()
+    await screen.findByRole('button', { name: 'Open B1' })
+    expect(dots()).toEqual(['A1', 'A2'])
+  })
   it('falls back to the first catalog when nothing chosen has a title, but not for an empty list', async () => {
     picks = []; home(layoutOf(['auto', 'catalog:gone:movie:x']))
     await waitFor(() => expect(shown()).toBe('A1'))
