@@ -260,7 +260,7 @@ The file never leaves the browser. Only the chosen addons, titles and places are
 
 | | Comes back | Rules |
 | --- | --- | --- |
-| Profiles | Name, picture and colour | Matched by id, then by name. Others are made while there is room (5). The `Main` of a new account becomes the first one while it is unused and has its first look |
+| Profiles | Name, picture and colour | Matched by id, then by name. Others are made while there is room (5). The `Main` of a new account becomes the first one while it is unused and has never been edited |
 | Lists | Lists and their titles, with their dates | Matched by id, then by name, and never two as one: a second `Films` becomes `Films 2`. Titles are only added |
 | Watch history | Watched, places to continue, and what was put away or turned down | Whatever changed last wins, cleared places included |
 | Channels | Your own and kept ones, and where "In order" had got to | Matched by id, ready-made key, then name. A taken number becomes the next free one |

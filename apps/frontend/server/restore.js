@@ -54,9 +54,10 @@ export function addRestoreRoutes(app, { db, admit, allowPrivate, schemas }) {
 
   accountRoute('profiles', profilesInput, async (tx, { items }, user) => {
     await tx.get('SELECT id FROM users WHERE id=? FOR UPDATE', user.id);
-    const here = await tx.all('SELECT id,name,avatar_key,theme_color FROM profiles WHERE user_id=? ORDER BY created_at', user.id), ids = matchNamed(items, here);
-    // The profile every account starts with makes room while nobody has used it.
-    let blank = here.length === 1 && here[0].name === 'Main' && here[0].avatar_key === 'avatar-1' && !here[0].theme_color && !ids.includes(here[0].id) && !(await tx.get(`SELECT 1 FROM profiles p WHERE id=? AND (EXISTS (SELECT 1 FROM watch_states WHERE profile_id=p.id) OR EXISTS (SELECT 1 FROM list_items WHERE profile_id=p.id)
+    const here = await tx.all('SELECT id,name,created_at,updated_at FROM profiles WHERE user_id=? ORDER BY created_at', user.id), ids = matchNamed(items, here);
+    // The profile every account starts with makes room while nobody has used it. Its picture was chosen at random, so only
+    // its dates tell whether anyone has saved it since. Both are the database's own clock, read a moment apart.
+    let blank = here.length === 1 && here[0].name === 'Main' && Date.parse(here[0].updated_at) - Date.parse(here[0].created_at) < 1000 && !ids.includes(here[0].id) && !(await tx.get(`SELECT 1 FROM profiles p WHERE id=? AND (EXISTS (SELECT 1 FROM watch_states WHERE profile_id=p.id) OR EXISTS (SELECT 1 FROM list_items WHERE profile_id=p.id)
       OR EXISTS (SELECT 1 FROM lists WHERE profile_id=p.id AND lower(name)<>'saved') OR EXISTS (SELECT 1 FROM channels WHERE profile_id=p.id AND kind='own') OR EXISTS (SELECT 1 FROM user_settings WHERE profile_id=p.id) OR EXISTS (SELECT 1 FROM player_settings WHERE profile_id=p.id)
       OR EXISTS (SELECT 1 FROM pick_dismissals WHERE profile_id=p.id) OR EXISTS (SELECT 1 FROM integration_grants WHERE profile_id=p.id))`, here[0].id)) ? here[0].id : null;
     const names = here.map(profile => profile.name);
