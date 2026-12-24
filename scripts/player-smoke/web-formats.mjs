@@ -159,18 +159,38 @@ scenarios['Jumping about leaves nothing behind'] = async use => {
 scenarios['Commentary is left for last and sound switches in place'] = async use => {
   const player = await use('cors', 'multi.mkv', { position: 30 });
   await player.shown(); await player.plays(30);
-  const checked = async name => { await player.reveal(); await player.button('Audio track').click(); const option = player.page.getByRole('menuitemradio', { name }); await expect(option).toHaveAttribute('aria-checked', 'true'); await player.page.keyboard.press('Escape'); };
-  await checked(/Main/);
+  const tracks = player.page.getByRole('dialog', { name: 'Audio & subtitles', exact: true }).getByRole('region', { name: 'Audio', exact: true });
+  const openTracks = async () => { await player.reveal(); await player.button(/^Audio & subtitles/).click(); };
+  const checked = async name => { await openTracks(); await expect(tracks.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true'); await player.page.keyboard.press('Escape'); };
+  await openTracks(); await expect(tracks.getByRole('button')).toHaveText([/^English.*commentary/i, /^English/, /^Japanese/]); await player.page.keyboard.press('Escape');
+  await checked(/^English(?!.*[Cc]ommentary)/);
   if (isChromium) await player.hears(440);
-  await player.reveal(); await player.button('Playback speed').click(); await player.button('1.5x').click();
+  await player.reveal(); await player.button(/^Playback speed/).click(); await player.page.getByRole('menuitemradio', { name: '1.5×' }).click();
   const before = await player.video(), requests = player.media.state.requests;
-  await player.reveal(); await player.button('Audio track').click(); await player.page.getByRole('menuitemradio', { name: /^Japanese/ }).click();
+  await openTracks(); await tracks.getByRole('button', { name: /^Japanese/ }).click(); await player.page.keyboard.press('Escape');
   await player.plays(before.time, 6);
   // Faster playback keeps its pitch.
   if (isChromium) await player.hears(880);
   await checked(/^Japanese/);
   expect(await player.video()).toMatchObject({ rate: 1.5, volume: before.volume, muted: false });
   return { extraRequests: player.media.state.requests - requests };
+};
+scenarios['Sound the browser refuses leaves the other playing, and is not remembered'] = async use => {
+  const player = await use('cors', 'one-refused.mkv', { position: 10 });
+  await player.shown(); await player.plays(10); await player.reveal(); await player.button(/^Audio & subtitles/).click();
+  const tracks = player.page.getByRole('dialog', { name: 'Audio & subtitles', exact: true }).getByRole('region', { name: 'Audio', exact: true });
+  await tracks.getByRole('button', { name: /^Japanese/ }).click();
+  await player.page.getByText("This browser can't play that audio track").waitFor();
+  await expect(tracks.getByRole('button', { name: /^English/ })).toHaveAttribute('aria-pressed', 'true');
+  await player.plays(10, 15); if (isChromium) await player.hears(440);
+  // Opening the film again must not insist on it either.
+  await player.page.reload(); await player.shown(); await player.plays(0, 60); expect(await player.page.locator('.failed-screen').count()).toBe(0);
+};
+scenarios['Another language waits until someone asks for the source again'] = async use => {
+  const player = await use('cors', 'other-language.mkv', { position: 10, language: 'eng' });
+  await player.failure("This device can't play its sound");
+  await player.button('Try again').click(); await player.shown(); await player.plays(10); if (isChromium) await player.hears(880);
+  await player.page.getByText('so this is another language').waitFor();
 };
 scenarios['A dropped connection is picked up unseen'] = async use => {
   const player = await use('cors', 'p1080-eac3.mkv', { position: 30 });

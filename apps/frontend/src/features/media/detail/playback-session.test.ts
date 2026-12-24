@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useAppStore } from '@/store/app-store'
 import { acknowledgePlaybackPosition, reconcilePlaybackPosition, readSubtitleChoice, saveSubtitleChoice, readPlaybackPosition, readPlaybackSession, savePlaybackPosition, savePlaybackSession } from './playback-session'
-import { defaultSubtitleForAudio, languageName } from './player/subtitle-utils'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -21,20 +20,12 @@ it('keeps progress separate for each episode and preserves seeking backwards', (
   expect(readPlaybackPosition(target)).toBe(12)
   expect(readPlaybackPosition({ ...target, videoId: 'show:1:3' })).toBeNull()
 })
-it('uses English subtitles for Japanese audio and no subtitles for English audio', () => {
-  const tracks = [{ id: 'zh', language: 'zho' }, { id: 'en', language: 'eng' }]
-  expect(defaultSubtitleForAudio('jpn', tracks)).toBe('en')
-  expect(defaultSubtitleForAudio('en', tracks)).toBeNull()
-  expect(defaultSubtitleForAudio('eng', tracks)).toBeNull()
-  expect(defaultSubtitleForAudio('ja', [{ id: 'zh', language: 'zho' }])).toBeNull()
-  expect(languageName('jpn')).toBe('Japanese')
-  expect(languageName('eng')).toBe('English')
-})
-
 it('remembers an explicit subtitle choice, including off, for the show', () => {
   expect(readSubtitleChoice(target)).toBeUndefined()
   saveSubtitleChoice(target, { id: 'english-2', language: 'eng' })
   expect(readSubtitleChoice({ ...target, videoId: 'show:1:3' })).toEqual({ id: 'english-2', language: 'eng' })
+  saveSubtitleChoice(target, { id: 'signs', language: 'eng', kind: 'signs' })
+  expect(readSubtitleChoice(target)).toEqual({ id: 'signs', language: 'eng', kind: 'signs' })
   saveSubtitleChoice(target, { id: null, language: null })
   expect(readSubtitleChoice(target)).toEqual({ id: null, language: null })
 })
@@ -101,13 +92,6 @@ it('opens streams when session storage is full or blocked while keeping profiles
   expect(readPlaybackSession(key, 'series', 'another-show')).toBeNull()
   useAppStore.setState({ activeProfileId: 'profile-b' })
   expect(readPlaybackSession(key, 'series', 'show')).toBeNull()
-})
-
-it('honors subtitle off and preferred language before audio-based automatic selection', () => {
-  const tracks = [{ id: 'en', language: 'eng' }, { id: 'es', language: 'spa' }]
-  expect(defaultSubtitleForAudio('jpn', tracks, { enabled: false, language: 'spa' })).toBeNull()
-  expect(defaultSubtitleForAudio('eng', tracks, { enabled: true, language: 'es' })).toBe('es')
-  expect(defaultSubtitleForAudio('jpn', tracks, { enabled: true, language: 'fr' })).toBeNull()
 })
 
 it('bounds persisted playback sessions and expires old sessions without deleting unrelated storage', () => {

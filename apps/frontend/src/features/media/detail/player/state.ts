@@ -24,8 +24,13 @@ export type PlayerState = {
     id: string
     label: string
     language: string
+    /** How many channels, and what the track is for, where the player can tell. */
+    channels?: number
+    kind?: 'commentary' | 'description'
   }>
   selectedAudioTrackId: string | null
+  /** Someone asked for this one and it can't be played here, so the one before plays on. Null while a new one is being tried. */
+  refusedAudioTrackId?: string | null
   /** Playback has run out of loaded video and is waiting for more. */
   buffering?: boolean
   /** The player is trying to get a dropped connection back. */
@@ -33,14 +38,15 @@ export type PlayerState = {
   /** A channel or other stream with no end. */
   live?: boolean
   /** Subtitles inside the video file. Picture ones have no text and no link. */
-  subtitleTracks?: Array<{ id: string; label: string; language: string; forced: boolean; text: boolean; url: string | null }>
+  subtitleTracks?: Array<{ id: string; label: string; language: string; forced: boolean; hearing?: boolean; text: boolean; url: string | null }>
 }
 
 export type LocalPlaybackState = {
   subtitlesEnabled: boolean
   preferredSubtitleLanguage: string | null
-  selectedSubtitleId: string | null
   subtitleDelay: number
+  /** Seconds each subtitle file was moved by, for the video file it was moved for. */
+  subtitleSync: Record<string, number>
   subtitleSize: number
   subtitlePosition: number
   subtitleTextColor: string
@@ -54,7 +60,10 @@ export type LocalPlaybackState = {
   subtitleOffsetY: number
   playbackSpeed: number
   preferredAudioLanguage: string | null
-  selectedAudioTrackId: string | null
+  preferredAudioKind: 'main' | 'commentary' | 'description'
+  /** Only for the source below, since another file numbers its tracks its own way. */
+  preferredAudioTrackId: string | null
+  preferredAudioSource: string | null
 }
 
 export const initialPlayerState: PlayerState = {
@@ -77,8 +86,8 @@ export const initialPlayerState: PlayerState = {
 export const initialLocalPlaybackState: LocalPlaybackState = {
   subtitlesEnabled: true,
   preferredSubtitleLanguage: null,
-  selectedSubtitleId: null,
   subtitleDelay: 0,
+  subtitleSync: {},
   subtitleSize: 1.15,
   subtitlePosition: 0,
   subtitleTextColor: '#FFFFFF',
@@ -92,5 +101,7 @@ export const initialLocalPlaybackState: LocalPlaybackState = {
   subtitleOffsetY: 0,
   playbackSpeed: 1,
   preferredAudioLanguage: null,
-  selectedAudioTrackId: null,
+  preferredAudioKind: 'main',
+  preferredAudioTrackId: null,
+  preferredAudioSource: null,
 }

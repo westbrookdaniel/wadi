@@ -137,7 +137,7 @@ export function useVideoPlayer({ open, videoRef, source, sourceKey = source, sav
       restart()
       return true
     }
-    update({ sourceUrl: source, status: 'loading', error: null, hasFrame: false, buffering: false, reconnecting: false, playing: playing.current, currentTime: position.current, ...(sourceChanged ? { duration: 0, hasVideo: false, hasAudio: false, audioTracks: [], selectedAudioTrackId: null, subtitleTracks: [], live: false } : {}) })
+    update({ sourceUrl: source, status: 'loading', error: null, hasFrame: false, buffering: false, reconnecting: false, playing: playing.current, currentTime: position.current, ...(sourceChanged ? { duration: 0, hasVideo: false, hasAudio: false, audioTracks: [], selectedAudioTrackId: null, refusedAudioTrackId: undefined, subtitleTracks: [], live: false } : {}) })
     const sync = () => {
       if (!playable) return
       // Until the start position is reached, the clock belongs to the lead-in before it.
@@ -205,7 +205,12 @@ export function useVideoPlayer({ open, videoRef, source, sourceKey = source, sav
           update({ playing: false, ...(error instanceof DOMException && error.name === 'NotAllowedError' ? { hasFrame: true } : {}) })
         })
       },
-      update: patch => { if (!cancelled) update(patch) },
+      update: patch => {
+        if (cancelled) return
+        // Opening the source again has to begin with the sound that really plays.
+        if (patch.selectedAudioTrackId) audio.current = patch.selectedAudioTrackId
+        update(patch)
+      },
       fail, recover,
       tryThorough: () => { if (!cancelled) { thorough.current = true; restart() } },
       rest: () => {
@@ -282,9 +287,11 @@ export function useVideoPlayer({ open, videoRef, source, sourceKey = source, sav
   const setAudioTrack = useCallback((id: string | null) => {
     if (id === audio.current) return
     audio.current = id
+    // Shown at once. The engine corrects it if the sound turns out not to play.
+    if (stateRef.current.audioTracks.some(track => track.id === id)) update({ selectedAudioTrackId: id })
     if (engine.current?.setAudio) setAudioChange(count => count + 1)
     else restart()
-  }, [restart])
+  }, [restart, update])
   // Waits for a render, because the choice of a track also changes the preferred language.
   useEffect(() => {
     if (audioChange && !engine.current?.setAudio?.(audio.current, language.current)) restart()

@@ -23,8 +23,8 @@ it('answers that a provider keeps web pages out, and asks only once to find out'
 })
 
 it('ranks sound by choice, then language, then the file’s default, with commentary last', () => {
-  const audio = (id: string, language: string, more: Partial<FileAudio> = {}) => ({ id, language, label: '', default: false, commentary: false, track: {}, ...more }) as FileAudio
-  const audios = [audio('1', 'eng', { commentary: true, default: true }), audio('2', 'jpn', { default: true }), audio('3', 'en-GB'), audio('4', 'eng')]
+  const audio = (id: string, language: string, more: Partial<FileAudio> = {}) => ({ id, language, label: '', default: false, track: {}, ...more }) as FileAudio
+  const audios = [audio('1', 'eng', { kind: 'commentary', default: true }), audio('2', 'jpn', { default: true }), audio('3', 'en-GB'), audio('4', 'eng')]
   const order = (id: string | null, language: string | null) => rankAudio(audios, id, language).map(item => item.id)
   expect(order(null, 'eng')).toEqual(['3', '4']); expect(order(null, null)).toEqual(['2']); expect(order(null, 'fre')).toEqual(['2'])
   expect(order('1', 'jpn')).toEqual(['1']); expect(rankAudio([], null, null)).toEqual([])

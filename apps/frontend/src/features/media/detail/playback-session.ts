@@ -105,7 +105,7 @@ export function acknowledgePlaybackPosition(target: PlaybackTarget, submittedAt:
   else if (recordedAt > submittedAt && current.updatedAt <= acceptedAt) writeCheckpoint(target, { ...current, updatedAt: acceptedAt + 1 })
 }
 
-const subtitleChoiceSchema = z.object({ id: z.string().nullable(), language: z.string().nullable() })
+const subtitleChoiceSchema = z.object({ id: z.string().nullable(), language: z.string().nullable(), kind: z.enum(['full', 'signs', 'hearing', 'commentary']).optional().catch(undefined) })
 export function saveSubtitleChoice(target: PlaybackTarget, choice: z.infer<typeof subtitleChoiceSchema>) {
   try { localStorage.setItem(storageKey(`subtitles.${target.mediaType}.${target.mediaId}`), JSON.stringify(choice)) } catch { /* Keep the in-memory choice when storage is unavailable. */ }
 }

@@ -24,7 +24,7 @@ it('hydrates a delayed title override after device defaults are already cached',
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   client.setQueryData(queryKeys.playerDefaults, defaults)
   const wrapper = ({ children }: PropsWithChildren) => createElement(QueryClientProvider, { client }, children)
-  const hook = renderHook(() => usePlayerPreferences({ mediaType: 'series', overrideMediaId: 'delayed-title', streamSubtitleList: [], streamSubtitlesLoading: true }), { wrapper })
+  const hook = renderHook(() => usePlayerPreferences({ mediaType: 'series', overrideMediaId: 'delayed-title' }), { wrapper })
   try {
     await waitFor(() => expect(request).toHaveBeenCalled())
     await act(async () => { pending.resolve({ playback_speed: 2, subtitle_size: 1.5 }); await pending.promise })
@@ -40,7 +40,7 @@ it('preserves legacy appearance, saves immediately, resets without resurrecting 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   client.setQueryData(queryKeys.playerDefaults, { ...defaults, subtitle_size: 1.15, subtitle_outline_width: 3 })
   const wrapper = ({ children }: PropsWithChildren) => createElement(QueryClientProvider, { client }, children)
-  const options = { mediaType: 'series', overrideMediaId: 'custom-title', streamSubtitleList: [{ id: 'en', language: 'eng' }], streamSubtitlesLoading: false }
+  const options = { mediaType: 'series', overrideMediaId: 'custom-title' }
   const hook = renderHook(() => usePlayerPreferences(options), { wrapper })
   try {
     await waitFor(() => expect(hook.result.current.playbackState.subtitleSize).toBe(0.8))
@@ -69,19 +69,33 @@ it('preserves legacy appearance, saves immediately, resets without resurrecting 
   } finally { hook.unmount(); client.clear(); useAppStore.getState().setActiveProfileId(null); localStorage.clear() }
 })
 
-it('does not save subtitles as off when an appearance edit is made with no available tracks', async () => {
+it('saves only what was changed, so the rest of a title still follows the settings', async () => {
   localStorage.clear()
   useAppStore.getState().setActiveProfileId('missing-tracks')
   request.mockResolvedValue({})
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   client.setQueryData(queryKeys.playerDefaults, { ...defaults, subtitle_language: 'spa' })
   const wrapper = ({ children }: PropsWithChildren) => createElement(QueryClientProvider, { client }, children)
-  const hook = renderHook(() => usePlayerPreferences({ mediaType: 'movie', overrideMediaId: 'no-tracks', streamSubtitleList: [] }), { wrapper })
+  const hook = renderHook(() => usePlayerPreferences({ mediaType: 'movie', overrideMediaId: 'no-tracks' }), { wrapper })
   try {
     await waitFor(() => expect(hook.result.current.playbackState.preferredSubtitleLanguage).toBe('spa'))
     act(() => hook.result.current.updatePlaybackState({ subtitleSize: 2 }))
     const key = JSON.stringify(['wadi.device.override.v1', 'missing-tracks', 'movie', 'no-tracks'])
-    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ subtitles_enabled: true, subtitle_language: 'spa' })
+    const saved = () => Object.keys(JSON.parse(localStorage.getItem(key)!)).sort()
+    expect(saved()).toEqual(['subtitle_size'])
+    // An outline and a background that were not made for each other look broken.
+    act(() => hook.result.current.updatePlaybackState({ subtitleOutlineStyle: 'shadow' }))
+    const look = ['subtitle_background_color', 'subtitle_background_opacity', 'subtitle_outline_color', 'subtitle_outline_style', 'subtitle_outline_width', 'subtitle_size']
+    expect(saved()).toEqual(look)
+    act(() => hook.result.current.updatePlaybackState({ playbackSpeed: 1.5 }))
+    expect(saved()).toEqual(['playback_speed', ...look])
+    expect(hook.result.current).toMatchObject({ styled: true, customised: true })
+    act(() => hook.result.current.resetStyle())
+    expect(saved()).toEqual(['playback_speed'])
+    expect(hook.result.current).toMatchObject({ styled: false, customised: true, playbackState: { subtitleSize: 1, playbackSpeed: 1.5 } })
+    act(() => hook.result.current.resetToDefaults())
+    expect(saved()).toEqual([])
+    expect(hook.result.current.customised).toBe(false)
   } finally { hook.unmount(); client.clear(); useAppStore.getState().setActiveProfileId(null); localStorage.clear() }
 })
 
@@ -94,7 +108,7 @@ it('starts from the profile’s subtitle style, then this device’s, and keeps 
   const open = async (profile: string, title: string) => {
     useAppStore.getState().setActiveProfileId(profile)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const hook = renderHook(() => usePlayerPreferences({ mediaType: 'movie', overrideMediaId: title, streamSubtitleList: [] }), { wrapper: ({ children }: PropsWithChildren) => createElement(QueryClientProvider, { client }, children) })
+    const hook = renderHook(() => usePlayerPreferences({ mediaType: 'movie', overrideMediaId: title }), { wrapper: ({ children }: PropsWithChildren) => createElement(QueryClientProvider, { client }, children) })
     await waitFor(() => expect(hook.result.current.playbackState.playbackSpeed).toBe(1.5))
     const { subtitleSize, subtitleTextColor } = hook.result.current.playbackState
     hook.unmount(); client.clear()
@@ -111,4 +125,37 @@ it('starts from the profile’s subtitle style, then this device’s, and keeps 
     answer = () => ({ style: null })
     expect(await open('style-a', 'plain')).toEqual([1.3, '#FFFFFF'])
   } finally { useAppStore.getState().setActiveProfileId(null); localStorage.clear() }
+})
+
+it('is ready with the defaults when a title’s older choices cannot be fetched', async () => {
+  localStorage.clear()
+  useAppStore.getState().setActiveProfileId('no-answer')
+  request.mockRejectedValue(new Error('offline'))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  client.setQueryData(queryKeys.playerDefaults, { ...defaults, subtitle_language: 'spa' })
+  const wrapper = ({ children }: PropsWithChildren) => createElement(QueryClientProvider, { client }, children)
+  const hook = renderHook(() => usePlayerPreferences({ mediaType: 'movie', overrideMediaId: 'no-answer' }), { wrapper })
+  try {
+    await waitFor(() => expect(hook.result.current).toMatchObject({ ready: true, playbackState: { preferredSubtitleLanguage: 'spa' } }))
+  } finally { hook.unmount(); client.clear(); useAppStore.getState().setActiveProfileId(null); localStorage.clear() }
+})
+
+it('leaves behind an old delay and an audio track id that say nothing about their file', async () => {
+  localStorage.clear()
+  useAppStore.getState().setActiveProfileId('older')
+  request.mockResolvedValue({ subtitle_delay_seconds: 2.5, preferred_audio_language: 'jpn', preferred_audio_track_id: '2' })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  client.setQueryData(queryKeys.playerDefaults, defaults)
+  const wrapper = ({ children }: PropsWithChildren) => createElement(QueryClientProvider, { client }, children)
+  const hook = renderHook(() => usePlayerPreferences({ mediaType: 'series', overrideMediaId: 'older-show' }), { wrapper })
+  try {
+    await waitFor(() => expect(hook.result.current.ready).toBe(true))
+    expect(hook.result.current.playbackState).toMatchObject({ subtitleDelay: 0, preferredAudioLanguage: 'jpn', preferredAudioTrackId: null })
+    act(() => hook.result.current.updatePlaybackState({ preferredAudioTrackId: '3', preferredAudioSource: 'one-file', subtitleSync: { film: 0.5 } }))
+    hook.unmount()
+    client.removeQueries({ queryKey: queryKeys.playerOverride('series', 'older-show', 'older') })
+    const again = renderHook(() => usePlayerPreferences({ mediaType: 'series', overrideMediaId: 'older-show' }), { wrapper })
+    await waitFor(() => expect(again.result.current.playbackState).toMatchObject({ preferredAudioTrackId: '3', preferredAudioSource: 'one-file', subtitleSync: { film: 0.5 } }))
+    again.unmount()
+  } finally { client.clear(); useAppStore.getState().setActiveProfileId(null); localStorage.clear() }
 })

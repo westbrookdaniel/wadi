@@ -22,3 +22,9 @@ export const appearance = (style: SubtitleStyle): SubtitleAppearance => ({
   subtitleBackgroundOpacity: style.subtitle_background_opacity, subtitleOutlineColor: style.subtitle_outline_color, subtitleOutlineWidth: style.subtitle_outline_width,
   subtitleOutlineStyle: style.subtitle_outline_style, subtitleFontFamily: style.subtitle_font_family,
 })
+/** The other way round. */
+export const styleOf = (value: SubtitleAppearance): SubtitleStyle => ({
+  subtitle_size: value.subtitleSize, subtitle_text_color: value.subtitleTextColor, subtitle_background_color: value.subtitleBackgroundColor,
+  subtitle_background_opacity: value.subtitleBackgroundOpacity, subtitle_outline_color: value.subtitleOutlineColor, subtitle_outline_width: value.subtitleOutlineWidth,
+  subtitle_outline_style: value.subtitleOutlineStyle, subtitle_font_family: value.subtitleFontFamily,
+})

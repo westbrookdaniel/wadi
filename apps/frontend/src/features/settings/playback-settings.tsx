@@ -35,7 +35,7 @@ function PlaybackForm() {
       <p className="pt-2 text-sm text-muted-foreground" aria-live="polite">{preset ? null : settings.enabled ? <strong className="font-medium text-foreground">Custom. </strong> : null}{pictureSummary(settings)}</p>
     </Section>
     <Section>
-      <SettingRow id="audio-language" help={settings.language === 'any' ? 'English subtitles turn on when the audio isn’t English.' : `Prefers sources that list ${language}. English subtitles still turn on when the audio isn’t English.`}>
+      <SettingRow id="audio-language" help={settings.language === 'any' ? 'English subtitles turn on when the audio isn’t English.' : `Prefers sources that list ${language}, and plays it when a file has several. English subtitles still turn on when the audio isn’t English.`}>
         <ValueSelect value={settings.language} onChange={value => update('language', { language: value })} options={languages.some(([value]) => value === settings.language) ? languages : [...languages, [settings.language, settings.language]]} />
       </SettingRow>
       <SettingRow id="start-right-away" help={own ? settings.cachedMode === 'only' ? `Wadi only picks sources marked ${own}` : settings.cachedMode === 'prefer' ? `Off, but sources marked ${own} are picked first` : `Only picks ones your addons mark ${own}`

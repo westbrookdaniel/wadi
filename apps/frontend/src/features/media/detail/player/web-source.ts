@@ -1,4 +1,5 @@
 import type { Input, InputAudioTrack, InputVideoTrack } from 'mediabunny'
+import { audioKind } from './tracks'
 import { languageName, normalizeLanguage } from './subtitle-utils'
 
 /** Give a dropped connection this long to come back, as the desktop service does. */
@@ -28,7 +29,7 @@ const httpReason = (status: number) => status === 401 || status === 403 ? `The p
       : status === 429 ? 'The provider is limiting requests (HTTP 429).'
         : `The provider returned an error (HTTP ${status}).`
 
-export type FileAudio = { id: string; label: string; language: string; default: boolean; commentary: boolean; track: InputAudioTrack }
+export type FileAudio = { id: string; label: string; language: string; default: boolean; kind?: 'commentary' | 'description'; channels?: number; track: InputAudioTrack }
 export type OpenFile = {
   /** The type and the tracks, as a browser wants to hear them. */
   container: string
@@ -121,11 +122,12 @@ export async function openFile(url: string, { reachable, signal, onReconnecting 
     const [video, tracks] = await Promise.all([input.getPrimaryVideoTrack(), input.getAudioTracks()])
     if (!video && !tracks.length) throw new SourceProblem('The provider did not return a readable video.')
     const audios = await Promise.all(tracks.map(async (track): Promise<FileAudio> => {
-      const [language, name, disposition] = await Promise.all([track.getLanguageCode(), track.getName(), track.getDisposition()])
+      const [language, name, disposition, channels] = await Promise.all([track.getLanguageCode(), track.getName(), track.getDisposition(), track.getNumberOfChannels().catch(() => undefined)])
+      const named = audioKind({ id: '', language, label: name ?? '' })
       return {
         id: String(track.id), language, track, default: disposition.default,
         label: `${languageName(language)}${name ? ` · ${name}` : ''}`,
-        commentary: disposition.commentary || disposition.visuallyImpaired || /commentary|descriptive|audio description/i.test(name ?? ''),
+        channels, kind: disposition.commentary ? 'commentary' : disposition.visuallyImpaired ? 'description' : named === 'main' ? undefined : named,
       }
     }))
     const measure = async () => {
@@ -148,13 +150,13 @@ export function readProblem(error: unknown) {
   return error instanceof TypeError || error instanceof DOMException ? lostConnection() : new SourceProblem('The provider did not return a readable video.')
 }
 
-/** Best first: the viewer's language, then the file's own default, and commentary only as a last resort. The desktop service picks the same way. */
+/** Best first: the viewer's language, then the file's own default, and commentary or a description only as a last resort. The desktop service picks the same way. */
 export function rankAudio(audios: FileAudio[], id: string | null, language: string | null) {
   const spoken = (code: string) => normalizeLanguage(code).split('-')[0]
-  const score = (audio: FileAudio) => (audio.id === id ? 8 : 0) + (audio.commentary ? 0 : 4)
+  const score = (audio: FileAudio) => (audio.id === id ? 8 : 0) + (audio.kind ? 0 : 4)
     + (language && spoken(audio.language) === spoken(language) ? 2 : 0) + (audio.default ? 1 : 0)
   const [best, ...rest] = [...audios].sort((a, b) => score(b) - score(a))
   if (!best) return []
   // Films often carry the same sound twice, once in a format that plays anywhere.
-  return [best, ...rest.filter(audio => audio.commentary === best.commentary && spoken(audio.language) === spoken(best.language))]
+  return [best, ...rest.filter(audio => audio.kind === best.kind && spoken(audio.language) === spoken(best.language))]
 }

@@ -1,10 +1,34 @@
 import { useEffect, useState } from 'react'
 import { buildSubtitleProxyUrl } from '../stream-playback'
+import { decodeSubtitles } from './decode-subtitles'
 import { parseSubtitleText, type SubtitleCue } from './subtitle-utils'
 
-export function useSubtitleTrack(url?: string, growing = false) {
-  const [result, setResult] = useState<{ url?: string; cues: SubtitleCue[]; error: string | null }>({ url, cues: [], error: null })
-  if (result.url !== url) setResult({ url, cues: [], error: null })
+type Track = { url: string; language: string; growing?: boolean }
+/** Far more than any real subtitle file. A link can lead to a whole video, or to something that never ends. */
+const largest = 10 * 2 ** 20
+/** After this many milliseconds the next file is a better bet. */
+const longest = 20_000
+
+async function readBytes(response: Response) {
+  const reader = response.body?.getReader(), parts: Uint8Array[] = []
+  let size = 0
+  for (let part = await reader?.read(); part && !part.done; part = await reader!.read()) {
+    size += part.value.length
+    if (size > largest) throw new Error('Subtitle file is too large')
+    parts.push(part.value)
+  }
+  const bytes = new Uint8Array(size)
+  let at = 0
+  for (const part of parts) { bytes.set(part, at); at += part.length }
+  return bytes
+}
+
+type Result = { url?: string; cues: SubtitleCue[]; failed: boolean }
+
+/** The lines of the subtitle file that is on. */
+export function useSubtitleTrack({ url, language = '', growing = false }: Partial<Track> = {}) {
+  const [result, setResult] = useState<Result>({ url, cues: [], failed: false })
+  if (result.url !== url) setResult({ url, cues: [], failed: false })
   useEffect(() => {
     if (!url) return
     let cancelled = false
@@ -16,23 +40,25 @@ export function useSubtitleTrack(url?: string, growing = false) {
         .then(text => {
           if (cancelled || text.length <= length) return
           length = text.length
-          setResult({ url, cues: parseSubtitleText(text), error: null })
+          setResult({ url, cues: parseSubtitleText(text), failed: false })
         }).catch(() => { /* The next read tries again, and playback reports a lost service. */ })
       void read()
       const timer = setInterval(read, 2000)
       return () => { cancelled = true; clearInterval(timer); controller.abort() }
     }
-    void buildSubtitleProxyUrl(url).then(proxy => fetch(proxy, { signal: controller.signal }))
+    const timer = setTimeout(() => controller.abort(), longest)
+    void buildSubtitleProxyUrl(url).then(proxy => fetch(proxy, { signal: controller.signal, credentials: 'omit' }))
       .then(async response => {
         if (!response.ok) throw new Error('Subtitle request failed')
-        const cues = parseSubtitleText(await response.text())
-        if (!cues.length) throw new Error('No subtitle cues')
-        if (!cancelled) setResult({ url, cues, error: null })
+        const cues = parseSubtitleText(decodeSubtitles(await readBytes(response), response.headers.get('content-type'), language))
+        if (!cancelled) setResult({ url, cues, failed: !cues.length })
       }).catch(() => {
-        if (!cancelled) setResult({ url, cues: [], error: 'Could not load subtitles. Choose another track.' })
-      })
-    return () => { cancelled = true; controller.abort() }
-  }, [url, growing])
+        if (!cancelled) setResult({ url, cues: [], failed: true })
+        // Hangs up on a file that is too large, or was refused.
+        controller.abort()
+      }).finally(() => clearTimeout(timer))
+    return () => { cancelled = true; clearTimeout(timer); controller.abort() }
+  }, [url, language, growing])
   // Never render the previous language while a new track is loading or off.
-  return url && result.url === url ? result : { cues: [], error: null }
+  return url && result.url === url ? result : { cues: [], failed: false }
 }

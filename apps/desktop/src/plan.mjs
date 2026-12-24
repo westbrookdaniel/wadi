@@ -4,13 +4,16 @@ const DIRECT_AUDIO = ['aac', 'opus', 'flac', 'mp3', 'vorbis'];
 const HDR_TRANSFERS = ['smpte2084', 'arib-std-b67'];
 
 const language = code => { try { return new Intl.Locale(String(code).replace('_', '-')).language; } catch { return ''; } };
-const isCommentary = track => Boolean(track.disposition?.comment || track.disposition?.visual_impaired) || /commentary|descriptive|audio description/i.test(track.tags?.title ?? '');
+const says = (stream, flag, pattern) => Boolean(stream.disposition?.[flag]) || pattern.test(stream.tags?.title ?? '');
+/** The app names and picks tracks by the same words, in tracks.ts. Any difference makes it open the file twice. */
+const audioKind = stream => says(stream, 'comment', /\bcommentary\b/i) ? 'commentary'
+  : says(stream, 'visual_impaired', /\b(audio descri\w*|descriptive|described|visually impaired)\b/i) ? 'description' : null;
 
 export function pickAudio(tracks, { audio, audioLanguage } = {}) {
   const chosen = tracks.find(track => String(track.index) === audio);
   if (chosen) return chosen;
   // Best first: the viewer's language, then the file's own default, and commentary only as a last resort.
-  const score = track => (isCommentary(track) ? 0 : 4)
+  const score = track => (audioKind(track) ? 0 : 4)
     + (audioLanguage && language(track.tags?.language) === language(audioLanguage) ? 2 : 0) + (track.disposition?.default ? 1 : 0);
   return tracks.reduce((best, track) => !best || score(track) > score(best) ? track : best, undefined);
 }
@@ -134,5 +137,10 @@ export function startsCleanly(ts) {
 }
 
 const trackDetails = stream => ({ id: String(stream.index), label: stream.tags?.title ?? stream.tags?.language ?? '', language: stream.tags?.language ?? '' });
-export const describeAudio = plan => plan.audioTracks.map(stream => { const track = trackDetails(stream); return { ...track, label: track.label || `Audio ${track.id}` }; });
-export const describeSubtitles = plan => plan.subtitles.map(stream => ({ ...trackDetails(stream), forced: Boolean(stream.disposition?.forced) || /\bforced\b/i.test(stream.tags?.title ?? ''), text: plan.textSubtitles.includes(stream) }));
+// The app shows what sets a track apart only where it is known.
+export const describeAudio = plan => plan.audioTracks.map(stream => {
+  const track = trackDetails(stream);
+  const kind = audioKind(stream);
+  return { ...track, label: track.label || `Audio ${track.id}`, ...(stream.channels ? { channels: stream.channels } : {}), ...(kind ? { kind } : {}) };
+});
+export const describeSubtitles = plan => plan.subtitles.map(stream => ({ ...trackDetails(stream), forced: says(stream, 'forced', /\bforced\b/i), ...(stream.disposition?.hearing_impaired ? { hearing: true } : {}), text: plan.textSubtitles.includes(stream) }));

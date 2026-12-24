@@ -55,7 +55,7 @@ export function SubtitleSettings() {
         </SettingRow>
         <LinkRow id="exact-values" to="/settings/subtitles/exact" help="Font, outline weight, background and custom colours" />
       </Section>
-      <p className="-mt-4 text-[13px] text-muted-foreground">A film or show you styled in the player keeps its own look. “Use my defaults” there brings it back to this one.</p>
+      <p className="-mt-4 text-[13px] text-muted-foreground">A film or show you styled in the player keeps its own look. “Use my default style” there brings it back to this one.</p>
     </>
   }}</SubtitlePage>
 }

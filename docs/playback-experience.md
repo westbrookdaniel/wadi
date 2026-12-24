@@ -20,6 +20,17 @@ A pick doesn't wait for every addon. Wadi picks at once when a ready source meet
 
 **Sources** in the built-in player opens beside the video, or as a bottom sheet on phones, and the video keeps playing. It offers **Auto** and available resolutions that satisfy the profile's automatic-selection rules, plus the complete source list for manual choice. **Auto** ranks sources; it does not continuously adapt to bandwidth. Changing quality switches addon files, briefly reloads playback, and preserves the exact position and pause state. Different edits can have different timelines, audio and subtitle timing. **Something wrong?** suggests a source for each common problem and says what it would change to: one with a lower resolution or size for buffering, one whose sound is more likely to play here when there is none (first in the list when Wadi knows this device can't play the sound), one in the language someone wants, and another release when subtitles are out of sync. A suggestion is left out when no source would help.
 
+**Audio & subtitles** is one button in the player and opens in the same place. Only one of the two is open at a time.
+
+- **Subtitles** lists one row for each language: what the viewer chose or prefers, this device's language, the audio's language and English first, and the rest under **All languages**. A language with several tracks opens to show each one and where it's from.
+- Which track is on follows one order. Something picked by hand for this video wins, then what was picked for the title, then the preferred language, then English when the audio is in another known language. Off stays off. Signs-only and commentary tracks are never picked as full subtitles.
+- A file that doesn't load within 20 seconds, is over 10 MB or has no lines is marked, and the next track in the same language is tried. A short message appears only when none of them work. Pressing a marked track tries it again.
+- **Out of sync?** moves the words in steps of 0.1 or 0.5 seconds. The change is remembered for that subtitle file with that episode and release, and never carries over to another.
+- **Audio** remembers a language and a kind, such as commentary, for the title. The exact track is reused only for the same file. Without a choice, the profile's **Audio language** picks the track. A track the browser can't play is said so once, the one before plays on, and the choice isn't kept.
+- An iPhone's own fullscreen shows the same subtitles, moved by the same amount. Their style is the phone's.
+- **Subtitle style** changes size, look, colour, position and font for this title, shown on the video straight away. Only what was changed stops following the viewer's settings. Exact outline and background values are in Settings → Subtitles.
+- **Use my defaults** appears once something was chosen for the title, and forgets all of it, including speed.
+
 Automatic recovery is on by default. It responds to decoder errors and initial startup exceeding the configured wait limit (30 seconds by default), trying at most two alternate matching sources by default. Each URL is tried once per episode; retry limits are not reset by source switches. Established desktop seeks/conversion are excluded from the startup timeout. When nothing is left to try, a failure screen lists each source with a short reason, offers to try them again or open another player, and shows up to three untried sources. A problem on this computer, such as no connection or no disk space, goes straight to that screen without trying other sources. An explicit quality choice limits automatic recovery to that resolution. Opening the source chooser suspends automatic recovery.
 
 When a source fails, its reason is listed in **Sources** for the rest of the episode, with provider links removed. On desktop and web, a source that returns a clip of 30 seconds or less while advertising a full-size or uncached file is treated as failed. Turn this off with **Skip provider notices** under Settings → App and player.
@@ -37,6 +48,8 @@ A browser that wants a press before it plays sound shows the first frame with Pl
 Desktop and web behave the same. What is already loaded plays on while Wadi reconnects, and "Connection lost. Reconnecting…" shows when it runs out. After 15 seconds without an answer Wadi opens the source again at the same position, at most twice a minute, and then the source counts as failed. Without any network the screen says "You're offline" and playback carries on by itself once it is back. A paused video keeps its picture, and its source is opened again on Play or a seek.
 
 A source whose sound can't be played counts as failed, so recovery moves on instead of playing a silent film. A web browser can't tell that apart from a film that never had sound. Choosing such a source again, or **Try again**, plays it with a note that it has no sound.
+
+In a web browser, a source whose usual language can't be played also counts as failed, even when another language would play, because the next source may well have the right one. Choosing it again, or **Try again**, plays the other language with a note.
 
 Once a source has failed in the web player and nothing takes its place, Wadi closes its connections. While a file is repackaged it uses at most two at a time.
 

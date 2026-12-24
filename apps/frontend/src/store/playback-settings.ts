@@ -17,7 +17,13 @@ const playerSchema = z.object({
   playback_speed: z.number().min(0.25).max(4), preferred_audio_language: z.string().nullable(),
   preferred_audio_track_id: z.string().nullable(),
 })
-const overrideSchema = playerSchema.partial().extend({ subtitle_outline_width: z.number().min(0).max(6).optional() })
+const overrideSchema = playerSchema.partial().extend({
+  subtitle_outline_width: z.number().min(0).max(6).optional(),
+  // Later additions, which an older app ignores.
+  preferred_audio_kind: z.enum(['main', 'commentary', 'description']).optional().catch(undefined),
+  preferred_audio_source: z.string().nullable().optional().catch(undefined),
+  subtitle_sync: z.record(z.string(), z.number().finite()).optional().catch(undefined),
+})
 const memory = new Map<string, unknown>()
 const pending = new Set<string>()
 function read(key: string): unknown {

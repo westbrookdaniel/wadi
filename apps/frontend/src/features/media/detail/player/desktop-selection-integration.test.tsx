@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { StreamPlaybackPage } from '../stream-playback-page'
@@ -52,7 +52,7 @@ beforeEach(() => {
       mode: 'audio', hasVideo: true, hasAudio: true, selectedAudioTrackId: input.audio ?? '1',
       audioTracks: [{ id: '1', label: 'English audio', language: 'eng' }, { id: '2', label: 'Japanese audio', language: 'jpn' }, { id: '3', label: 'English commentary', language: 'eng' }] }
   } } as DesktopBridge
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => ({ ok: true, text: async () => `1\n00:00:00,000 --> 00:03:00,000\n${url.includes('french') ? 'FRENCH QA CAPTION' : url.includes('english-alt') ? 'ENGLISH ALT QA CAPTION' : 'ENGLISH QA CAPTION'}\n` })))
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(`1\n00:00:00,000 --> 00:03:00,000\n${url.includes('french') ? 'FRENCH QA CAPTION' : url.includes('english-alt') ? 'ENGLISH ALT QA CAPTION' : 'ENGLISH QA CAPTION'}\n`)))
 })
 afterEach(() => { delete window.wadiDesktop; vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear(); useAppStore.setState({ activeProfileId: null }) })
 function showPlayer() {
@@ -61,35 +61,101 @@ function showPlayer() {
   return { refreshSubtitleOptions() { client.setQueriesData({ queryKey: ['subtitles'] }, [{ id: 'addon-fr', lang: 'fra', url: 'https://example.invalid/french-addon.srt', addon_id: 'synthetic-addon' }]) }, close() { view.unmount(); client.clear() } }
 }
 function pointerClick(element: Element) { fireEvent.pointerDown(element); fireEvent.pointerUp(element); fireEvent.click(element) }
-function subtitleChoice(language: string, index = 0) { return Array.from(screen.getByRole('group', { name: 'Subtitle tracks' }).querySelectorAll('button')).filter(button => button.textContent?.startsWith(language))[index] }
-it('desktop real preferences and session hook permit repeated UI audio choices and return to default', async () => {
+const panel = async () => within(await screen.findByRole('dialog', { name: 'Audio & subtitles' }))
+async function openPanel() { pointerClick(await screen.findByRole('button', { name: /^Audio & subtitles/ })); return panel() }
+it('desktop real preferences and session hook permit repeated audio choices, and keep each for its language and kind', async () => {
   const view = showPlayer()
   try {
     await waitFor(() => expect(mocks.starts).toHaveLength(1))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled())
-    for (const [label, audio] of [['Japanese audio', '2'], ['English commentary', '3'], ['English audio', '1'], ['English commentary', '3'], ['Japanese audio', '2'], ['Default audio', null]] as const) {
-      pointerClick(screen.getByRole('button', { name: 'Audio track' }))
-      pointerClick(screen.getByText(label))
-      await waitFor(() => expect(mocks.starts.at(-1)?.audio).toBe(audio))
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Audio track' }).textContent).toContain(audio === '2' ? 'Japanese' : 'English'))
+    const audio = within((await openPanel()).getByRole('region', { name: 'Audio' }))
+    for (const [name, id] of [['Japanese', '2'], ['English, Commentary', '3'], ['English', '1'], ['English, Commentary', '3'], ['Japanese', '2']] as const) {
+      pointerClick(audio.getByRole('button', { name }))
+      await waitFor(() => expect(mocks.starts.at(-1)?.audio).toBe(id))
+      expect(audio.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true')
       await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled())
     }
+    const saved = JSON.parse(localStorage.getItem(JSON.stringify(['wadi.device.override.v1', 'selector-profile', 'movie', 'selector-film']))!)
+    expect(saved).toEqual({ preferred_audio_language: 'jpn', preferred_audio_kind: 'main', preferred_audio_track_id: '2', preferred_audio_source: expect.any(String) })
+    expect(JSON.stringify(saved)).not.toContain('example.invalid')
   } finally { view.close() }
 })
 it('desktop real preferences permit French/English/off/on subtitle UI choices without locking', async () => {
   const view = showPlayer()
   try {
     await waitFor(() => expect(mocks.starts).toHaveLength(1))
-    pointerClick(await screen.findByRole('button', { name: 'Subtitles' }))
-    for (const [language, index, caption] of [['French', 0, 'FRENCH QA CAPTION'], ['English', 0, 'ENGLISH ALT QA CAPTION'], ['English', 1, 'ENGLISH QA CAPTION'], ['English', 0, 'ENGLISH ALT QA CAPTION'], ['French', 0, 'FRENCH QA CAPTION']] as const) {
-      await act(async () => pointerClick(subtitleChoice(language, index)))
+    const subtitles = within((await openPanel()).getByRole('region', { name: 'Subtitles' }))
+    pointerClick(subtitles.getByRole('button', { name: '2 tracks in English' }))
+    const english = within(subtitles.getByRole('group', { name: 'English tracks' }))
+    const choices = { french: () => subtitles.getByRole('button', { name: /^French/ }), first: () => english.getByRole('button', { name: 'With this source' }), second: () => english.getByRole('button', { name: 'With this source 2' }) }
+    for (const [choice, caption] of [['french', 'FRENCH QA CAPTION'], ['second', 'ENGLISH ALT QA CAPTION'], ['first', 'ENGLISH QA CAPTION'], ['second', 'ENGLISH ALT QA CAPTION'], ['french', 'FRENCH QA CAPTION']] as const) {
+      await act(async () => pointerClick(choices[choice]()))
       await waitFor(() => expect(screen.getByText(caption)).toBeInTheDocument())
       act(() => view.refreshSubtitleOptions())
       await waitFor(() => expect(screen.getByText(caption)).toBeInTheDocument())
     }
-    await act(async () => pointerClick(screen.getByText(/No subtitles/)))
+    await act(async () => pointerClick(subtitles.getByRole('button', { name: 'Off' })))
     await waitFor(() => expect(screen.queryByText('FRENCH QA CAPTION')).not.toBeInTheDocument())
-    await act(async () => pointerClick(subtitleChoice('English', 0)))
+    await act(async () => pointerClick(choices.second()))
     await waitFor(() => expect(screen.getByText('ENGLISH ALT QA CAPTION')).toBeInTheDocument())
+  } finally { view.close() }
+})
+
+it('tries the next track in a language when one does not load, and marks the one that failed', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('english.srt') ? new Response('', { status: 404 }) : new Response('1\n00:00:00,000 --> 00:03:00,000\nSECOND FILE\n')))
+  const view = showPlayer()
+  try {
+    const subtitles = within((await openPanel()).getByRole('region', { name: 'Subtitles' }))
+    await act(async () => pointerClick(subtitles.getByRole('button', { name: /^English/ })))
+    await waitFor(() => expect(screen.getByText('SECOND FILE')).toBeInTheDocument())
+    pointerClick(subtitles.getByRole('button', { name: '2 tracks in English' }))
+    expect(subtitles.getByRole('button', { name: "With this source, Couldn't load" })).toHaveAttribute('aria-pressed', 'false')
+    expect(subtitles.getByRole('button', { name: 'With this source 2' })).toHaveAttribute('aria-pressed', 'true')
+  } finally { view.close() }
+})
+
+it('moves subtitles by a step, says by how much, and undoes it', async () => {
+  const view = showPlayer()
+  try {
+    const dialog = await openPanel()
+    await act(async () => pointerClick(dialog.getByRole('button', { name: /^French/ })))
+    const subtitles = within(dialog.getByRole('region', { name: 'Subtitles' }))
+    const sync = within(dialog.getByRole('region', { name: 'Out of sync?' }))
+    expect(sync.getByRole('status')).toHaveTextContent('No change')
+    pointerClick(sync.getByRole('button', { name: '0.5 seconds later' }))
+    pointerClick(sync.getByRole('button', { name: '0.1 seconds later' }))
+    expect(sync.getByRole('status')).toHaveTextContent('0.6 s later')
+    // It belongs to that file, so another starts without it.
+    await act(async () => pointerClick(subtitles.getByRole('button', { name: /^English/ })))
+    expect(sync.getByRole('status')).toHaveTextContent('No change')
+    await act(async () => pointerClick(dialog.getByRole('button', { name: /^French/ })))
+    expect(sync.getByRole('status')).toHaveTextContent('0.6 s later')
+    pointerClick(sync.getByRole('button', { name: 'Reset' }))
+    expect(sync.getByRole('status')).toHaveTextContent('No change')
+  } finally { view.close() }
+})
+
+it('resets to an older default between two steps', async () => {
+  localStorage.setItem('wadi.device.player.v1', JSON.stringify({ ...defaults, subtitle_delay_seconds: .25 }))
+  const view = showPlayer()
+  try {
+    const dialog = await openPanel()
+    await act(async () => pointerClick(dialog.getByRole('button', { name: /^French/ })))
+    const sync = within(dialog.getByRole('region', { name: 'Out of sync?' }))
+    pointerClick(sync.getByRole('button', { name: '0.5 seconds later' }))
+    pointerClick(sync.getByRole('button', { name: 'Reset' }))
+    expect(sync.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument()
+  } finally { view.close() }
+})
+
+it('shows one panel at a time beside the video', async () => {
+  const view = showPlayer()
+  try {
+    await openPanel()
+    pointerClick(screen.getByRole('button', { name: 'Sources' }))
+    await screen.findByRole('dialog', { name: 'Sources' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Audio & subtitles' })).not.toBeInTheDocument())
+    await openPanel()
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sources' })).not.toBeInTheDocument())
   } finally { view.close() }
 })

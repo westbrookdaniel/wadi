@@ -274,6 +274,12 @@ export type PlayerPreferences = {
   preferred_audio_track_id: string | null
 }
 
-export type PlayerOverride = Partial<PlayerPreferences>
+/** Kept on this device for one film or show. */
+export type PlayerOverride = Partial<PlayerPreferences> & {
+  preferred_audio_kind?: 'main' | 'commentary' | 'description'
+  /** Which file `preferred_audio_track_id` belongs to. */
+  preferred_audio_source?: string | null
+  subtitle_sync?: Record<string, number>
+}
 
 export type SubtitleStyle = { [Key in 'subtitle_size' | 'subtitle_text_color' | 'subtitle_background_color' | 'subtitle_background_opacity' | 'subtitle_outline_color' | 'subtitle_outline_width' | 'subtitle_outline_style' | 'subtitle_font_family']: Required<PlayerPreferences>[Key] }

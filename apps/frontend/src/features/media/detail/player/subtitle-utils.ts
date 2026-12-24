@@ -1,138 +1,55 @@
-import type { SubtitleInfo } from '@/api/types'
-
-export type SubtitleTrackWithSource = SubtitleInfo & {
-  source?: string
-}
-
-export type NormalizedSubtitleTrack = {
-  id: string
-  language: string
-  url: string
-  source: string
-  /** Still being read out of the video while it plays, so it gains lines over time. */
-  growing?: boolean
-}
-
 export type SubtitleCue = {
   start: number
   end: number
   text: string
 }
 
-export function mergeSubtitleTracks(
-  streamSubtitles: SubtitleInfo[] | undefined,
-  streamSource: string,
-  resourceSubtitles: SubtitleTrackWithSource[] | undefined,
-): NormalizedSubtitleTrack[] {
-  const merged = new Map<string, NormalizedSubtitleTrack>()
-  for (const track of normalizeSubtitleTracks(streamSubtitles, streamSource)) {
-    merged.set(track.id, track)
-  }
-  for (const track of normalizeSubtitleTracks(resourceSubtitles, 'subtitles')) {
-    if (!merged.has(track.id)) {
-      merged.set(track.id, track)
-    }
-  }
-  return Array.from(merged.values())
-}
+// Files come from strangers. These are far above any real one, and no pattern below looks at a letter more than a few times.
+const mostCues = 50_000, longestCue = 5000
 
+/** SubRip and WebVTT, or the spoken lines of an SSA or ASS file. */
 export function parseSubtitleText(text: string): SubtitleCue[] {
-  const normalized = text.replace(/\r\n/g, '\n').replace(/^\uFEFF/, '')
-  if (/^WEBVTT(?:\s|$)/.test(normalized)) {
-    return parseVtt(normalized)
-  }
-  return parseSrt(normalized)
+  const lines = text.replace(/^\uFEFF/, '').split(/\r\n?|\n/)
+  return lines.some(line => /^\[events\]\s*$/i.test(line)) ? parseDialogue(lines) : parseCues(lines)
 }
 
-export function parseSrt(text: string): SubtitleCue[] {
-  return text
-    .split(/\n\n+/)
-    .map((block) => block.trim())
-    .filter(Boolean)
-    .flatMap((block) => {
-      const lines = block.split('\n')
-      const timing = lines.find((line) => line.includes('-->'))
-      if (!timing) {
-        return []
-      }
-      const [startRaw, endRaw] = timing.split('-->').map((value) => value.trim())
-      const start = parseTimestamp(startRaw)
-      const end = parseTimestamp(endRaw)
-      if (!Number.isFinite(start) || !Number.isFinite(end)) {
-        return []
-      }
-      const cueText = lines.slice(lines.indexOf(timing) + 1).join('\n').trim()
-      if (!cueText) {
-        return []
-      }
-      return [{ start, end, text: cleanSubtitleText(cueText) }]
-    })
+function parseCues(lines: string[]): SubtitleCue[] {
+  const cues: SubtitleCue[] = []
+  for (let index = 0; index < lines.length; index++) {
+    if (!lines[index].includes('-->')) continue
+    const [start, end] = lines[index].split('-->').map(value => parseTimestamp(value.trim().split(/\s+/)[0]))
+    const words: string[] = []
+    while (index + 1 < lines.length && lines[index + 1].trim() && !lines[index + 1].includes('-->')) words.push(lines[++index])
+    // Some files leave out the empty line, so the next cue's number is in the way.
+    if (lines[index + 1]?.includes('-->') && /^\s*\d+\s*$/.test(words.at(-1) ?? '')) words.pop()
+    addCue(cues, start, end, words.join('\n'))
+  }
+  return cues
 }
 
-export function parseVtt(text: string): SubtitleCue[] {
-  return text
-    .split(/\n\n+/)
-    .map((block) => block.trim())
-    .filter((block) => block.includes('-->'))
-    .flatMap((block) => {
-      const lines = block.split('\n')
-      const timing = lines.find((line) => line.includes('-->'))
-      if (!timing) {
-        return []
-      }
-      const [startRaw, endRawWithSettings] = timing.split('-->').map((value) => value.trim())
-      const endRaw = endRawWithSettings.split(/\s+/)[0] ?? endRawWithSettings
-      const start = parseTimestamp(startRaw)
-      const end = parseTimestamp(endRaw)
-      if (!Number.isFinite(start) || !Number.isFinite(end)) {
-        return []
-      }
-      const cueText = lines.slice(lines.indexOf(timing) + 1).join('\n').trim()
-      if (!cueText) {
-        return []
-      }
-      return [{ start, end, text: cleanSubtitleText(cueText) }]
-    })
+function parseDialogue(lines: string[]): SubtitleCue[] {
+  const cues: SubtitleCue[] = []
+  let fields = ['layer', 'start', 'end', 'style', 'name', 'marginl', 'marginr', 'marginv', 'effect', 'text'], events = false
+  for (const line of lines) {
+    const section = /^\s*\[(.+)\]\s*$/.exec(line)?.[1]
+    if (section) events = section.toLowerCase() === 'events'
+    const [, kind, value] = events ? /^\s*(format|dialogue)\s*:\s*(.*)$/i.exec(line) ?? [] : []
+    if (!kind) continue
+    if (kind.toLowerCase() === 'format') { fields = value.toLowerCase().split(',').map(field => field.trim()); continue }
+    const parts = value.split(',')
+    // The text comes last and can have commas of its own.
+    const text = parts.slice(fields.length - 1).join(',').slice(0, longestCue)
+    // A drawing is shapes written as numbers, not words.
+    if (/\{[^{}]*\\p[1-9]/.test(text)) continue
+    addCue(cues, parseTimestamp(parts[fields.indexOf('start')]?.trim() ?? ''), parseTimestamp(parts[fields.indexOf('end')]?.trim() ?? ''), text.replace(/\{[^{}]*\}/g, '').replace(/\\h/g, ' '))
+  }
+  return cues.sort((a, b) => a.start - b.start)
 }
 
-function normalizeSubtitleTracks(
-  subtitles: SubtitleTrackWithSource[] | SubtitleInfo[] | undefined,
-  fallbackSource: string,
-): NormalizedSubtitleTrack[] {
-  if (!subtitles?.length) {
-    return []
-  }
-  const dedupe = new Map<string, NormalizedSubtitleTrack>()
-  for (const track of subtitles) {
-    const url = typeof track.url === 'string' ? track.url.trim() : ''
-    if (!url) {
-      continue
-    }
-    const language = typeof track.lang === 'string' && track.lang.trim() ? track.lang.trim() : 'und'
-    const source = typeof (track as SubtitleTrackWithSource).source === 'string' && (track as SubtitleTrackWithSource).source
-      ? (track as SubtitleTrackWithSource).source as string
-      : fallbackSource
-    const identity = subtitleIdentity(track, source, language, url)
-    if (!dedupe.has(identity.dedupeKey)) {
-      dedupe.set(identity.dedupeKey, { id: identity.id, language, source, url })
-    }
-  }
-  return Array.from(dedupe.values())
-}
-
-function subtitleIdentity(track: SubtitleInfo, source: string, language: string, url: string) {
-  const rawId = typeof track.id === 'string' ? track.id.trim() : ''
-  if (rawId) {
-    return {
-      id: rawId,
-      dedupeKey: `id:${rawId}`,
-    }
-  }
-  const fallbackId = `auto:${source}:${language}:${url}`
-  return {
-    id: fallbackId,
-    dedupeKey: fallbackId,
-  }
+function addCue(cues: SubtitleCue[], start: number, end: number, words: string) {
+  if (cues.length >= mostCues) return
+  const text = cleanSubtitleText(words.slice(0, longestCue))
+  if (Number.isFinite(start) && Number.isFinite(end) && text) cues.push({ start, end, text })
 }
 
 function parseTimestamp(value: string) {
@@ -150,30 +67,45 @@ function parseTimestamp(value: string) {
   return hours * 3600 + minutes * 60 + secondsWithMs
 }
 
-const languageAliases: Record<string, string> = { eng: 'en', jpn: 'ja', jap: 'ja', spa: 'es', fre: 'fr', fra: 'fr', ger: 'de', deu: 'de', ita: 'it', por: 'pt', zho: 'zh', chi: 'zh', zht: 'zh-Hant', zhs: 'zh-Hans', kor: 'ko', rus: 'ru', ara: 'ar', hin: 'hi', dut: 'nl', nld: 'nl', pol: 'pl', tur: 'tr', swe: 'sv', nor: 'no', dan: 'da', fin: 'fi', und: 'und' }
-export function normalizeLanguage(language: string) {
-  const code = language.trim().toLowerCase().replace('_', '-')
-  return languageAliases[code] ?? code
+// Addons also use a few codes of their own, and names.
+const languageAliases: Record<string, string> = {
+  jap: 'ja', pob: 'pt-br', pb: 'pt-br', scc: 'sr', nb: 'no', nob: 'no', zht: 'zh-hant', zhs: 'zh-hans', 'zh-tw': 'zh-hant', 'zh-hk': 'zh-hant', 'zh-cn': 'zh-hans', 'zh-sg': 'zh-hans',
+  'portuguese (brazil)': 'pt-br', 'portuguese (br)': 'pt-br', 'spanish (latin america)': 'es-419', 'chinese (simplified)': 'zh-hans', 'chinese (traditional)': 'zh-hant',
 }
 // Making one of these takes far longer than using it.
-const languageNames = new Intl.DisplayNames(['en'], { type: 'language' })
+const languageNames = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' })
+const namedLanguages = new Map('en fr de es es-419 it pt pt-br ja ko zh zh-hans zh-hant ru uk ar he fa hi bn ta te ur nl pl tr sv no da fi is cs sk hu ro bg hr sr sl mk sq bs el et lv lt ca id ms fil th vi'.split(' ').map(code => [languageNames.of(code)?.toLowerCase(), code]))
+const normalized = new Map<string, string>()
+/** The shortest usual code, in lower case, such as "en" for "eng" or "English". */
+export function normalizeLanguage(language: string) {
+  const known = normalized.get(language)
+  if (known !== undefined) return known
+  const text = language.trim().slice(0, 100).toLowerCase().replace(/_/g, '-'), plain = text.replace(/\s*[([].*$/, '')
+  let code = languageAliases[text] ?? namedLanguages.get(text) ?? namedLanguages.get(plain) ?? plain
+  try { code = Intl.getCanonicalLocales(code)[0]?.toLowerCase() ?? code } catch { /* Not a language code. */ }
+  code = languageAliases[code] ?? code
+  normalized.set(language, code)
+  return code
+}
 export function languageName(language: string) {
   const code = normalizeLanguage(language)
   if (!code || code === 'und') return 'Unknown language'
   try { return languageNames.of(code) ?? 'Unknown language' } catch { return 'Unknown language' }
 }
-export function defaultSubtitleForAudio(language: string, tracks: Array<{ id: string; language: string }>, intent: { enabled: boolean; language: string | null } = { enabled: true, language: null }) {
-  if (!intent.enabled) return null
-  if (intent.language) return tracks.find(track => normalizeLanguage(track.language) === normalizeLanguage(intent.language ?? ''))?.id ?? null
-  if (normalizeLanguage(language).split('-')[0] === 'en') return null
-  return tracks.find(track => normalizeLanguage(track.language).split('-')[0] === 'en')?.id ?? null
+/** 2 for the same language, 1 for another form of it, such as Portuguese for Brazilian Portuguese. */
+export function languageCloseness(a: string, b: string) {
+  const [one, other] = [normalizeLanguage(a) || 'und', normalizeLanguage(b) || 'und']
+  if (one === other) return 2
+  if (one.split('-')[0] !== other.split('-')[0]) return 0
+  // Someone who reads one kind of Chinese writing may not read the other.
+  return one.startsWith('zh-') && other.startsWith('zh-') ? 0 : 1
 }
 
 // Subtitle files often include legacy font tags or ASS styling. Keep their text,
 // line breaks and entities without injecting any supplied HTML into the page.
 export function cleanSubtitleText(text: string) {
   const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
-  return text.replace(/<br\s*\/?\s*>/gi, '\n').replace(/<[^>]*>/g, '').replace(/\{\\[^}]*\}/g, '').replace(/\\N/g, '\n')
+  return text.replace(/<br[\s/]*>/gi, '\n').replace(/<[^<>]*>/g, '').replace(/\{\\[^{}]*\}/g, '').replace(/\\N/g, '\n')
     .replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (whole: string, entity: string) => {
       if (!entity.startsWith('#')) return entities[entity.toLowerCase()] ?? whole
       const code = entity[1].toLowerCase() === 'x' ? parseInt(entity.slice(2), 16) : Number(entity.slice(1))
