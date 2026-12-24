@@ -22,7 +22,7 @@ IntroDB is on by default. Settings → Skip segments → Show skip buttons contr
 ## Limits and rollout
 
 - The browser screenshot tool failed, so settings and all three player button states were captured using a separate offscreen Electron renderer with the actual React components and example episode data. All four PNGs were visually reviewed.
-- No actual provider video, packaged desktop conversion, physical TV remote or Chromecast receiver was exercised end-to-end. The integration reuses their existing seek handler; it does not modify transport behavior.
+- No actual provider video, packaged desktop conversion or physical TV remote was exercised end-to-end. The integration reuses their existing seek handler; it does not modify transport behavior.
 - The disposable database was stopped after QA; production data and the installed app were not modified.
 - Run `pnpm db:migrate` to add the default-true `users.introdb_enabled` column before deploying. The hosted API needs this route deployed before a desktop build can obtain timestamps. The installed Wadi app has not been replaced by this PR.
 - Coverage depends on IntroDB and the source edit. Unknown/non-IMDb addon identifiers are skipped; segment ends beyond the current stream duration are suppressed.

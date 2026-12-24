@@ -39,7 +39,6 @@ The desktop development build and sign-in window were opened, and the web login 
 - Download/open an M3U. Switch presets and confirm the custom template is preserved.
 - Save custom settings, reload, and verify they are shared with desktop through Postgres.
 - Use the **Copy link** button during playback; verify the exact current URL and query parameters. Change sources, copy again, and test the selectable-link fallback when clipboard access is denied.
-- Check direct web Chromecast playback, pause/play, seek, volume/mute and subtitles. Speed and audio-track controls should be hidden while casting and return after disconnecting.
 
 ## Packaging
 
@@ -74,6 +73,6 @@ The desktop development build and sign-in window were opened, and the web login 
 - Choose an episode, play a stream, and confirm manual source selection still works on returning from the player.
 - Switch quality while playing and paused, including after a rewind to zero. Confirm the position and pause state survive, and the selected source is retained when reloading.
 - Fail the first two sources or delay startup beyond the wait limit. Confirm bounded recovery, no repeated URLs, and manual selection after exhaustion. Disable recovery and confirm errors remain manual. Desktop seeks must not trigger startup recovery.
-- Open Sources while watching, on desktop and a phone: the video keeps playing beside it. Reach all controls and close with the X and Escape. Try each suggestion under Something wrong? and confirm playback carries on from the same place. While casting, source switching must be unavailable.
+- Open Sources while watching, on desktop and a phone: the video keeps playing beside it. Reach all controls and close with the X and Escape. Try each suggestion under Something wrong? and confirm playback carries on from the same place.
 - With autoplay enabled, inspect network requests near the end of an episode: next-episode metadata is fetched once, no second video/conversion starts, and cancellation keeps the current episode.
 - For providers with bingeGroup hints, verify family continuity across episodes, season opt-out, profile isolation, and Forget what worked. Verify external players/copy-link retain manual launch.

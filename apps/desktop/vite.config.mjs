@@ -8,7 +8,6 @@ export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('../frontend/src', import.meta.url)) } },
   define: {
     'process.env.NEXT_PUBLIC_API_BASE_URL': JSON.stringify(''),
-    'process.env.NEXT_PUBLIC_CHROMECAST_RECEIVER_APP_ID': JSON.stringify(''),
     'process.env.NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL': JSON.stringify(''),
   },
   build: { target: 'esnext', outDir: '../dist', emptyOutDir: true },

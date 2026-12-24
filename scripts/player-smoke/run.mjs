@@ -306,10 +306,10 @@ try {
   }
   evidence.fixture=await state();expect(evidence.fixture.unexpected).toEqual([]);expect(evidence.pageErrors).toEqual([]);
   // Keep every console entry in evidence. Only the specifically exercised HTTP
-  // subtitle failure and blocked optional Cast bootstrap are expected.
-  const unexpectedErrors=evidence.console.filter(x=>x.type==='error'&&!(/cast_sender\.js/.test(x.text)&&/Content Security Policy/.test(x.text))&&!(/Failed to load resource: the server responded with a status of 503 \(Service Unavailable\)/.test(x.text)&&['delayed stale subtitle and HTTP failure leave no stale cues','inline loading errors empty unavailable and explicit retry'].includes(x.phase)));
+  // subtitle failure is expected.
+  const unexpectedErrors=evidence.console.filter(x=>x.type==='error'&&!(/Failed to load resource: the server responded with a status of 503 \(Service Unavailable\)/.test(x.text)&&['delayed stale subtitle and HTTP failure leave no stale cues','inline loading errors empty unavailable and explicit retry'].includes(x.phase)));
   expect(unexpectedErrors).toEqual([]);
-  const unexpectedRequests=evidence.network.filter(x=>!x.error?.includes('ERR_ABORTED')&&!(/cast_sender\.js/.test(x.url)&&(x.error==='csp'||x.error?.includes('ERR_BLOCKED_BY_CSP'))));
+  const unexpectedRequests=evidence.network.filter(x=>!x.error?.includes('ERR_ABORTED'));
   expect(unexpectedRequests).toEqual([]);
   // Native service errors must not disappear into the attached-process log.
   // The prior cancelled-probe navigation diagnostic is retained separately,

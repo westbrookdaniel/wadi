@@ -43,7 +43,6 @@ import { Artwork } from '@/components/artwork'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
-  Cast,
   Captions,
   ChevronLeft,
   ChevronRight,
@@ -93,13 +92,12 @@ import { stateBlock } from '@/lib/styles'
 import { useAppStore } from '@/store/app-store'
 
 import { formatEpisodeReleaseDate, saveLastSeason } from '../series-url-state'
-import { getChromecastTransport } from '../chromecast'
 import type { Episode, PlaybackTarget, PlayableStream } from '../types'
 import { acknowledgePlaybackPosition, clearSubtitleChoice, readSubtitleChoice, saveSubtitleChoice, savePlaybackPosition } from '../playback-session'
 import { defaultSubtitleForAudio, languageName, normalizeLanguage, mergeSubtitleTracks } from './subtitle-utils'
 import { usePlayerKeyboardShortcuts } from './use-player-keyboard-shortcuts'
 import { usePlayerPreferences } from './use-player-preferences'
-import { canControlPlayback, type CastStateData, type PlayerState } from './state'
+import { canControlPlayback, type PlayerState } from './state'
 
 export function MediaPlayerPage({
   media,
@@ -177,19 +175,11 @@ export function MediaPlayerPage({
       context: subtitleQueryContext,
     }),
   )
-  const channelSubtitlesLoading = Boolean(channel) && subtitleTracks.isLoading
   const overrideMediaId = activeTarget.overrideMediaId ?? activeTarget.mediaId
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const { canvasRef: frozenRef, capture: freezeFrame, clear: clearFrozenFrame } = useFrozenFrame(videoRef)
   const lastSavedRef = useRef(0)
   const progressMutateRef = useRef<((payload: { position: number; duration?: number | null; target: PlaybackTarget; submittedAt: number; profileId: string | null }) => void) | null>(null)
-  const castTransport = useMemo(() => getChromecastTransport(), [])
-  const [castConnected, setCastConnected] = useState(false)
-  const [castReady, setCastReady] = useState(false)
-  const [castUnavailableReason, setCastUnavailableReason] = useState<string | null>(null)
-  const castStartPosition = useRef(channel?.startAt ?? 0)
-  const [castState, setCastState] = useState<CastStateData>({})
-  const [castUrl, setCastUrl] = useState<string>()
   const [episodeSheetOpen, setEpisodeSheetOpen] = useState(false)
   const [selectedSwapSeason, setSelectedSwapSeason] = useState<number | null>(activeTarget.episodeContext?.season ?? null)
   const [pendingEpisode, setPendingEpisode] = useState<Episode | null>(null)
@@ -308,7 +298,7 @@ export function MediaPlayerPage({
     recordResult(profileId, failed, false)
   }, [autoSettings.learnSourceReliability, profileId, recordResult])
   const switchSource = useCallback((next: PlayableStream, position: number, playing: boolean) => {
-    if (!next.url || next.url === streamUrl || castConnected) return
+    if (!next.url || next.url === streamUrl) return
     savePlaybackPosition(activeTarget, position)
     if (player.state.duration > 0) saveProgress(position, player.state.duration)
     setSourceResume({ url: next.url, position, playing })
@@ -319,9 +309,9 @@ export function MediaPlayerPage({
     setSourceSheetOpen(false)
     if (keepFamily) rememberFamily(profileId, activeTarget, next)
     onPlaybackChange?.(next, activeTarget)
-  }, [streamUrl, castConnected, activeTarget, player.state.duration, saveProgress, updatePlaybackState, setSourceSheetOpen, keepFamily, rememberFamily, profileId, onPlaybackChange])
+  }, [streamUrl, activeTarget, player.state.duration, saveProgress, updatePlaybackState, setSourceSheetOpen, keepFamily, rememberFamily, profileId, onPlaybackChange])
   const episodeKey = `${profileId}:${activeTarget.mediaType}:${activeTarget.mediaId}:${activeTarget.videoId}`
-  const canRecover = defaultsReady && !asking && autoSettings.autoRecover && !castConnected && resume.ready
+  const canRecover = defaultsReady && !asking && autoSettings.autoRecover && resume.ready
   const alternativesReady = currentSources.isSuccess && (sourceCandidates.some(candidate => candidate.url && candidate.url !== streamUrl) || !currentSources.isFetching)
   const recovery = useSourceRecovery({
     episodeKey,
@@ -336,10 +326,10 @@ export function MediaPlayerPage({
   const local = Boolean(localFailure(player.state.error ?? ''))
   const recovering = player.state.status === 'error' && !local && canRecover && !recovery.exhausted && (alternativesReady || currentSources.isFetching)
   const failed = Boolean(player.state.error) && !recovering
-  const opening = Boolean(streamUrl) && shownEpisode !== episodeKey && !failed && !castConnected
+  const opening = Boolean(streamUrl) && shownEpisode !== episodeKey && !failed
   if (failed && !needsSources) setNeedsSources(true)
   const waiting = !opening && !failed && (recovering || !player.state.hasFrame)
-  const buffering = !waiting && !opening && !failed && !castConnected && Boolean(player.state.buffering)
+  const buffering = !waiting && !opening && !failed && Boolean(player.state.buffering)
   // A new source for the same video starts out with no length or position of its own.
   const [known, setKnown] = useState({ episodeKey, duration: 0 })
   if (player.state.duration > 0 && (known.episodeKey !== episodeKey || known.duration !== player.state.duration)) setKnown({ episodeKey, duration: player.state.duration })
@@ -360,7 +350,7 @@ export function MediaPlayerPage({
     if (sourceProgress.current.url !== streamUrl) sourceProgress.current = { url: streamUrl, position: player.state.currentTime, elapsed: 0 }
     if (player.state.sourceUrl && player.state.sourceUrl !== streamUrl) return
     if (player.state.status === 'error' && !local) onSourceFailure(activeStream)
-    if (player.state.status !== 'ready' || !player.state.playing || castConnected) return
+    if (player.state.status !== 'ready' || !player.state.playing) return
     const delta = player.state.currentTime - sourceProgress.current.position
     sourceProgress.current.position = player.state.currentTime
     if (delta > 0 && delta <= 3) sourceProgress.current.elapsed += delta
@@ -369,17 +359,17 @@ export function MediaPlayerPage({
       if (autoSettings.learnSourceReliability) recordResult(profileId, activeStream, true)
       if (keepFamily) rememberFamily(profileId, activeTarget, activeStream)
     }
-  }, [streamUrl, player.state.status, player.state.playing, player.state.currentTime, player.state.sourceUrl, activeStream, activeTarget, castConnected, local, onSourceFailure, recordResult, profileId, autoSettings.learnSourceReliability, keepFamily, rememberFamily])
+  }, [streamUrl, player.state.status, player.state.playing, player.state.currentTime, player.state.sourceUrl, activeStream, activeTarget, local, onSourceFailure, recordResult, profileId, autoSettings.learnSourceReliability, keepFamily, rememberFamily])
   const prefetchedNext = useRef<string | null>(null)
   useEffect(() => {
-    if (!defaultsReady || !autoSettings.prefetchNext || !autoSettings.autoplayNext || !nextEpisode || castConnected || externalPreferences.data?.stream_action !== 'internal') return
+    if (!defaultsReady || !autoSettings.prefetchNext || !autoSettings.autoplayNext || !nextEpisode || externalPreferences.data?.stream_action !== 'internal') return
     if (player.state.duration <= 0 || player.state.currentTime < Math.max(player.state.duration / 2, player.state.duration - Math.max(120, autoSettings.nextEpisodeLeadSeconds + autoSettings.countdownSeconds))) return
     if (shouldAsk(autoSettings, (player.state.duration - player.state.currentTime) / playbackState.playbackSpeed + autoSettings.countdownSeconds)) return
     const key = `${profileId}:${activeTarget.mediaType}:${nextEpisode.id}`
     if (prefetchedNext.current === key) return
     prefetchedNext.current = key
     void prefetchStreams(queryClient, activeTarget.mediaType, nextEpisode.id).catch(() => { /* The episode picker exposes discovery errors and retry. */ })
-  }, [defaultsReady, autoSettings, nextEpisode, castConnected, externalPreferences.data, player.state.duration, player.state.currentTime, playbackState.playbackSpeed, queryClient, activeTarget.mediaType, profileId])
+  }, [defaultsReady, autoSettings, nextEpisode, externalPreferences.data, player.state.duration, player.state.currentTime, playbackState.playbackSpeed, queryClient, activeTarget.mediaType, profileId])
   const chooseQuality = (resolution: number | null) => {
     const next = eligibleSources.find(candidate => resolution === null || parseStreamMetadata(candidate).resolution.value === resolution)
     if (!next) return
@@ -388,7 +378,7 @@ export function MediaPlayerPage({
   }
   const triggerNextEpisode = useEpisodeAutoplay({
     episodeKey: `${activeTarget.mediaType}:${activeTarget.mediaId}:${activeTarget.videoId}`,
-    enabled: defaultsReady && autoSettings.autoplayNext && !!nextEpisode && !castConnected && externalPreferences.data?.stream_action === 'internal',
+    enabled: defaultsReady && autoSettings.autoplayNext && !!nextEpisode && externalPreferences.data?.stream_action === 'internal',
     playing: player.state.status === 'ready' && player.state.playing,
     currentTime: player.state.currentTime,
     duration: player.state.duration,
@@ -434,102 +424,6 @@ export function MediaPlayerPage({
     if (playbackState.selectedAudioTrackId) void setAudioTrack(playbackState.selectedAudioTrackId)
   }, [setAudioTrack, playbackState.selectedAudioTrackId])
 
-  useEffect(() => {
-    const receiverAppId = process.env.NEXT_PUBLIC_CHROMECAST_RECEIVER_APP_ID || 'CC1AD845'
-    let alive = true
-    castTransport
-      .setOptions(receiverAppId)
-      .then(() => {
-        if (alive) {
-          setCastReady(true)
-          setCastUnavailableReason(null)
-        }
-      })
-      .catch(() => {
-        if (alive) {
-          setCastReady(false)
-          setCastUnavailableReason("Unable to initialize Chromecast")
-        }
-      })
-    const onCastStateChanged = () => {
-      const value = castTransport.getCastState()
-      setCastConnected(value === window.cast?.framework?.CastState?.CONNECTED)
-    }
-    const onMessage = (message: unknown) => {
-      if (!message || typeof message !== "object" || !("event" in message)) {
-        return
-      }
-      const castMessage = message as { event: string; args?: unknown[] }
-      if (castMessage.event === "propChanged" || castMessage.event === "propValue") {
-        const [name, value] = castMessage.args ?? []
-        if (typeof name === "string") {
-          setCastState((current) => ({ ...current, [name]: value } as CastStateData))
-        }
-      }
-    }
-    castTransport.on("cast_state_changed", onCastStateChanged)
-    castTransport.on("message", onMessage)
-    onCastStateChanged()
-    return () => {
-      alive = false
-      castTransport.off("cast_state_changed", onCastStateChanged)
-      castTransport.off("message", onMessage)
-    }
-  }, [castTransport])
-
-  useEffect(() => {
-    // The next programme on a channel opens with the TV already connected. Without its subtitles it would be sent twice.
-    if (!castConnected || !activeStream.url || channelSubtitlesLoading) {
-      return
-    }
-    const tracks = streamSubtitleList.map((track) => ({
-      id: track.id,
-      lang: track.language,
-      url: track.url,
-    }))
-    void castTransport.sendMessage({
-      type: "command",
-      commandName: "load",
-      commandArgs: {
-        stream: {
-          url: activeStream.url,
-          subtitles: tracks,
-        },
-        autoplay: true,
-        time: castStartPosition.current,
-      },
-    }).then(() => {
-      // Until now the TV was still talking about the programme before.
-      if (activeTarget.channel) { setCastState({}); setCastUrl(activeStream.url) }
-      pauseLocal()
-    }).catch((error: unknown) => {
-      setCastUnavailableReason(error instanceof Error ? error.message : "Unable to cast this stream")
-      castTransport.endCurrentSession()
-    })
-    const propsToObserve = [
-      "stream",
-      "loaded",
-      "paused",
-      "time",
-      "duration",
-      "volume",
-      "muted",
-      "selectedSubtitlesTrackId",
-    ]
-    propsToObserve.forEach((propName) => {
-      void castTransport.sendMessage({ type: "observeProp", propName })
-    })
-  }, [activeStream.url, activeTarget.channel, castConnected, castTransport, channelSubtitlesLoading, pauseLocal, streamSubtitleList])
-
-  useEffect(() => {
-    if (!castConnected) return
-    void castTransport.sendMessage({
-      type: "setProp",
-      propName: "selectedSubtitlesTrackId",
-      propValue: playbackState.selectedSubtitleId,
-    })
-  }, [castConnected, castTransport, playbackState.selectedSubtitleId])
-
   const activeSubtitleTrack = useMemo(
     () => streamSubtitleList.find((track) => track.id === playbackState.selectedSubtitleId),
     [playbackState.selectedSubtitleId, streamSubtitleList],
@@ -541,14 +435,9 @@ export function MediaPlayerPage({
     if (!playbackState.selectedSubtitleId || !subtitleCues.length) {
       return ""
     }
-    const baseTime = castConnected
-      ? Number(castState.currentTime ?? 0)
-      : player.state.currentTime
-    const time = baseTime - playbackState.subtitleDelay
+    const time = player.state.currentTime - playbackState.subtitleDelay
     return subtitleCues.filter(candidate => time >= candidate.start && time < candidate.end).map(cue => cue.text).join("\n")
   }, [
-    castConnected,
-    castState.currentTime,
     playbackState.subtitleDelay,
     playbackState.selectedSubtitleId,
     player.state.currentTime,
@@ -574,65 +463,33 @@ export function MediaPlayerPage({
 
   const onTogglePlay = useCallback(() => {
     setUpNext(null)
-    if (castConnected) {
-      const paused = !(castState.paused === true)
-      void castTransport.sendMessage({ type: "setProp", propName: "paused", propValue: paused })
-      return
-    }
     player.toggle()
-  }, [castConnected, castState.paused, castTransport, player])
+  }, [player])
 
   const onSeek = useCallback((seconds: number) => {
     setUpNext(null)
-    if (castConnected) {
-      void castTransport.sendMessage({ type: "setProp", propName: "time", propValue: seconds })
-      return
-    }
     player.seek(seconds, true)
-  }, [castConnected, castTransport, player])
+  }, [player])
 
   const onVolume = useCallback((volume: number) => {
-    if (castConnected) {
-      void castTransport.sendMessage({ type: "setProp", propName: "volume", propValue: volume })
-      return
-    }
     player.setVolume(volume)
-  }, [castConnected, castTransport, player])
+  }, [player])
 
   const onToggleMute = useCallback(() => {
-    if (castConnected) {
-      const muted = !(castState.muted === true)
-      void castTransport.sendMessage({ type: "setProp", propName: "muted", propValue: muted })
-      return
-    }
     player.toggleMute()
-  }, [castConnected, castState.muted, castTransport, player])
+  }, [player])
 
   const onChangeSpeed = useCallback((speed: number) => {
-    if (castConnected) return
     updatePlaybackState({ playbackSpeed: speed })
     player.setPlaybackSpeed(speed)
-  }, [castConnected, player, updatePlaybackState])
+  }, [player, updatePlaybackState])
 
-  const shownState: PlayerState = {
+  const effectiveState: PlayerState = {
     ...player.state,
     error: failed ? player.state.error : null,
     duration: player.state.duration || (known.episodeKey === episodeKey && !player.state.live ? known.duration : 0),
     currentTime: player.state.currentTime || (player.state.status !== 'ready' && sourceResume && sourceResume.url === streamUrl ? sourceResume.position : 0),
   }
-  const effectiveState: PlayerState = castConnected
-    ? {
-      ...player.state,
-      currentTime: Number(castState.currentTime ?? player.state.currentTime),
-      duration: Number(castState.duration ?? player.state.duration),
-      muted: Boolean(castState.muted ?? player.state.muted),
-      volume: Number(castState.volume ?? player.state.volume),
-      playing:
-          castState.paused === undefined
-            ? player.state.playing
-            : !(castState.paused as boolean),
-    }
-    : shownState
 
   useEffect(() => {
     if (effectiveState.status !== 'ready') {
@@ -661,8 +518,8 @@ export function MediaPlayerPage({
     },
   )
 
-  // A media key, a lock screen or the TV's own remote only shows up as a pause. So does the end, so the last stretch says nothing.
-  const pausedElsewhere = (castConnected ? castUrl === streamUrl && castState.paused === true : player.state.status === 'ready' && !player.state.playing)
+  // A media key or a lock screen only shows up as a pause. So does the end, so the last stretch says nothing.
+  const pausedElsewhere = player.state.status === 'ready' && !player.state.playing
     && effectiveState.currentTime > 0 && effectiveState.currentTime < effectiveState.duration - Math.max(30, effectiveState.duration * .02)
   useEffect(() => {
     if (!pausedElsewhere) return
@@ -673,7 +530,7 @@ export function MediaPlayerPage({
   const { play: playLocal } = player
   const resumeHere = useCallback(() => { setUpNext(null); void playLocal() }, [playLocal])
   useMediaSession({
-    enabled: !desktop && !castConnected && effectiveState.status === 'ready',
+    enabled: !desktop && effectiveState.status === 'ready',
     title: media.name,
     line: channel?.line ?? (activeTarget.episodeContext ? `${formatEpisodeBadge(activeTarget.episodeContext.season, activeTarget.episodeContext.episode)} · ${activeTarget.episodeContext.title}` : undefined),
     artwork: media.background ?? media.poster ?? undefined,
@@ -746,7 +603,7 @@ export function MediaPlayerPage({
               tried={recovery.failures.length && !local ? recovery.failures : [{ stream: describedStream, reason: player.state.error ?? '' }]}
               untried={eligibleSources.filter(candidate => candidate.url && candidate.url !== streamUrl && !recovery.failures.some(item => item.url === candidate.url)).slice(0, 3)}
               loadingSources={currentSources.isFetching}
-              stopped={shownEpisode !== episodeKey ? null : player.state.live ? 'The channel stopped' : `Playback stopped at ${formatTimestamp(shownState.currentTime)}`}
+              stopped={shownEpisode !== episodeKey ? null : player.state.live ? 'The channel stopped' : `Playback stopped at ${formatTimestamp(effectiveState.currentTime)}`}
               external={{ stream: activeStream, preferences: normalizePlaybackPreferences(externalPreferences.data) }}
               onEnableConversion={desktop && !conversionEnabled ? () => { setConversionEnabled(true); retryFailed() } : undefined}
               onRetry={retryFailed}
@@ -758,14 +615,13 @@ export function MediaPlayerPage({
 
           {opening || failed || asking ? null : <PlayerChrome
             streamLink={activeStream.url}
-            onOpenSources={!castConnected ? () => setSourceSheetOpen(!sourceSheetOpen) : undefined}
+            onOpenSources={() => setSourceSheetOpen(!sourceSheetOpen)}
             sourceLabel={pictureFacts(describedStream).resolution}
             sourcesOpen={sourceSheetOpen}
             skipSegment={introDbEnabled && effectiveState.status === 'ready' ? activeSegment(segments.data ?? [], effectiveState.currentTime, effectiveState.duration) : undefined}
             mediaName={media.name}
             state={effectiveState}
-            // While casting, the TV plays the sound and the picture.
-            warning={castConnected && codecProblem(effectiveState.warning ?? '') ? null : effectiveState.warning}
+            warning={effectiveState.warning}
             wayOut={elsewhere && activeStream.url ? {
               label: elsewhere.external_player_preset === 'm3u' ? 'Download playlist' : `Open in ${externalPlayerName(elsewhere) ?? 'your player'}`,
               onClick: () => {
@@ -785,13 +641,6 @@ export function MediaPlayerPage({
               manualSubtitleRef.current = true
               saveSubtitleChoice(activeTarget, { id, language: streamSubtitleList.find(track => track.id === id)?.language ?? null })
               updatePlaybackState({ selectedSubtitleId: id, subtitlesEnabled: id !== null, preferredSubtitleLanguage: streamSubtitleList.find(track => track.id === id)?.language ?? null })
-              if (castConnected) {
-                void castTransport.sendMessage({
-                  type: "setProp",
-                  propName: "selectedSubtitlesTrackId",
-                  propValue: id,
-                })
-              }
             }}
             subtitleDelay={playbackState.subtitleDelay}
             onSubtitleDelayChange={(value) => updatePlaybackState({ subtitleDelay: value })}
@@ -820,27 +669,15 @@ export function MediaPlayerPage({
             onSubtitleOffsetYChange={(value) => updatePlaybackState({ subtitleOffsetY: value })}
             playbackSpeed={playbackState.playbackSpeed}
             onPlaybackSpeedChange={onChangeSpeed}
-            castReady={!desktop && castReady}
-            castConnected={castConnected}
-            castUnavailableReason={desktop ? 'Use the web app to cast a directly supported source. Local conversion is available on this computer only.' : castUnavailableReason}
-            onPictureInPicture={!desktop && document.pictureInPictureEnabled && player.state.hasVideo && !castConnected ? () => {
+            onPictureInPicture={!desktop && document.pictureInPictureEnabled && player.state.hasVideo ? () => {
               void (document.pictureInPictureElement ? document.exitPictureInPicture() : videoRef.current?.requestPictureInPicture())?.catch(() => toast({ title: 'Could not open picture in picture.' }))
             } : undefined}
-            onCastToggle={() => {
-              if (castConnected) {
-                castTransport.endCurrentSession(true)
-              } else {
-                castStartPosition.current = player.state.currentTime
-                void castTransport.requestSession().catch((error: unknown) => setCastUnavailableReason(error instanceof Error ? error.message : "Unable to connect to the TV"))
-              }
-            }}
             onBack={leave}
             onTogglePlay={onTogglePlay}
             onSeek={onSeek}
             onVolumeChange={onVolume}
             onToggleMute={onToggleMute}
             onSelectAudioTrack={(id) => {
-              if (castConnected) return
               updatePlaybackState({ selectedAudioTrackId: id, preferredAudioLanguage: id ? effectiveState.audioTracks.find(track => track.id === id)?.language ?? null : null })
               player.setAudioTrack(id)
             }}
@@ -880,7 +717,7 @@ export function MediaPlayerPage({
             onKeepRelease={keep => { setFamilyChoice(profileId, activeTarget, keep); if (keep) rememberFamily(profileId, activeTarget, activeStream) }} />
           {recovery.exhausted && !failed && !opening ? <div className="absolute inset-x-4 top-24 z-[6] rounded bg-black/80 p-3 text-sm" role="status">{recovery.notice}<Button className="ml-3" onClick={() => setSourceSheetOpen(true)}>Choose source</Button></div> : null}
           {upNext && autoSettings.autoplayNext && externalPreferences.data?.stream_action === 'internal' ? asking ? <StillWatching next={`Next: S${upNext.season} E${upNext.episode}, ${upNext.title}`} back="Back to the show" onKeep={startNext} onBack={leave} /> : <NextEpisodePrompt key={upNext.id} sourcesOpen={sourceSheetOpen} episode={upNext} seconds={autoSettings.countdownSeconds} paused={autoSettings.nextEpisodeLeadSeconds > 0 && player.state.currentTime < player.state.duration - 2 && (!player.state.playing || player.state.status !== 'ready')} onCancel={() => setUpNext(null)} onContinue={() => { if (shouldAsk(autoSettings)) setAskFirst(true); else startNext() }} /> : null}
-          {channel?.render({ state: castConnected && castUrl !== activeStream.url ? { ...player.state, duration: 0 } : effectiveState, seek: onSeek, controlsVisible: controlsVisible || !player.state.playing, failed: failed || recovery.exhausted, casting: castConnected })}
+          {channel?.render({ state: effectiveState, seek: onSeek, controlsVisible: controlsVisible || !player.state.playing, failed: failed || recovery.exhausted })}
           <Dialog open={episodeSheetOpen} onOpenChange={open => { setEpisodeSheetOpen(open); if (!open) setPendingEpisode(null) }}>
             <DialogContent
               showCloseButton
@@ -954,10 +791,6 @@ export function PlayerChrome({
   onSubtitleOffsetYChange,
   playbackSpeed,
   onPlaybackSpeedChange,
-  castReady,
-  castConnected,
-  castUnavailableReason,
-  onCastToggle,
   onPictureInPicture,
   onBack,
   onTogglePlay,
@@ -1018,10 +851,6 @@ export function PlayerChrome({
   onSubtitleOffsetYChange: (value: number) => void
   playbackSpeed: number
   onPlaybackSpeedChange: (value: number) => void
-  castReady: boolean
-  castConnected: boolean
-  castUnavailableReason: string | null
-  onCastToggle: () => void
   /** Present where the browser can float the video over other windows. */
   onPictureInPicture?: () => void
   onBack: () => void
@@ -1179,7 +1008,6 @@ export function PlayerChrome({
           </div>
 
             <div className="ml-auto flex items-center gap-1 @max-[760px]:col-span-3 @max-[760px]:col-start-1 @max-[760px]:row-start-2 @max-[760px]:w-full @max-[760px]:justify-between @max-[760px]:gap-0 @max-[320px]:flex-wrap @max-[320px]:justify-start">
-              {!castConnected ? <>
               <div className="relative">
                 <TooltipButton label="Playback speed">
                   <Button
@@ -1281,24 +1109,6 @@ export function PlayerChrome({
                 ) : null}
               </div>
 
-              </> : null}
-
-              <TooltipButton label={castUnavailableReason ?? (castConnected ? "Stop casting" : "Cast")}>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className={cn(
-                    "rounded-full text-white hover:bg-white/14 focus-visible:ring-white/30",
-                    !castReady && "opacity-50",
-                  )}
-                  type="button"
-                  onClick={onCastToggle}
-                  disabled={!castReady}
-                  aria-label={castConnected ? "Stop casting" : "Cast"}
-                >
-                  <Cast aria-hidden="true" />
-                </Button>
-              </TooltipButton>
               <div className="relative">
                 <TooltipButton label="Subtitles">
                   <Button

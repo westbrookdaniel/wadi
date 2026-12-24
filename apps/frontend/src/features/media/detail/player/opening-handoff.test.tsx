@@ -20,7 +20,6 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('../player', async () => { await mocks.chunk.promise; return import('./media-player-page') })
 vi.mock('@/api/client', () => ({ apiRequest: mocks.request, ApiError: Error }))
-vi.mock('../chromecast', () => ({ getChromecastTransport: () => ({ setOptions: async () => {}, getCastState: () => 'disconnected', on() {}, off() {}, sendMessage: async () => {} }) }))
 vi.mock('hls.js', () => ({ default: class {
   static Events = { MANIFEST_PARSED: 'ready', ERROR: 'error' }
   listeners = new Map<string, () => void>()

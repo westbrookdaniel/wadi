@@ -165,7 +165,7 @@ function Overlay({ player, tuned, channel, startAt, finishRemaining, send, onNot
   send: (body: { position: number; duration?: number }) => void; onNotice: (value: boolean) => void; onWatched: () => void; onOver: () => void
 }) {
   const now = useNow(5)
-  const { state, seek, controlsVisible, failed, casting } = player
+  const { state, seek, controlsVisible, failed } = player
   const { item } = tuned
   const { currentTime: position, duration } = state, ready = state.status === 'ready' && duration > 0
   // A few minutes in place of a whole programme is a provider saying it has nothing yet. It says nothing about the programme.
@@ -181,9 +181,7 @@ function Overlay({ player, tuned, channel, startAt, finishRemaining, send, onNot
     if (startAt >= duration - 3) onOver()
   }, [duration, notice, onNotice, onOver, ready, send, startAt])
 
-  // A TV does not say when a programme ends, only how far it is.
-  useEffect(() => { if (casting && ready && position >= duration - 1.5) onOver() }, [casting, duration, onOver, position, ready])
-  // Once it has been on screen, a change of source or a move to the TV keeps the picture.
+  // Once it has been on screen, a change of source keeps the picture.
   const [begun, setBegun] = useState(false)
   if (ready && !begun) setBegun(true)
 

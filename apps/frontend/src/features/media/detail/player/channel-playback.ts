@@ -1,7 +1,7 @@
 import { createContext, type ReactNode } from 'react'
 import type { PlayerState } from './state'
 
-export type ChannelPlayer = { state: PlayerState; seek: (seconds: number) => void; controlsVisible: boolean; failed: boolean; casting: boolean }
+export type ChannelPlayer = { state: PlayerState; seek: (seconds: number) => void; controlsVisible: boolean; failed: boolean }
 
 /** Present while a channel drives the player: it says where to begin, what follows, and draws over the video. */
 export type ChannelPlayback = {

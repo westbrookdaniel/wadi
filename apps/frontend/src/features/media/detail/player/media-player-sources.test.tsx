@@ -19,8 +19,6 @@ vi.mock('./use-mediabunny-player', () => ({ useMediabunnyPlayer: (options: { url
   mocks.options(options)
   return { state: { ...initialPlayerState, status: options.url ? mocks.failed && options.url === sources[0].url ? 'error' : 'ready' : 'idle', sourceUrl: options.url, warning: mocks.warning, duration: options.url ? 1000 : 0, currentTime: options.url === sources[1].url ? options.savedPosition : mocks.time, playing: mocks.playing, hasVideo: true, hasFrame: Boolean(options.url) }, play: mocks.update, pause: mocks.update, seek: mocks.update, setVolume: mocks.update, setAudioTrack: mocks.update, setPlaybackSpeed: mocks.update, toggleMute: mocks.update, toggle: mocks.update }
 } }))
-const transport = { setOptions: async () => {}, getCastState: () => 'disconnected', on: () => {}, off: () => {}, sendMessage: async () => {} }
-vi.mock('../chromecast', () => ({ getChromecastTransport: () => transport }))
 beforeEach(() => {
   mocks.time = 42; mocks.playing = false; mocks.failed = false; mocks.warning = null
   useAutoPlayback.getState().reset()

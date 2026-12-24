@@ -13,13 +13,13 @@ function props(): ComponentProps<typeof PlayerChrome> {
     mediaName: 'Test film',
     state: { ...initialPlayerState, status: 'loading', duration: 180, currentTime: 90, playing: true, hasAudio: true },
     warning: null, episodeContext: null, hasEpisodeSwapper: true, forceVisible: false,
-    subtitleTracks: [], castReady: false, castConnected: false, castUnavailableReason: null,
+    subtitleTracks: [],
     onOpenEpisodeSwapper: vi.fn(), onSelectSubtitle: vi.fn(), onSubtitleDelayChange: vi.fn(),
     onSubtitleSizeChange: vi.fn(), onSubtitlePositionChange: vi.fn(), onSubtitleTextColorChange: vi.fn(),
     onSubtitleBackgroundColorChange: vi.fn(), onSubtitleBackgroundOpacityChange: vi.fn(),
     onUseDefaults: vi.fn(), onSubtitleOutlineWidthChange: vi.fn(), onSubtitleOutlineColorChange: vi.fn(), onSubtitleOutlineStyleChange: vi.fn(), onSubtitleFontFamilyChange: vi.fn(),
     onSubtitleOffsetXChange: vi.fn(), onSubtitleOffsetYChange: vi.fn(), onPlaybackSpeedChange: vi.fn(),
-    onCastToggle: vi.fn(), onBack: vi.fn(), onTogglePlay: vi.fn(), onSeek: vi.fn(),
+    onBack: vi.fn(), onTogglePlay: vi.fn(), onSeek: vi.fn(),
     onVolumeChange: vi.fn(), onToggleMute: vi.fn(), onSelectAudioTrack: vi.fn(),
   }
 }
@@ -126,19 +126,6 @@ it('audio/subtitle menus accept repeated pointer changes and keep keyboard navig
   expect(subtitles).toHaveFocus()
   expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   expect(input.onTogglePlay).not.toHaveBeenCalled()
-})
-
-it('hides unsupported cast speed and audio-track controls while keeping cast playback controls', () => {
-  const input = props()
-  const view = render(<TooltipProvider><PlayerChrome {...input} castReady castConnected /></TooltipProvider>)
-  expect(screen.queryByRole('button', { name: 'Playback speed' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Audio track' })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Stop casting' })).toBeEnabled()
-  expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled()
-  expect(screen.getByRole('button', { name: 'Subtitles' })).toBeEnabled()
-  view.rerender(<TooltipProvider><PlayerChrome {...input} /></TooltipProvider>)
-  expect(screen.getByRole('button', { name: 'Playback speed' })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Audio track' })).toBeInTheDocument()
 })
 
 it('tells the page how tall the controls are as they change', () => {

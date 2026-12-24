@@ -9,7 +9,6 @@ import type { DesktopBridge } from '@/lib/desktop'
 // and jsdom's unavailable HLS/media decoder boundaries use synthetic fixtures.
 const mocks = vi.hoisted(() => ({ request: vi.fn(), starts: [] as Array<{ audio: string | null }> }))
 vi.mock('@/api/client', () => ({ apiRequest: mocks.request, ApiError: Error }))
-vi.mock('../chromecast', () => ({ getChromecastTransport: () => ({ setOptions: async () => {}, getCastState: () => 'disconnected', on() {}, off() {}, sendMessage: async () => {} }) }))
 vi.mock('hls.js', () => ({ default: class {
   static Events = { MANIFEST_PARSED: 'ready', ERROR: 'error' }
   listeners = new Map<string, () => void>()

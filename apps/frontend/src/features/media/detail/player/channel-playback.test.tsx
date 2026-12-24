@@ -1,5 +1,5 @@
 import { useAppStore } from '@/store/app-store'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MediaPlayerPage } from './media-player-page'
@@ -14,9 +14,6 @@ vi.mock('@/api/client', () => ({ apiRequest: mocks.request, ApiError: Error }))
 vi.mock('@/lib/desktop', () => ({ desktopBridge: mocks.desktop }))
 vi.mock('./use-player-preferences', () => ({ usePlayerPreferences: () => ({ playbackState: initialLocalPlaybackState, updatePlaybackState: mocks.update, resetToDefaults: mocks.reset }) }))
 vi.mock('./use-desktop-player', () => ({ useDesktopPlayer: (options: unknown) => { mocks.desktopPlayer(options); return { state: { ...initialPlayerState, ...mocks.desktopState }, play: mocks.update, pause: mocks.update, seek: mocks.update, setVolume: mocks.update, setAudioTrack: mocks.update, setPlaybackSpeed: mocks.update, toggleMute: mocks.update, retry: mocks.update } } }))
-vi.mock('../chromecast', () => ({ getChromecastTransport: () => transport }))
-const tv = { state: 'NOT_CONNECTED', listeners: new Map<string, (value?: unknown) => void>(), sent: vi.fn() }
-const transport = { setOptions: async () => {}, getCastState: () => tv.state, on: (event: string, listener: () => void) => tv.listeners.set(event, listener), off: () => {}, sendMessage: async (message: unknown) => { await tv.sent(message) }, requestSession: async () => {}, endCurrentSession: () => {} }
 vi.mock('mediabunny', () => ({
   ALL_FORMATS: [],
   UrlSource: class { constructor(url: string) { mocks.url(url) } },
@@ -30,7 +27,7 @@ beforeEach(() => {
   mocks.desktop.mockReturnValue(undefined)
   vi.stubGlobal('AudioContext', class { state = 'suspended'; currentTime = 0; destination = {}; resume = async () => {}; createGain() { return { gain: { value: 0 }, connect() {} } }; close = async () => {} })
 })
-afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); mocks.audio = []; tv.state = 'NOT_CONNECTED'; useAppStore.setState({ activeProfileId: null }); localStorage.clear() })
+afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); mocks.audio = []; useAppStore.setState({ activeProfileId: null }); localStorage.clear() })
 
 function play({ startAt = 640, sourcesOpen = false } = {}) {
   savePlaybackPosition(target, 300)
@@ -75,71 +72,6 @@ it('changes source partway through a channel at the same place, and still keeps 
   view.unmount()
   expectNothingKept()
   view.client.clear()
-})
-
-it('sends a channel to a TV from where it is, follows it, and keeps no history', async () => {
-  vi.stubGlobal('cast', { framework: { CastState: { CONNECTED: 'CONNECTED' } } })
-  const view = play()
-  await waitFor(() => expect(mocks.canvases).toHaveBeenCalledWith(640))
-  act(() => { tv.state = 'CONNECTED'; tv.listeners.get('cast_state_changed')?.() })
-  await waitFor(() => expect(tv.sent).toHaveBeenCalledWith(expect.objectContaining({ commandName: 'load', commandArgs: expect.objectContaining({ time: 640, stream: expect.objectContaining({ url: streams[0].url }) }) })))
-  act(() => { for (const args of [['duration', 1000], ['currentTime', 700]]) tv.listeners.get('message')?.({ event: 'propChanged', args }) })
-  expect(view.draw).toHaveBeenLastCalledWith(expect.objectContaining({ casting: true, state: expect.objectContaining({ currentTime: 700, duration: 1000 }) }))
-  view.draw.mock.lastCall![0].seek(20)
-  expect(tv.sent).toHaveBeenCalledWith({ type: 'setProp', propName: 'time', propValue: 20 })
-  view.unmount()
-  expectNothingKept()
-  view.client.clear()
-  // The next channel opens with the TV still connected, and is sent there from its own place.
-  tv.sent.mockClear()
-  const next = play({ startAt: 90 })
-  await waitFor(() => expect(tv.sent).toHaveBeenCalledWith(expect.objectContaining({ commandName: 'load', commandArgs: expect.objectContaining({ time: 90 }) })))
-  await waitFor(() => expect(next.client.isFetching()).toBe(0))
-  expect(tv.sent.mock.calls.filter(([message]) => message.commandName === 'load')).toHaveLength(1)
-  next.unmount(); next.client.clear(); tv.state = 'NOT_CONNECTED'
-})
-
-it('says that the sound can’t play here, but not while the TV plays it', async () => {
-  mocks.audio = [{ id: 2, codec: 'ac3', languageCode: 'eng', name: null, canDecode: async () => false }]
-  const here = play()
-  expect(await screen.findByText('This source has sound this device can’t play.')).toBeInTheDocument(); here.unmount(); here.client.clear()
-  vi.stubGlobal('cast', { framework: { CastState: { CONNECTED: 'CONNECTED' } } }); tv.state = 'CONNECTED'
-  const there = play()
-  await waitFor(() => expect(there.draw).toHaveBeenLastCalledWith(expect.objectContaining({ casting: true, state: expect.objectContaining({ status: 'ready' }) })))
-  expect(screen.queryByText(/This source has sound/)).toBeNull(); there.unmount(); there.client.clear()
-})
-
-it('hears nothing from the TV about a programme until the TV has loaded it', async () => {
-  vi.stubGlobal('cast', { framework: { CastState: { CONNECTED: 'CONNECTED' } } })
-  tv.state = 'CONNECTED'
-  let loaded = () => {}
-  tv.sent.mockImplementation((message: { commandName?: string }) => message.commandName === 'load' ? new Promise<void>(resolve => { loaded = resolve }) : undefined)
-  const says = (duration: number, currentTime: number) => act(async () => { for (const args of [['duration', duration], ['currentTime', currentTime]]) tv.listeners.get('message')?.({ event: 'propChanged', args }) })
-  const view = play({ startAt: 0 })
-  await waitFor(() => expect(tv.sent).toHaveBeenCalledWith(expect.objectContaining({ commandName: 'load' })))
-  // It is still at the end of the programme before.
-  await says(1500, 1499)
-  await waitFor(() => expect(view.draw).toHaveBeenLastCalledWith(expect.objectContaining({ casting: true, state: expect.objectContaining({ status: 'ready' }) })))
-  expect(view.draw.mock.calls.some(([{ state }]) => state.duration === 1500)).toBe(false)
-  await act(async () => loaded())
-  expect(view.draw.mock.lastCall![0].state).toMatchObject({ currentTime: 0, duration: 1000 })
-  await says(1010, 3)
-  expect(view.draw.mock.lastCall![0].state).toMatchObject({ currentTime: 3, duration: 1010 })
-  view.unmount(); view.client.clear(); tv.state = 'NOT_CONNECTED'; tv.sent.mockReset()
-})
-
-it('counts a pause on the TV as someone watching, but not the end of the programme', async () => {
-  vi.stubGlobal('cast', { framework: { CastState: { CONNECTED: 'CONNECTED' } } })
-  tv.state = 'CONNECTED'
-  const says = (state: Record<string, unknown>) => act(async () => { for (const args of Object.entries(state)) tv.listeners.get('message')?.({ event: 'propChanged', args }) })
-  const idle = () => { vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - 4 * 3_600_000 }); noteInput(); vi.useRealTimers() }
-  const view = play()
-  await waitFor(() => expect(tv.sent).toHaveBeenCalledWith(expect.objectContaining({ commandName: 'load' })))
-  idle(); await says({ paused: false, duration: 1000, currentTime: 400 }); expect(shouldAsk(defaultAutoPlayback)).toBe(true)
-  await says({ paused: true }); expect(shouldAsk(defaultAutoPlayback)).toBe(false)
-  idle(); await says({ paused: false }); expect(shouldAsk(defaultAutoPlayback)).toBe(false)
-  idle(); await says({ currentTime: 999 }); await says({ paused: true }); expect(shouldAsk(defaultAutoPlayback)).toBe(true)
-  view.unmount(); view.client.clear(); tv.state = 'NOT_CONNECTED'
 })
 
 it('counts a media key in the desktop app as someone watching, but not the end of the programme', async () => {
