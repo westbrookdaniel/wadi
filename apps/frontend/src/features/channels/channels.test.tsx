@@ -19,6 +19,7 @@ import { ChannelEditor } from './editor'
 import { GuidePage } from './guide'
 import { WatchPage } from './watch'
 
+const openMedia = vi.fn()
 const api = vi.fn(), navigate = vi.fn()
 vi.mock('@tanstack/react-router', async original => ({ ...await original<object>(), useNavigate: () => navigate }))
 vi.mock('@/api/client', () => ({ apiRequest: (...args: unknown[]) => api(...args), ApiError: class ApiError extends Error {} }))
@@ -26,14 +27,14 @@ vi.mock('@/api/client', () => ({ apiRequest: (...args: unknown[]) => api(...args
 // Stands in for the player: it shows what it was asked to do and lets a test drive playback.
 let drive: (next: Partial<ChannelPlayer['state']> & { failed?: boolean }) => void = () => {}
 let endProgramme = () => {}
-const seek = vi.fn()
+const seek = vi.fn(), openSources = vi.fn()
 vi.mock('@/features/media/detail/player', async () => {
   const { useState } = await import('react')
   return { MediaPlayerPage: ({ target, stream }: { target: PlaybackTarget; stream: PlayableStream }) => {
     const channel = useContext(ChannelPlaybackContext)
     const [{ failed = false, ...state }, setState] = useState<Partial<ChannelPlayer['state']> & { failed?: boolean }>({ status: 'loading', currentTime: 0, duration: 0 })
     drive = next => setState(current => ({ ...current, ...next })); endProgramme = () => channel?.onEnded()
-    return <div data-testid="player" className="player-viewport" data-channel={String(target.channel)} data-video={target.videoId ?? target.mediaId} data-start={Math.round(channel?.startAt ?? -1)} data-url={stream.url}>{channel?.render({ state: state as ChannelPlayer['state'], seek, controlsVisible: true, failed })}</div>
+    return <div data-testid="player" className="player-viewport" data-channel={String(target.channel)} data-video={target.videoId ?? target.mediaId} data-start={Math.round(channel?.startAt ?? -1)} data-url={stream.url}>{channel?.render({ state: state as ChannelPlayer['state'], seek, controlsVisible: true, failed, failures: failed ? [{ stream, reason: 'HTTP 404' }] : [], stream, openSources })}</div>
   } }
 })
 
@@ -82,7 +83,7 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: phone, addEventListener() {}, removeEventListener() {} }))
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); serve()
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); api.mockReset(); seek.mockReset() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); api.mockReset(); seek.mockReset(); openSources.mockReset(); openMedia.mockReset() })
 
 describe('guide', () => {
   it('opens on the first channel and names the two groups', async () => {
@@ -104,6 +105,12 @@ describe('guide', () => {
     expect(on.onWatch).toHaveBeenCalledWith('c3', true)
     await userEvent.click(cell)
     expect(on.onWatch).toHaveBeenLastCalledWith('c3')
+  })
+  it('has the details of what is on, on the right episode', async () => {
+    const on = handlers(); mount(<GuidePage {...on} />)
+    await userEvent.click(await screen.findByRole('button', { name: /^Orchard,.*on now/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Details' }))
+    expect(on.onOpenMedia).toHaveBeenCalledWith(expect.objectContaining({ id: 'orchard' }), channels[2].items[0].video)
   })
   it('does not offer to join something that is on later', async () => {
     mount(<GuidePage {...handlers()} />)
@@ -234,7 +241,7 @@ describe('editor', () => {
 })
 
 describe('watching', () => {
-  const watch = (id = 'c3', more = {}) => { const on = { onTuned: vi.fn(), onBack: vi.fn() }; mount(<WatchPage onHome={() => {}} id={id} startOver={false} {...on} {...more} />); return on }
+  const watch = (id = 'c3', more = {}) => { const on = { onTuned: vi.fn(), onBack: vi.fn() }; mount(<WatchPage onHome={() => {}} onOpenMedia={openMedia} id={id} startOver={false} {...on} {...more} />); return on }
   const player = () => screen.findByTestId('player')
   const key = (name: string) => fireEvent.keyDown(window, { key: name })
   const wait = (ms: number) => act(() => new Promise(resolve => setTimeout(resolve, ms)))
@@ -303,6 +310,7 @@ describe('watching', () => {
     expect(await screen.findByText('Lantern can’t be played right now')).toBeInTheDocument()
     expect(sent('/playing')).toHaveLength(0); expect(sent('watch').some(([, options]) => options?.body?.watched)).toBe(false)
     expect(sent('/api/stream').some(([path]) => /low/i.test(path))).toBe(false)
+    expect(within(screen.getByRole('list', { name: 'Sources tried' })).getByText('Sent a placeholder clip, not the video')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Try again' })); expect((await player()).dataset.video).toMatch(/^Lantern/)
   })
   it('says plainly when no source works, and offers what is next or another channel', async () => {
@@ -314,9 +322,60 @@ describe('watching', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Play Signal instead' }))
     await waitFor(() => expect(screen.getByTestId('player').dataset.video).toMatch(/^Signal/))
   })
-  it('shows the same choices when playback itself fails', async () => {
+  it('says what was tried when playback itself fails, and leads to the other sources and the details', async () => {
+    streams = [{ url: 'https://media.example/clip.mp4', name: 'Example', title: 'Orchard.S01E09.1080p.WEB-DL-GRP\n2 GB' }]
     watch(); await player(); act(() => drive({ failed: true }))
     expect(screen.getByText('Orchard can’t be played right now')).toBeInTheDocument()
+    expect(within(screen.getByRole('list', { name: 'Sources tried' })).getByText('Video not found')).toBeInTheDocument()
+    expect(screen.getByText('1080p WEB-DL, 2.0 GB, Example')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Choose a source' })); expect(openSources).toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Details' })); expect(openMedia).toHaveBeenCalledWith(expect.objectContaining({ id: 'orchard' }), channels[2].items[0].video)
+  })
+  it('lets the viewer choose when Wadi finds nothing it would play by itself', async () => {
+    streams = [{ url: 'https://media.example/cam.mp4', name: 'Example', title: 'Orchard.S01E09.HDCAM-GRP' }]; watch()
+    await userEvent.click(await screen.findByRole('button', { name: 'Choose a source' }))
+    const sheet = within(await screen.findByRole('dialog', { name: /Sources/ }))
+    const hidden = sheet.queryByRole('button', { name: /hidden by your rules/i }); if (hidden) await userEvent.click(hidden)
+    await userEvent.click((await sheet.findAllByRole('button', { name: /CAM/i }))[0])
+    expect((await player()).dataset.url).toBe('https://media.example/cam.mp4')
+  })
+  /** The dialog of sources, from a screen with nothing Wadi would play by itself. */
+  const chooser = async () => { await userEvent.click(await screen.findByRole('button', { name: 'Choose a source' })); return screen.findByRole('dialog', { name: /Sources/ }) }
+  const camera = { url: 'https://media.example/cam.mp4', name: 'Example', title: 'Orchard.S01E09.HDCAM-GRP' }
+  it('waits for the viewer while they are choosing, and plays its own pick once they stop', async () => {
+    streams = [camera]; watch(); const dialog = await chooser()
+    streams = [camera, { url: 'https://media.example/late.mp4', name: 'Example 1080p', title: 'Clip 1080p' }]
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Look for sources again' }))
+    await within(dialog).findByRole('region', { name: '1080p' })
+    expect(screen.queryByTestId('player')).toBeNull()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    expect((await player()).dataset.url).toBe('https://media.example/late.mp4')
+  })
+  it('changes channel with the keys only when the list of sources is closed', async () => {
+    streams = [camera]; const on = watch(); const dialog = await chooser()
+    fireEvent.keyDown(within(dialog).getByRole('button', { name: 'Close' }), { key: '2' }); key('2'); key('Enter')
+    expect(on.onTuned).not.toHaveBeenCalled(); expect(screen.queryByRole('navigation', { name: 'Channels' })).toBeNull()
+    await userEvent.keyboard('{Escape}'); await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByRole('button', { name: 'Choose a source' })).toHaveFocus()
+    key('2'); key('Enter'); expect(on.onTuned).toHaveBeenCalledWith('c2')
+    await screen.findByText('Harbour can’t be played right now'); expect(screen.queryByRole('dialog')).toBeNull()
+  })
+  it('plays a chosen source from where a waiting channel was left, and from the start once a programme’s time is over', async () => {
+    streams = [camera]; channels[0].position = 600; watch('foryou'); let dialog = within(await chooser())
+    await userEvent.click(dialog.getByRole('button', { name: /^Camera/ }))
+    expect((await player()).dataset.start).toBe('600'); cleanup()
+    watch(); dialog = within(await chooser()); vi.useFakeTimers({ toFake: ['Date'], now: (now + 16 * 60) * 1000 })
+    await userEvent.click(dialog.getByRole('button', { name: /^Camera/ }))
+    expect((await player()).dataset.start).toBe('0')
+  })
+  it('says so when the addons did not answer, and never shows a link', async () => {
+    api.mockImplementation((base => async (path: string) => { if (path.startsWith('/api/stream')) throw new Error('Too slow'); return base(path) })(api.getMockImplementation()!))
+    watch(); expect(await screen.findByText('None of your addons answered.', undefined, { timeout: 4000 })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Choose a source' })).toBeNull(); cleanup(); client.clear()
+    serve(); streams = [{ url: 'https://media.example/private-token', name: 'Example', title: 'https://media.example/private-token' }]
+    watch(); await player(); act(() => drive({ failed: true, error: 'GET https://media.example/private-token failed' }))
+    expect(screen.getByRole('list', { name: 'Sources tried' })).toHaveTextContent('Example')
+    expect(document.body.textContent).not.toContain('private-token')
   })
   it('does not blame the addons, or offer another programme, for a problem on this computer', async () => {
     watch(); await player(); act(() => drive({ failed: true, error: 'This computer is offline.' }))
@@ -409,7 +468,7 @@ describe('watching', () => {
 describe('are you still watching', () => {
   const HOUR = 3_600_000
   const at = (ms: number) => vi.useFakeTimers({ toFake: ['Date'], now: now * 1000 + ms })
-  const watch = (id: string) => { const on = { onTuned: vi.fn(), onBack: vi.fn() }; mount(<WatchPage onHome={() => {}} id={id} startOver={false} {...on} />); return on }
+  const watch = (id: string) => { const on = { onTuned: vi.fn(), onBack: vi.fn() }; mount(<WatchPage onHome={() => {}} onOpenMedia={openMedia} id={id} startOver={false} {...on} />); return on }
   const question = () => screen.findByRole('alertdialog', { name: 'Are you still watching?' })
   const playing = async (name: RegExp) => { await waitFor(() => expect(screen.getByTestId('player').dataset.video).toMatch(name)); return screen.getByTestId('player') }
   /** Nothing pressed for this long, then the programme on screen ends. */

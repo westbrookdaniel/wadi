@@ -8,17 +8,17 @@ import { useAppStore } from '@/store/app-store'
 import { noteInput } from './still-watching'
 import { useSourceHistory } from '@/store/source-history'
 
-const mocks = vi.hoisted(() => ({ request: vi.fn(), options: vi.fn(), update: vi.fn(), time: 42, playing: false, failed: false }))
+const mocks = vi.hoisted(() => ({ request: vi.fn(), options: vi.fn(), update: vi.fn(), time: 42, playing: false, failed: false, problem: {} as object }))
 const sources = [{ url: 'https://example.test/1080', title: '1080p H.264', behaviorHints: { bingeGroup: 'release-a' } }, { url: 'https://example.test/720', title: '720p H.264', behaviorHints: { bingeGroup: 'release-a' } }]
 vi.mock('@/api/client', () => ({ apiRequest: mocks.request, ApiError: Error }))
 vi.mock('@/lib/desktop', () => ({ desktopBridge: () => undefined }))
 vi.mock('./use-player-preferences', () => ({ usePlayerPreferences: () => ({ playbackState: initialLocalPlaybackState, updatePlaybackState: mocks.update, resetToDefaults: mocks.update }) }))
 vi.mock('./use-web-player', () => ({ useWebPlayer: (options: { source?: string; savedPosition: number; onEnded?: () => void }) => {
   mocks.options(options)
-  return { state: { ...initialPlayerState, status: options.source ? mocks.failed && options.source === sources[0].url ? 'error' : 'ready' : 'idle', sourceUrl: options.source, duration: options.source ? 1000 : 0, currentTime: options.source === sources[1].url ? options.savedPosition : mocks.time, playing: mocks.playing, hasVideo: true, hasFrame: Boolean(options.source) }, play: mocks.update, pause: mocks.update, seek: mocks.update, setVolume: mocks.update, setAudioTrack: mocks.update, setPlaybackSpeed: mocks.update, toggleMute: mocks.update, toggle: mocks.update }
+  return { state: { ...initialPlayerState, status: options.source ? mocks.failed && options.source === sources[0].url ? 'error' : 'ready' : 'idle', sourceUrl: options.source, duration: options.source ? 1000 : 0, currentTime: options.source === sources[1].url ? options.savedPosition : mocks.time, playing: mocks.playing, hasVideo: true, hasFrame: Boolean(options.source), ...options.source === sources[0].url ? mocks.problem : {} }, play: mocks.update, pause: mocks.update, seek: mocks.update, setVolume: mocks.update, setAudioTrack: mocks.update, setPlaybackSpeed: mocks.update, toggleMute: mocks.update, toggle: mocks.update }
 } }))
 beforeEach(() => {
-  mocks.time = 42; mocks.playing = false; mocks.failed = false
+  mocks.time = 42; mocks.playing = false; mocks.failed = false; mocks.problem = {}
   useAutoPlayback.getState().reset()
   mocks.request.mockImplementation(async (path: string, options?: { body?: unknown }) => {
     if (path.includes('playback-settings')) return { settings: null }
@@ -74,6 +74,28 @@ it('offers the sources beside the video, with the one playing first and a fix th
   await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ source: sources[1].url, savedPosition: 42, autoPlay: false })))
   expect(screen.queryByRole('dialog', { name: 'Sources' })).toBeNull()
   view.unmount(); view.client.clear()
+})
+
+it.each([
+  ['failed', { status: 'error', error: "This browser can't decode the sound in this video (Dolby TrueHD)." }],
+  ['plays without it', { warning: 'This video has no sound this browser can play.' }],
+])('puts No sound first when the sound %s', async (_case, problem) => {
+  useAutoPlayback.getState().update({ autoRecover: false })
+  const original = mocks.request.getMockImplementation()!
+  const heavy = { ...sources[0], title: '1080p TrueHD\n20 GB' }, light = { ...sources[1], title: '720p AAC\n2 GB' }
+  mocks.request.mockImplementation((path: string, options?: { body?: unknown }) => path.includes('/streams/') ? Promise.resolve({ responses: [{ addon_id: 'provider', response: { streams: [heavy, light] } }] }) : original(path, options))
+  const fixes = async () => {
+    const view = show()
+    fireEvent.click(await screen.findByRole('button', { name: /^(All s|S)ources$/ }))
+    const list = within(await screen.findByRole('region', { name: 'Something wrong?' }))
+    await list.findByRole('button', { name: /^No sound: 720p, AAC sound/ })
+    const names = list.getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent)
+    view.unmount(); view.client.clear()
+    return names
+  }
+  expect((await fixes())[0]).toMatch(/^Keeps buffering/)
+  mocks.problem = problem
+  expect((await fixes())[0]).toMatch(/^No sound/)
 })
 
 it('keeps the player\'s keys working beside the open sources, but not from inside them', async () => {

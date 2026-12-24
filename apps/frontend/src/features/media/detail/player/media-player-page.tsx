@@ -7,7 +7,7 @@ import { formatTimestamp } from './format-timestamp'
 import { ProgressScrubber } from './progress-scrubber'
 import { useFrozenFrame } from './use-frozen-frame'
 import { streamAddon } from '../addon-name'
-import { localFailure, recoveryLine } from '../provider-status'
+import { localFailure, recoveryLine, soundProblem } from '../provider-status'
 import { toast } from '@/components/ui/toast-context'
 import { useIsPhone } from '@/hooks/use-media-query'
 import type { OpeningState } from '../opening-screen'
@@ -700,7 +700,7 @@ export function MediaPlayerPage({
           ) : null}
 
           <SourceDrawer open={sourceSheetOpen} onOpenChange={setSourceSheetOpen} target={activeTarget} sources={currentSources} ranked={rankedSources}
-            playing={describedStream} status={failed ? "Didn't play" : opening ? 'Opening' : 'Playing now'} failures={recovery.failures}
+            playing={describedStream} silent={soundProblem(player.state.error ?? player.state.warning ?? '')} status={failed ? "Didn't play" : opening ? 'Opening' : 'Playing now'} failures={recovery.failures}
             language={autoSettings.language !== 'any' ? autoSettings.language : normalizeLanguage(playbackState.preferredAudioLanguage ?? navigator.language).split('-')[0]}
             quality={quality} onQuality={chooseQuality}
             onSelect={next => { setQuality(null); switchSource(next, recovery.getPosition(), recovery.getPlaying()) }}
@@ -710,7 +710,7 @@ export function MediaPlayerPage({
             onKeepRelease={keep => { setFamilyChoice(profileId, activeTarget, keep); if (keep) rememberFamily(profileId, activeTarget, activeStream) }} />
           {recovery.exhausted && !failed && !opening ? <div className="absolute inset-x-4 top-24 z-[6] rounded bg-black/80 p-3 text-sm" role="status">{recovery.notice}<Button className="ml-3" onClick={() => setSourceSheetOpen(true)}>Choose source</Button></div> : null}
           {upNext && autoSettings.autoplayNext && externalPreferences.data?.stream_action === 'internal' ? asking ? <StillWatching next={`Next: S${upNext.season} E${upNext.episode}, ${upNext.title}`} back="Back to the show" onKeep={startNext} onBack={leave} /> : <NextEpisodePrompt key={upNext.id} sourcesOpen={sourceSheetOpen} episode={upNext} seconds={autoSettings.countdownSeconds} paused={autoSettings.nextEpisodeLeadSeconds > 0 && player.state.currentTime < player.state.duration - 2 && (!player.state.playing || player.state.status !== 'ready')} onCancel={() => setUpNext(null)} onContinue={() => { if (shouldAsk(autoSettings)) setAskFirst(true); else startNext() }} /> : null}
-          {channel?.render({ state: effectiveState, seek: onSeek, controlsVisible: controlsVisible || !player.state.playing, failed: failed || recovery.exhausted })}
+          {channel?.render({ state: effectiveState, seek: onSeek, controlsVisible: controlsVisible || !player.state.playing, failed: failed || recovery.exhausted && player.state.status !== 'ready', failures: recovery.failures, stream: describedStream, openSources: () => setSourceSheetOpen(true) })}
           <Dialog open={episodeSheetOpen} onOpenChange={open => { setEpisodeSheetOpen(open); if (!open) setPendingEpisode(null) }}>
             <DialogContent
               showCloseButton

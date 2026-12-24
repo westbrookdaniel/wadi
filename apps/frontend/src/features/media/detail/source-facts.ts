@@ -27,8 +27,8 @@ export function ownTitle(stream: PlayableStream, addonName = '') {
   const { title, description, name, filename } = parseStreamMetadata(stream).raw
   for (const text of [title, description, name, filename]) {
     const lines = (text ?? '').split('\n').flatMap(line => {
-      // Service tags, emoji and flags, then figures that a row shows for itself or nobody chooses by.
-      const words = line.replace(/(?:👤|👥|🌱|⚙|🔎|🔍|🔗|📹|🔊|⭐|🏷|🧑\u200D💻)\uFE0F?[^\p{Extended_Pictographic}]*/gu, ' ').replace(/\[[^\]]{0,14}(?:\+|⚡|⬇|download|cached)[^[\]]*\]/giu, ' ').replace(/\p{Extended_Pictographic}|\p{So}|\uFE0F|\u200D/gu, ' ')
+      // Links, which can be private, service tags, emoji and flags, then figures that a row shows for itself or nobody chooses by.
+      const words = line.replace(/https?:\/\/\S+/gi, ' ').replace(/(?:👤|👥|🌱|⚙|🔎|🔍|🔗|📹|🔊|⭐|🏷|🧑\u200D💻)\uFE0F?[^\p{Extended_Pictographic}]*/gu, ' ').replace(/\[[^\]]{0,14}(?:\+|⚡|⬇|download|cached)[^[\]]*\]/giu, ' ').replace(/\p{Extended_Pictographic}|\p{So}|\uFE0F|\u200D/gu, ' ')
       const spaced = /\S\s+\S/.test(words) ? words : words.replace(/\.(?:mkv|mp4|avi|webm|m?ts)\s*$/i, '').replace(/[._]+/g, ' ').replace(/(?<!\d)([257]) ([01])(?!\d)/g, '$1.$2')
       const kept = spaced.replace(/\.(?:mkv|mp4|avi|webm|m?ts)\b/gi, '').replace(/\b\d+(?:[.,]\d+)?\s*(?:[kmgt]i?b(?:\/s)?|seed(?:er)?s?|peers?)\b/gi, ' ')
         // Addons sign the name, not the title.
