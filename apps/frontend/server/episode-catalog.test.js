@@ -85,6 +85,9 @@ test('the bell is kept per profile, clears and brings back episodes, and goes wi
   assert.ok(text.includes('"cleared_episodes":[{'));assert.ok(text.includes(opened_at));
   await db.run("UPDATE cleared_episodes SET cleared_at='2000-01-01T00:00:00Z'");
   await clear([{media_id:'show',video_ids:['c']}]);assert.deepEqual(await sorted(),['show,c'],'old ones are forgotten');
+  const both=Array.from({length:40},(_,show)=>({media_id:`many-${show}`,video_ids:Array.from({length:150},(_,video)=>`${video}`)}));
+  for(const cleared of [true,false,true,false,true,false])await Promise.all([clear(both,cleared),clear(both.toReversed(),cleared)]);
+  assert.deepEqual(await sorted(),['show,c'],'two devices at once');
   const many=Array.from({length:12},(_,show)=>({media_id:`many-${show}`,video_ids:Array.from({length:1000},(_,video)=>`${video}`)}));
   await clear(many);await clear([{media_id:'show',video_ids:['d']}]);
   const kept=await sorted();assert.equal(kept.length,10000,'nobody can fill the table');assert.ok(kept.includes('show,d'));

@@ -90,11 +90,14 @@ export function addEpisodeRoutes(app, { db, userAddons, fetchMetadata, clock = D
   app.put('/api/new-episodes/cleared', async (req, res) => {
     const { items, cleared } = clearedInput.parse(req.body), profile = req.user.profile_id;
     const pairs = items.flatMap(item => item.video_ids.map(video => [item.media_id, video])), columns = [pairs.map(([show]) => show), pairs.map(([, video]) => video)];
-    if (cleared) {
-      await db.run('INSERT INTO cleared_episodes(profile_id,media_id,video_id,cleared_at) SELECT ?,media_id,video_id,? FROM unnest(?::text[],?::text[]) AS item(media_id,video_id) ON CONFLICT DO NOTHING', profile, new Date(clock()).toISOString(), ...columns);
+    await db.transaction(async tx => {
+      // Two devices clearing the same episodes take turns, instead of each waiting for the other.
+      await tx.get('SELECT 1 FROM profiles WHERE id=? FOR NO KEY UPDATE', profile);
+      if (!cleared) return tx.run('DELETE FROM cleared_episodes USING unnest(?::text[],?::text[]) AS item(media_id,video_id) WHERE profile_id=? AND cleared_episodes.media_id=item.media_id AND cleared_episodes.video_id=item.video_id', ...columns, profile);
+      await tx.run('INSERT INTO cleared_episodes(profile_id,media_id,video_id,cleared_at) SELECT ?,media_id,video_id,? FROM unnest(?::text[],?::text[]) AS item(media_id,video_id) ON CONFLICT DO NOTHING', profile, new Date(clock()).toISOString(), ...columns);
       // Those are too old by now to be listed at all, or more than anyone could have cleared by hand.
-      await db.run('DELETE FROM cleared_episodes WHERE profile_id=? AND (cleared_at<? OR (media_id,video_id) IN (SELECT media_id,video_id FROM cleared_episodes WHERE profile_id=? ORDER BY cleared_at DESC OFFSET ?))', profile, new Date(clock() - 100 * 86400000).toISOString(), profile, MAX_CLEARED);
-    } else await db.run('DELETE FROM cleared_episodes USING unnest(?::text[],?::text[]) AS item(media_id,video_id) WHERE profile_id=? AND cleared_episodes.media_id=item.media_id AND cleared_episodes.video_id=item.video_id', ...columns, profile);
+      await tx.run('DELETE FROM cleared_episodes WHERE profile_id=? AND (cleared_at<? OR (media_id,video_id) IN (SELECT media_id,video_id FROM cleared_episodes WHERE profile_id=? ORDER BY cleared_at DESC OFFSET ?))', profile, new Date(clock() - 100 * 86400000).toISOString(), profile, MAX_CLEARED);
+    });
     res.sendStatus(204);
   });
   app.get('/api/episode-library', async (req, res) => {
