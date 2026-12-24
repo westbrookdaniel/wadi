@@ -101,4 +101,21 @@ describe('what common addons write', () => {
     expect(read('Show S01E02 1080p Multi-Subs')).toEqual(['several'])
     expect(read('Show S01E02 1080p English')).toEqual([])
   })
+  it.each([
+    ['Film 2024 Subtitles: English, French, Audio: Hindi, Telugu', ['en', 'fr']], ['💬 🇬🇧 🔊 🇫🇷', ['en']], ['📝 English 🗣 Hindi, Tamil', ['en']],
+    ['Film 2024 1080p Eng Sub (French Dub)', ['en']], ['Film 2024 No English Subs', []], ['Film 2024 1080p Korean Eng Hard Sub', []], ['Sub Zero 2024 1080p Dual', []],
+  ])('does not take sound, or what is part of the picture, for subtitles in %s', (description, languages) => {
+    expect(parseStreamMetadata({ description })).toMatchObject({ subtitleLanguages: languages, severalSubtitles: false, severalLanguages: false })
+  })
+  it('knows that VOSTFR is not French to listen to', () => {
+    const read = (title: string) => { const { languages, spokenLanguages } = parseStreamMetadata({ title }); return [languages.value, spokenLanguages] }
+    expect(read('Film.2024.VOSTFR.1080p')).toEqual([['fr'], null])
+    expect(read('Film.2024.MULTi.VFF.VOSTFR.1080p')).toEqual([['fr'], ['fr']])
+    expect(read('Film.2024.English.1080p')).toEqual([['en'], ['en']])
+  })
+  it('reads the longest text quickly whatever is in it', () => {
+    const started = performance.now()
+    for (const part of [' ', '.-', 'sub(', 'sub: ', 'no ', 'eng ', 'eng soft ', 'multi ', '💬', 'a']) parseStreamMetadata({ title: `eng${part.repeat(2000)}` })
+    expect(performance.now() - started).toBeLessThan(500)
+  })
 })
