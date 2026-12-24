@@ -117,7 +117,8 @@ export function addRestoreRoutes(app, { db, admit, allowPrivate, schemas }) {
   route('channels', channelsInput, async (tx, { items, taken, ...ids }, user) => {
     const { list } = await owned(tx, user, ids), used = new Set(taken), result = [];
     for (const item of items) {
-      const here = await tx.all('SELECT id,kind,ready_key,name,number,config_json FROM channels WHERE profile_id=? AND user_id=? ORDER BY id FOR UPDATE', user.profile_id, user.id), own = here.filter(row => row.kind === 'own'), key = readyKey.parse(item.key);
+      // By number, as the file is, so two of the same name are each found again.
+      const here = await tx.all('SELECT id,kind,ready_key,name,number,config_json FROM channels WHERE profile_id=? AND user_id=? ORDER BY number FOR UPDATE', user.profile_id, user.id), own = here.filter(row => row.kind === 'own'), key = readyKey.parse(item.key);
       const free = own.filter(row => !used.has(row.id));
       let found = own.find(row => row.id === item.id)?.id ?? free.find(row => key && row.ready_key === key)?.id ?? free.find(row => row.name === item.name)?.id;
       // One that is still here showed a list that was deleted, and is back under another id.
