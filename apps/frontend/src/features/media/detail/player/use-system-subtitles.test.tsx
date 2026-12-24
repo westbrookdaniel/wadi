@@ -33,3 +33,14 @@ it('adds the lines that arrive while the system plays, and leaves those it has a
   hook.rerender({ lines: [] }); expect(cues).toEqual([]); expect(track.mode).toBe('disabled')
   hook.unmount()
 })
+
+it('gives the system words rather than markup, and the same words once', () => {
+  vi.stubGlobal('VTTCue', class { constructor(readonly startTime: number, readonly endTime: number, readonly text: string) {} })
+  const cues: VTTCue[] = [], track = { mode: 'disabled', cues, addCue: (cue: VTTCue) => cues.push(cue), removeCue: (cue: VTTCue) => cues.splice(cues.indexOf(cue), 1) }
+  const videoRef = { current: Object.assign(document.createElement('video'), { addTextTrack: () => track }) as unknown as HTMLVideoElement }
+  const sign = { start: 1, end: 2, text: '<c.big>5 < 6 & &lt;b>' }
+  const hook = renderHook(() => useSystemSubtitles(videoRef, [sign, { ...sign }], 0))
+  act(() => { videoRef.current.dispatchEvent(new Event('webkitbeginfullscreen')) })
+  expect(cues.map(cue => cue.text)).toEqual(['&lt;c.big>5 &lt; 6 &amp; &amp;lt;b>'])
+  hook.unmount()
+})

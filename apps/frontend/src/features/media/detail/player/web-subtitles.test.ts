@@ -1,7 +1,10 @@
 import { deflateSync } from 'node:zlib'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import type { SubtitleCue } from './subtitle-utils'
+import { openFile } from './web-source'
 import { FileSubtitles } from './web-subtitles'
+
+afterEach(() => vi.unstubAllGlobals())
 
 // Files are made here, a few hundred bytes each. scripts/player-smoke/web-formats.mjs plays real ones.
 const bytes = (...values: Array<number | string | Uint8Array>) => new Uint8Array(Buffer.concat(values.map(value => typeof value === 'number' ? Uint8Array.of(value) : typeof value === 'string' ? Buffer.from(value) : value)))
@@ -79,6 +82,24 @@ it('finds its place after a jump, and joins what comes later without losing or r
   pass(file, data, 1100); expect(await words(file)).toHaveLength(12)
 })
 
+it('finds every line in the end, in whatever order the parts of a file come', () => {
+  let seed = 7; const random = (below: number) => { seed = Math.imul(seed, 1103515245) + 12345 | 0; return (seed >>> 8) % below }
+  const start = front(plain), data = bytes(start, ...Array.from({ length: 8 }, (_, index) => cluster(index * 1000, picture(0, 900), line(2, 100, 500, `a${index}`), picture(200, 700), line(2, 600, 300, `b${index}`), picture(300, 300), block(2, 700, `c${index}`))))
+  for (let round = 0; round < 60; round++) {
+    const file = new FileSubtitles(), here = new Uint8Array(data.length)
+    // Stops where a part begins that is here already, as the player's own reading does.
+    const fetched = (from: number, most: number) => { let to = from; while (to < data.length && !here[to] && to - from < most) to++; pass(file, data, 1 + random(1500), from, to); here.fill(1, from, to) }
+    fetched(0, start.length + random(3000))
+    for (let jump = 0; jump < 6; jump++) fetched(random(data.length), 500 + random(9000))
+    for (;;) {
+      const holes = [...here.keys()].filter(at => !here[at] && here[at - 1])
+      if (!holes.length) break
+      fetched(holes[random(holes.length)], 200 + random(20_000))
+    }
+    expect((file as unknown as { known: Map<number, { lines: Map<number, unknown> }> }).known.get(2)!.lines.size, `round ${round}`).toBe(24)
+  }
+})
+
 it('finds out from the index what is still on from before a jump, and reads only that', async () => {
   const start = front(plain, track(3, 'S_TEXT/UTF8')), first = bytes(picture(0), line(2, 100, 9000, 'Still here'), line(2, 200, 300, 'Gone'), line(3, 100, 9000, 'Other track'))
   const early = cluster(1000, first), late = cluster(8000, picture(0), line(2, 900, 500, 'Next'))
@@ -98,6 +119,35 @@ it('finds out from the index what is still on from before a jump, and reads only
   expect(file.before(8.5)).toEqual([]); expect(file.before(60)).toEqual([]); stop()
   // Read again in full, it is still one line.
   pass(file, data); expect(await words(file)).toEqual(['Still here', 'Gone', 'Next'])
+})
+
+it('asks the provider for a few kilobytes only, and not at all once someone has jumped again', async () => {
+  const sound = track(1, 'A_PCM/INT/LIT', { type: 2, encodings: make(0xe1, make(0xb5, new Uint8Array([0x45, 0xfa, 0, 0])), make(0x9f, 1), make(0x6264, 16)) })
+  const start = bytes(make(0x1a45dfa3, make(0x4282, 'matroska')), open(0x18538067), make(0x1549a966, make(0x2ad7b1, uint(1e6))), make(0x1654ae6b, sound, plain)), segment = make(0x1a45dfa3, make(0x4282, 'matroska')).length + 12
+  const early = cluster(1000, picture(0), line(2, 100, 9000, 'Still here')), inside = new TextDecoder('latin1').decode(early).indexOf('Still here')
+  const index = make(0x1c53bb6b, make(0xbb, make(0xb3, uint(1100)), make(0xb7, make(0xf7, 2), make(0xf1, uint(start.length - segment)), make(0xf0, uint(early.lastIndexOf(0xa0, inside) - 8)), make(0xb2, uint(9000)))))
+  const data = bytes(start, early, cluster(8000, picture(0), new Uint8Array([0xec, 0x10, 0x01, 0, 0]), new Uint8Array(2 ** 16)), index), asked: string[] = []
+  vi.stubGlobal('fetch', vi.fn((url: string, init: RequestInit) => {
+    // Another film that keeps its connection.
+    if (url.includes('busy')) return new Promise((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))
+    const range = new Headers(init.headers).get('Range')!, [from, to] = range.slice(6).split('-').map(Number); asked.push(range)
+    return Promise.resolve(new Response(data.slice(from, to ? to + 1 : undefined), { status: 206, headers: { 'Content-Range': `bytes ${from}-${to || data.length - 1}/${data.length}` } }))
+  }))
+  const stop = new AbortController(), options = { reachable: true, signal: stop.signal, onReconnecting: () => {} }
+  const film = await openFile('https://example.test/film.mkv', options); if (typeof film === 'string') throw new Error(film)
+  const subtitles = film.subtitles!; pass(subtitles, data, 5000, data.length - index.length)
+  // As if the part with the line in it had not come by.
+  for (const { lines } of (subtitles as unknown as { known: Map<number, { lines: Map<number, unknown>; waiting: unknown[] }> }).known.values()) lines.clear()
+  let cues: SubtitleCue[] = []
+  subtitles.tracks[0].watch!(next => { cues = next }); await settle()
+  const others = new AbortController()
+  for (const name of ['one', 'two']) openFile(`https://example.test/busy-${name}.mkv`, { ...options, signal: others.signal }).catch(() => {})
+  await new Promise(resolve => setTimeout(resolve, 200)); asked.length = 0
+  const stale = film.recall(8.5).catch((error: unknown) => error); film.leave()
+  others.abort(); expect(await stale).toBeInstanceOf(Error); expect(asked).toEqual([])
+  await film.recall(8.5); expect(asked).toHaveLength(1)
+  const [from, to] = asked[0].slice(6).split('-').map(Number); expect(to - from).toBe(4095)
+  await vi.waitFor(() => expect(cues.map(cue => cue.text)).toContain('Still here')); stop.abort()
 })
 
 it('shows lines as they arrive, tells a viewer who comes later everything, and stops when nobody looks', async () => {
@@ -147,11 +197,38 @@ it('holds only so much of a file that never ends, and lets the longest track pay
   expect(await words(file, 1)).toEqual(['Dialogue'])
 })
 
+it('counts what compressed lines grow to', async () => {
+  const file = load(front(track(2, 'S_TEXT/UTF8', { encodings: encoding(0) }))), much = deflateSync('A'.repeat(60_000))
+  file.pass(1e6, cluster(0, ...Array.from({ length: 1000 }, (_, index) => line(2, index, 500, much))))
+  let cues: SubtitleCue[] = []
+  const stop = file.tracks[0].watch!(next => { cues = next })
+  await vi.waitFor(() => expect((file as unknown as { known: Map<number, { waiting: unknown[] }> }).known.get(2)!.waiting).toHaveLength(0), { timeout: 10_000 }); await settle(); stop()
+  // Each keeps hold of all 60,000 letters.
+  expect(cues.length).toBeGreaterThan(100); expect(cues.length).toBeLessThanOrEqual(32 * 2 ** 20 / 120_000)
+  expect((file as unknown as { held: number }).held).toBeLessThanOrEqual(32 * 2 ** 20)
+})
+
+it('takes no longer for each line when there are far too many', () => {
+  const file = load(front(plain)), flood = cluster(0, new Uint8Array(Buffer.concat(Array.from({ length: 20_000 }, () => line(2, 0, 500, 'x')))))
+  const started = performance.now()
+  for (let index = 0; index < 20; index++) file.pass(1e6 + index * flood.length, flood)
+  expect(performance.now() - started).toBeLessThan(2000)
+})
+
+it('keeps nothing of a file without lines to read', () => {
+  const file = load(bytes(front(track(2, 'S_HDMV/PGS')), cluster(0, picture(0)))); file.pass(1e6, new Uint8Array(1000))
+  expect(file.tracks).toHaveLength(1); expect((file as unknown as { places: unknown[] }).places).toEqual([])
+})
+
 it('looks through a long index quickly', () => {
   const point = (ticks: number) => make(0xbb, make(0xb3, uint(ticks)), make(0xb7, make(0xf7, 2), make(0xf1, uint(ticks * 900)), make(0xf0, 9), make(0xb2, uint(3000))))
   const film = load(bytes(front(plain), make(0x1c53bb6b, Buffer.concat(Array.from({ length: 10_000 }, (_, index) => point(index * 120))))))
   film.tracks[0].watch!(() => {})
   const started = performance.now(); expect(film.before(1100)).toHaveLength(3); expect(performance.now() - started).toBeLessThan(200)
+  // One that puts everything at the same time, with as many lines to compare it to.
+  const harmful = load(bytes(front(plain), make(0x1c53bb6b, Buffer.concat(Array.from({ length: 20_000 }, () => point(100))))))
+  harmful.pass(5e6, cluster(0, ...Array.from({ length: 20_000 }, () => line(2, 0, 500, 'x')))); harmful.tracks[0].watch!(() => {})
+  const again = performance.now(); harmful.before(1); expect(performance.now() - again).toBeLessThan(400)
 })
 
 it('shows words only, however they are dressed up', async () => {

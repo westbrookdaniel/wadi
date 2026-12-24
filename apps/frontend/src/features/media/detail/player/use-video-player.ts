@@ -37,6 +37,8 @@ export type Playback = {
   /** Picks up at the same position without a failure on screen. False when that keeps happening. */
   recover: () => boolean
   tryThorough: () => void
+  /** Opens the source again at the same position. The engine goes about it in another way. */
+  reopen: () => void
   /** Leaves a paused video on screen after its source is gone. Play or a seek opens it again. */
   rest: () => boolean
 }
@@ -213,6 +215,7 @@ export function useVideoPlayer({ open, videoRef, source, sourceKey = source, sav
       },
       fail, recover,
       tryThorough: () => { if (!cancelled) { thorough.current = true; restart() } },
+      reopen: () => { if (!cancelled) restart() },
       rest: () => {
         if (playing.current || stateRef.current.status !== 'ready') return false
         engine.current = null; session.current = null

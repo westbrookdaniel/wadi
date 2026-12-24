@@ -6,7 +6,7 @@ export function useSystemSubtitles(videoRef: RefObject<HTMLVideoElement | null>,
   const [away, setAway] = useState(false)
   const track = useRef<TextTrack | null>(null)
   /** What the system has now. Lines arrive while it plays, and taking them all away each time would blink. */
-  const lent = useRef(new Map<SubtitleCue, VTTCue>())
+  const lent = useRef(new Map<string, VTTCue>())
   useEffect(() => {
     const video = videoRef.current
     const left = () => setAway(true), back = () => setAway(false)
@@ -28,13 +28,14 @@ export function useSystemSubtitles(videoRef: RefObject<HTMLVideoElement | null>,
   useEffect(() => {
     const shown = track.current, mine = lent.current
     if (!on || !shown) return
-    const wanted = new Set(cues)
-    for (const [line, cue] of mine) if (!wanted.has(line)) { shown.removeCue(cue); mine.delete(line) }
-    for (const line of cues) {
-      const { start, end, text } = line
-      if (mine.has(line) || end + delay <= 0) continue
-      const cue = new VTTCue(Math.max(0, start + delay), end + delay, text)
-      mine.set(line, cue); shown.addCue(cue)
+    // Styled files say the same words many times over.
+    const wanted = new Map(cues.map(line => [`${line.start} ${line.end} ${line.text}`, line]))
+    for (const [key, cue] of mine) if (!wanted.has(key)) { shown.removeCue(cue); mine.delete(key) }
+    for (const [key, { start, end, text }] of wanted) {
+      if (mine.has(key) || end + delay <= 0) continue
+      // The system reads this as WebVTT, where these begin a tag or a code.
+      const cue = new VTTCue(Math.max(0, start + delay), end + delay, text.replace(/&/g, '&amp;').replace(/</g, '&lt;'))
+      mine.set(key, cue); shown.addCue(cue)
     }
   }, [on, cues, delay])
 }

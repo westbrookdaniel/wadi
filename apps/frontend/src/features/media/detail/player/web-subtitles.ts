@@ -22,20 +22,22 @@ const passed = new Set([ID.Header, ID.SeekHead, ID.Attachments, ID.Chapters, ID.
 const landmarks = new Map([[ID.Cluster, [ID.Timestamp, ID.Checksum, ID.Void, 0xa7, 0xab]], [ID.Cues, [ID.CuePoint, ID.Checksum, ID.Void]], [ID.Tracks, [ID.Track, ID.Checksum, ID.Void]]])
 
 // Far above any real file, which may be broken or made to do harm.
-const largestHeader = 8 * 2 ** 20, largestLine = 2 ** 16, largestUnpacked = 2 ** 18, mostTracks = 256
+const largestHeader = 4 * 2 ** 20, largestLine = 2 ** 16, mostTracks = 256
 /** Bytes held for all tracks together, counting what the browser needs for each line as well. */
 const mostHeld = 32 * 2 ** 20, lineCost = 200
-/** Places in the file where reading may carry on, and how much is kept from before the first landmark at such a place. */
+/** Places in the file where reading may carry on, gaps before a first landmark, and the bytes in one of those. */
 const mostPlaces = 32, largestGap = 2 ** 19
 /** Milliseconds of work at a time, and between two updates of what is shown. */
 const WORK = 4, REST = 200
 /** For lines that do not say how long they last, in seconds. */
 const USUAL_LENGTH = 5
 /** How long before a jump a line may have begun to be looked up, in seconds, how many of those, and how many bytes to ask for. */
-const LOOK_BACK = 120, mostRecalled = 3
+const LOOK_BACK = 120, mostRecalled = 3, mostListed = 64
 export const RECALL_BYTES = 4096
 
-type Line = { start: number; end: number; /** Null once it has been read. */ data: Uint8Array | null; cue: SubtitleCue | null }
+type Line = { start: number; end: number; /** Null once it has been read. */ data: Uint8Array | null; cue: SubtitleCue | null; /** What it adds to `held`. */ weight: number }
+/** What went by before the first landmark after a jump. It belongs to one that began earlier, and that may still come. */
+type Gap = { from: number; to: number; chunks: Uint8Array[] }
 /** A line the file's index tells of. */
 export type Mark = { track: Track; key: number; ticks: number; at: number }
 type Track = {
@@ -138,14 +140,13 @@ function readTrack(bytes: Uint8Array, at: number, end: number, index: number): [
 }
 
 async function unpack(data: Uint8Array) {
-  const { readable, writable } = new DecompressionStream('deflate'), writer = writable.getWriter()
-  // Broken data is reported by the reading side as well.
-  void writer.write(data as Uint8Array<ArrayBuffer>).catch(() => {}); void writer.close().catch(() => {})
-  const reader = readable.getReader(), chunks: Uint8Array[] = []
-  let length = 0
+  // A little at a time, because a few bytes can stand for a thousand times as many.
+  let at = 0, length = 0
+  const packed = new ReadableStream<Uint8Array<ArrayBuffer>>({ pull(out) { if (at < data.length) out.enqueue(data.slice(at, at += 512)); else out.close() } })
+  const reader = packed.pipeThrough(new DecompressionStream('deflate')).getReader(), chunks: Uint8Array[] = []
   for (let part = await reader.read(); !part.done; part = await reader.read()) {
     chunks.push(part.value); length += part.value.length
-    if (length > largestUnpacked) { void reader.cancel().catch(() => {}); return null }
+    if (length > largestLine) { void reader.cancel().catch(() => {}); return null }
   }
   return join(chunks, length)
 }
@@ -156,10 +157,10 @@ function join(chunks: Uint8Array[], length: number) {
   return all
 }
 
-/** What a line says, as plain words. */
-async function read({ form, packed }: Track, data: Uint8Array) {
-  const bytes = packed === 'zlib' ? await unpack(data).catch(() => null) : packed ? join([packed, data], packed.length + data.length) : data
-  if (!bytes) return ''
+/** The whole of a line, as it was before it was packed. */
+const unwrap = async ({ packed }: Track, data: Uint8Array) => packed === 'zlib' ? await unpack(data).catch(() => null) : packed ? join([packed, data], packed.length + data.length) : data
+/** What it says, as plain words. */
+function read({ form }: Track, bytes: Uint8Array) {
   let words = text.decode(bytes).replace(/\0/g, '').replace(/\r\n?/g, '\n')
   // The order in the file, layer, style, name, three margins and effect come first. Matroska fixes these, whatever the track's own header says.
   const [mark, count] = form === 'styled' ? [',', 8] : form === 'titled' ? ['\n', 2] : ['', 0]
@@ -177,9 +178,8 @@ class Place {
   at: number
   /** Looking for the next landmark, because the bytes before it make no sense on their own. */
   lost: boolean
-  /** What went by before the first landmark. It belongs to one that began earlier, and that may still come. */
-  gap: { from: number; to: number; chunks: Uint8Array[] } | null
-  private arrived: boolean
+  /** Until the first landmark. */
+  gap: Gap | null
   private skip = 0
   /** The start of something that is not here as a whole yet. */
   private part: { bytes: Uint8Array; filled: number } | null = null
@@ -191,16 +191,19 @@ class Place {
   private readonly ticks: number | null
   constructor(file: FileSubtitles, at: number, ticks: number | null = null) {
     this.file = file; this.at = at; this.ticks = ticks
-    this.lost = at > 0 && ticks === null; this.arrived = !this.lost
+    this.lost = at > 0 && ticks === null
     this.gap = this.lost ? { from: at, to: at, chunks: [] } : null
   }
 
   feed(bytes: Uint8Array) {
-    if (!this.arrived && this.gap) {
-      this.gap.chunks.push(bytes.slice()); this.gap.to += bytes.length
-      if (this.gap.to - this.gap.from > largestGap) this.gap = null
-    }
+    const { gap, at } = this
+    if (gap) gap.to = at + bytes.length
     this.take(bytes)
+    if (!gap) return
+    // The search has put its end back to the landmark, if there was one.
+    gap.chunks.push(bytes.slice(0, Math.max(0, gap.to - at)))
+    if (gap.to - gap.from > largestGap) this.gap = null
+    else if (!this.gap) this.file.gaps.push(gap)
   }
   /** The same place, to go on from there on its own. */
   fork() {
@@ -260,8 +263,8 @@ class Place {
       if (length <= 8 && landmarks.get(number(bytes, next, next + 4))?.includes(bytes[next + 4 + length])) break
     }
     if (next > at) return next - at
-    if (!this.arrived && this.gap) this.gap.to = position
-    this.lost = false; this.arrived = true
+    if (this.gap) { this.gap.to = position; this.gap = null }
+    this.lost = false
     return this.element(bytes, at, position)
   }
 
@@ -321,17 +324,20 @@ export class FileSubtitles {
   /** Its list of which line is where. */
   private index: Uint8Array | null = null
   private places: Place[] = []
+  gaps: Gap[] = []
   /** Seconds in one tick of the file's clock. */
   private tick = 1e-3
   /** What the player takes off the file's times. Known before anyone looks at a line. */
   shift = 0
   private held = 0
-  private broken = false
+  /** Nothing in here can be read, or no more of it. */
+  private over = false
 
   /** Takes a piece of the file on its way to the player. It never stands in the way of the picture. */
   pass(position: number, bytes: Uint8Array) {
-    if (this.broken || !bytes.length) return
-    try { this.follow(position, bytes) } catch { this.broken = true; this.places = [] }
+    if (this.over || !bytes.length) return
+    try { this.follow(position, bytes) } catch { this.over = true }
+    if (this.over) this.places = this.gaps = []
   }
 
   private follow(position: number, bytes: Uint8Array) {
@@ -341,17 +347,23 @@ export class FileSubtitles {
     for (const place of met) place.feed(bytes.subarray(place.at - position))
     // They are all at the same byte now, and one that knows where it is can speak for the rest.
     const best = met.find(place => !place.lost) ?? met[0]
-    const others = this.places.filter(place => !met.includes(place))
-    // Where an earlier jump came in partway through a cluster, this one knows the beginning of it.
-    if (!best.lost) for (const place of others) {
-      const { gap } = place
-      if (!gap || best.at < gap.from || best.at >= gap.to) continue
-      const before = best.fork()
-      let at = gap.from
-      for (const chunk of gap.chunks) { if (at + chunk.length > before.at) before.feed(chunk.subarray(before.at - at)); at += chunk.length }
-      place.gap = null
-    }
-    this.places = [...others, best].slice(-mostPlaces)
+    this.places = this.places.filter(place => !met.includes(place))
+    for (const { gap } of met) if (gap && gap !== best.gap) this.gaps.push(gap)
+    // Where an earlier jump came in partway through a cluster, this one may know the beginning of it. That can lead on to the next.
+    for (let next: Place | null = best; next && !next.lost;) next = this.fill(next)
+    this.places = [...this.places, best].slice(-mostPlaces); this.gaps = this.gaps.slice(-mostPlaces)
+  }
+  /** Goes on through a gap that begins where a place is. */
+  private fill(place: Place) {
+    const within = (gap: Gap | null) => Boolean(gap && place.at >= gap.from && place.at < gap.to)
+    const other = this.places.find(({ gap }) => within(gap)), gap = other?.gap ?? this.gaps.find(within)
+    if (!gap) return null
+    const next = place.fork()
+    let at = gap.from
+    for (const chunk of gap.chunks) { if (at + chunk.length > next.at) next.feed(chunk.subarray(next.at - at)); at += chunk.length }
+    if (other) this.places[this.places.indexOf(other)] = next
+    else this.gaps = this.gaps.filter(item => item !== gap)
+    return next
   }
 
   knows(id: number) { return this.seen.has(id) }
@@ -366,29 +378,37 @@ export class FileSubtitles {
       const [key, track] = readTrack(bytes, part.from, part.to, index++) ?? []
       if (key && track && !this.known.has(key) && this.known.size < mostTracks) this.known.set(key, track)
     }
+    if (id === ID.Tracks && ![...this.known.keys()].some(key => this.wants(key))) this.over = true
   }
   wants(key: number) { return Boolean(this.known.get(key)?.form) }
 
   add(key: number, position: number, ticks: number, length: number | null, data: Uint8Array) {
     const track = this.known.get(key)
     if (!track || track.lines.has(position)) return
-    const start = ticks * this.tick, line = { start, end: start + (length === null ? track.usual : length * this.tick), data, cue: null }
+    const start = ticks * this.tick, line: Line = { start, end: start + (length === null ? track.usual : length * this.tick), data, cue: null, weight: 0 }
     if (!(line.end > start)) return
     track.lines.set(position, line)
     track.waiting.push(line)
     if (track.waiting.length > 2 * mostCues) track.waiting = track.waiting.filter(line => line.data)
-    this.weigh(track, data.length + lineCost)
+    this.weigh(track, line, data.length + lineCost)
+    if (track.viewers.size) void this.show(track)
+  }
+  private weigh(track: Track, line: Line, weight: number) {
+    const more = weight - line.weight
+    line.weight = weight; track.held += more; this.held += more
+    if (more <= 0) return
     // The oldest go first, from the track that has the most. They come by again when someone goes back to them.
     if (track.lines.size > mostCues) this.drop(track)
     while (this.held > mostHeld) this.drop([...this.known.values()].reduce((most, other) => other.held > most.held ? other : most))
-    if (track.viewers.size) void this.show(track)
   }
-  private weigh(track: Track, bytes: number) { track.held += bytes; this.held += bytes }
+  /** Lets go of a tenth, because looking for the oldest one takes long. */
   private drop(track: Track) {
-    const [position, line] = track.lines.entries().next().value!
-    track.lines.delete(position)
-    this.weigh(track, -track.held / (track.lines.size + 1))
-    line.data = null; track.changed = true
+    let count = Math.ceil(track.lines.size / 10)
+    for (const [position, line] of track.lines) {
+      if (!count--) break
+      track.lines.delete(position); this.weigh(track, line, 0); line.data = null
+    }
+    track.changed = true
   }
 
   /** What the player says is in the file. */
@@ -421,10 +441,10 @@ export class FileSubtitles {
         }
         const track = this.known.get(key), at = this.origin + cluster + 5 + inside
         if (!track?.viewers.size || !inside || ticks + length <= now) continue
-        if (![...track.lines.keys()].some(position => position >= at && position < at + 24)) marks.push({ track, key, ticks, at })
+        marks.push({ track, key, ticks, at })
       }
     }
-    return marks.slice(-mostRecalled)
+    return marks.slice(-mostListed).filter(({ track, at }) => ![...track.lines.keys()].some(position => position >= at && position < at + 24)).slice(-mostRecalled)
   }
   /** Reads one of those from the bytes that begin at it. The length of the cluster's own beginning isn't listed, so it lies up to 7 bytes further on. */
   recall({ key, ticks, at }: Mark, bytes: Uint8Array) {
@@ -451,10 +471,13 @@ export class FileSubtitles {
     while (track.viewers.size && (track.waiting.length || track.changed)) {
       const until = performance.now() + WORK
       for (let line = track.waiting.pop(); line; line = track.waiting.pop()) {
-        const { data } = line
-        if (data) {
-          const words = await read(track, data)
+        const bytes = line.data && await unwrap(track, line.data)
+        // It may have been dropped by now.
+        if (line.data) {
+          const words = bytes && read(track, bytes)
           line.data = null
+          // The words can hold on to all of the text they came from.
+          this.weigh(track, line, 2 * (bytes?.length ?? 0) + lineCost)
           if (words) { line.cue = { start: line.start - this.shift, end: line.end - this.shift, text: words }; track.changed = true }
         }
         if (performance.now() > until) break

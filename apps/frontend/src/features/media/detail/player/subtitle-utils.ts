@@ -49,7 +49,7 @@ export function spokenText(words: string, styled = false) {
   const text = words.slice(0, longestCue)
   if (!styled) return cleanSubtitleText(text)
   // A drawing is shapes written as numbers, not words.
-  return /\{[^{}]*\\p[1-9]/.test(text) ? '' : cleanSubtitleText(text.replace(/\{[^{}]*\}/g, '').replace(/\\h/g, ' '))
+  return /\{[^{}]*\\p[1-9]/.test(text) ? '' : cleanSubtitleText(text.replace(/\{[^{}]*\}/g, '').replace(/\\[hn]/g, ' '))
 }
 
 function addCue(cues: SubtitleCue[], start: number, end: number, words: string, styled = false) {

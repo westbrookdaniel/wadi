@@ -44,7 +44,7 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
   const provider = useRef(providerStream)
   useEffect(() => { provider.current = providerStream }, [providerStream])
   /** What earlier tries at this source learned, so that none of them has to be repeated. */
-  const learned = useRef<{ url?: string; readable?: boolean; played?: boolean; subtitles?: FileSubtitles }>({})
+  const learned = useRef<{ url?: string; readable?: boolean; played?: boolean; subtitles?: FileSubtitles; /** Leave it to the browser, without the subtitles inside. */ plain?: boolean }>({})
   /**
    * Films that failed over their sound. Whoever asks for one again would rather have it as it is: without a sound, since a browser
    * cannot tell one it left out from one that was never there, or in another language.
@@ -64,20 +64,22 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
       for (const cleanup of cleanups.splice(0)) cleanup()
       file?.close()
     }
-    let over = false
-    const fail = (reason: string) => {
+    let over = false, spare = false
+    const fail = (reason: string, passing = false) => {
       if (over || playback.cancelled()) return
       over = true
+      // It was only repackaged for its subtitles, and the browser can still play it. A lost connection would be no better there.
+      if (spare && !passing) { memory.plain = true; playback.reopen(); return }
       playback.fail(reason)
       // Behind a failure screen nothing may keep the provider busy. The next source keeps the last picture until it has its own, so leave a moment to copy that.
       const timer = setTimeout(() => { close(); video.removeAttribute('src'); video.load() }, 1000)
       cleanups.push(() => clearTimeout(timer))
     }
     /** The connection is gone. A paused video stays as it is until someone wants more of it. */
-    const lost = (reason: string) => {
+    const lost = (reason: string, passing = false) => {
       if (playback.cancelled() || playback.rest()) return
       // Trying again offline only puts off saying so.
-      if (!navigator.onLine || !playback.recover()) fail(reason)
+      if (!navigator.onLine || !playback.recover()) fail(reason, passing || !navigator.onLine)
     }
 
     /** Hands the link to the browser. Without `known`, the element itself is the only one who can say what is inside. */
@@ -225,12 +227,13 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
       // Browsers give no choice between sound tracks, and need byte ranges to start partway. They also keep what they read to themselves,
       // so subtitles in the file are a reason to repackage it, where that works.
       const native = !playback.thorough && ranges && audios.length <= 1 && video.canPlayType(`${container}; codecs="${codecs.join(', ')}"`)
-      if (native && !(subtitles?.tracks.some(item => item.text) && (picture || !track) && (!wanted.length || await planAudio(wanted[0].track)))) {
+      if (native && (memory.plain || !(subtitles?.tracks.some(item => item.text) && (picture || !track) && (!wanted.length || await planAudio(wanted[0].track))))) {
         // One connection at a time: the browser opens its own.
         opened.close()
         if (!playback.cancelled()) direct({ file: opened, audioId: wanted[0]?.id ?? null })
         return
       }
+      spare = Boolean(native)
       if (track && !picture) throw new SourceProblem(`This browser can't decode the picture in this video (${(await track.getCodec())?.toUpperCase() ?? 'unknown format'}).`)
       // The length can be at the far end of the file, so ask for it while the decoders load.
       const measured = opened.measure()
@@ -250,7 +253,7 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
       if (subtitles) subtitles.shift = clockShift(start)
       let position: number
       try { ({ position } = playback.opened({ offset: 0, live: false, anywhere: false, duration, hasVideo: Boolean(track), subtitleTracks: subtitles?.tracks, ...audioState(opened, heard?.id ?? null) })) }
-      catch (error) { fail((error as Error).message); return }
+      catch (error) { spare = false; fail((error as Error).message); return }
       if (others.includes(heard)) playback.update({ warning: "This browser can't play the usual sound of this video, so this is another language." })
       memory.played = true
       let failure: SourceProblem | undefined
@@ -273,7 +276,7 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
         if (stuck >= 8) { clearInterval(watch); lost(UNDECODED); return }
         if (!failure || media.ahead() > .5 && playback.playing()) return
         clearInterval(watch)
-        lost(failure.message)
+        lost(failure.message, failure.passing)
       }, 250)
       let choice = 0
       engine = {
@@ -297,7 +300,8 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
     }
     void run().catch((error: unknown) => {
       if (playback.cancelled()) return
-      fail(readProblem(error).message)
+      const { message, passing } = readProblem(error)
+      fail(message, passing)
     })
     return {
       broken: () => engine.broken?.(),

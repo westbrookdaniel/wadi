@@ -62,6 +62,27 @@ it('repackages a file the browser could play when it has subtitles to read, but 
   const native = open(); await native.ready(); expect(mocks.repackage).toHaveBeenCalledOnce(); expect(native.state().subtitleTracks).toEqual([]); native.unmount()
 })
 
+it('leaves the file to the browser when repackaging it for its subtitles goes wrong, at once or partway, but not when the connection does', async () => {
+  const plain = [sound('1', 'jpn', { track: { getCodecParameterString: async () => 'mp4a.40.2' } as unknown as FileAudio['track'] })], url = 'https://example.test/film.mkv'
+  const both = () => file(plain, { container: 'video/mp4', subtitles: inFile(true, false) })
+  mocks.open.mockImplementation(async () => both())
+  mocks.repackage.mockRejectedValueOnce(new DOMException('', 'NotSupportedError'))
+  const first = open(); await waitFor(() => expect(video.sources).toHaveBeenLastCalledWith(url)); await first.ready()
+  expect(first.state()).toMatchObject({ error: null, currentTime: 60, subtitleTracks: [{ text: false }] }); expect(mocks.repackage).toHaveBeenCalledOnce(); first.unmount()
+
+  mocks.repackage.mockClear(); video.sources.mockClear()
+  const later = open(); await later.ready(); act(() => { later.element.currentTime = 200 })
+  // It may have been a moment's trouble, so it gets the same second and third chance as any other.
+  for (const tries of [2, 3]) { act(() => mocks.fail(new SourceProblem('This video could not be decoded in this browser.'))); await waitFor(() => expect(mocks.repackage).toHaveBeenCalledTimes(tries)); await later.ready() }
+  act(() => mocks.fail(new SourceProblem('This video could not be decoded in this browser.')))
+  await waitFor(() => expect(video.sources).toHaveBeenLastCalledWith(url)); await later.ready()
+  expect(later.state()).toMatchObject({ error: null, currentTime: 200, playing: true }); expect(mocks.repackage).toHaveBeenCalledTimes(3); later.unmount()
+
+  video.sources.mockClear(); mocks.open.mockImplementation(async () => ({ ...both(), measure: async () => { throw new SourceProblem('The network connection to the provider failed.', true) } }))
+  const gone = open(); await waitFor(() => expect(gone.state()).toMatchObject({ status: 'error', error: 'The network connection to the provider failed.' }))
+  expect(video.sources).not.toHaveBeenCalled(); gone.unmount()
+})
+
 it('looks up what is still on after every jump, once the picture is there, and keeps what it read when the source opens again', async () => {
   const recall = vi.fn(async () => {}), subtitles = inFile(true)
   mocks.open.mockResolvedValue(file([sound('1', 'jpn')], { subtitles, recall }))

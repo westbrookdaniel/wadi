@@ -221,6 +221,7 @@ scenarios['Full subtitles rather than signs, through another sound and other lan
   await expect.poll(async () => (await player.said()).text).toBe('SIGN');
   // Lines that went by while another track was on are there at once.
   await player.tracks.getByRole('button', { name: /^Spanish/ }).click(); await player.reads('LINEA');
+  await player.tracks.getByRole('tab', { name: 'Audio', exact: true }).click();
   await player.tracks.getByRole('region', { name: 'Audio', exact: true }).getByRole('button', { name: /^English/ }).click();
   await player.reads('LINEA'); await player.page.keyboard.press('Escape');
   await player.seekTo(.8); await player.settled(); await player.reads('LINEA');
@@ -246,6 +247,16 @@ scenarios['A fullscreen of the system gets the lines as they come'] = async use 
 scenarios['Subtitles from a provider without byte ranges'] = async use => {
   const player = await use('cors-norange', 'srt.mkv');
   await player.shown(); await player.reads(); expect(player.media.state.peak).toBe(1);
+};
+if (isChromium) for (const [name, init, partway] of [
+  ['at once', () => { MediaSource.prototype.addSourceBuffer = () => { throw new DOMException('', 'NotSupportedError'); }; }],
+  ['partway', () => { const append = SourceBuffer.prototype.appendBuffer; SourceBuffer.prototype.appendBuffer = function (data) { if (window.refusing) throw new DOMException('', 'InvalidStateError'); append.call(this, data); }; }, true],
+]) scenarios[`Repackaging for the subtitles that goes wrong ${name} leaves the film to the browser`] = async use => {
+  const player = await use('cors', 'srt.mkv', { position: 10, init });
+  if (partway) { await player.shown(); await player.reads(); await player.page.evaluate(() => { window.refusing = true; }); await player.seekTo(.75); }
+  await expect.poll(async () => (await player.video())?.made, { timeout: 15000 }).toBe(false);
+  await player.shown(); await player.settled(); await player.plays(partway ? 90 : 10, 10); await player.seekTo(.5); await player.settled(); await player.plays(60);
+  expect(await player.page.locator('.failed-screen').count()).toBe(0); expect(player.media.state.peak).toBeLessThanOrEqual(2);
 };
 if (isChromium) scenarios['Subtitles nobody may read leave everything as it was'] = async use => {
   const player = await use('closed', 'srt.mkv', { position: 10 });
