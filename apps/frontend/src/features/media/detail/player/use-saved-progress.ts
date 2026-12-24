@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { queryKeys, updateWatchProgress } from '@/api/queries'
+import { queryKeys, refreshWatched, updateWatchProgress } from '@/api/queries'
 import type { WatchState } from '@/api/types'
 import { useAppStore } from '@/store/app-store'
 import type { AutoPlaybackSettings } from '@/store/auto-playback'
@@ -40,7 +40,7 @@ export function useSavedProgress(target: PlaybackTarget, settings: AutoPlaybackS
         const items = existing.items ?? [], saved = items.some(item => (item.video_id ?? null) === state.video_id)
         return { ...existing, items: saved ? items.map(item => (item.video_id ?? null) === state.video_id ? state : item) : [...items, state] }
       })
-      for (const queryKey of [['episodes', state.media_id], watchData, queryKeys.continueWatching(20), queryKeys.continueWatching(12)]) void queryClient.invalidateQueries({ queryKey })
+      refreshWatched(queryClient, state.media_type, state.media_id)
     },
   })
   // A place reached as one profile says nothing about another that is switched to meanwhile.

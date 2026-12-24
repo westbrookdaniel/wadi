@@ -56,7 +56,7 @@ it('adds a profile until there are five', async () => {
   await app.open('/settings/device')
   for (const name of ['Four', 'Five']) {
     await openMenu(); await userEvent.click(await screen.findByRole('menuitem', { name: 'Add profile' }))
-    await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), name); await userEvent.click(screen.getByRole('button', { name: 'Create profile' }))
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), name); await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   }
   await openMenu()

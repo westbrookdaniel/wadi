@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 
 import { Artwork } from '@/components/artwork'
 import { Button } from '@/components/ui/button'
+import { pageZoom } from '@/lib/look'
 import { cn } from '@/lib/utils'
 
 import type { ChannelTitle } from './channels'
@@ -20,7 +21,7 @@ function useAboveKeyboard() {
   useEffect(() => {
     const view = window.visualViewport
     if (!view) return
-    const lift = () => { if (bar.current) bar.current.style.translate = `0 ${view.scale > 1.05 ? 0 : -Math.max(0, Math.round(window.innerHeight - view.height - view.offsetTop))}px` }
+    const lift = () => { if (bar.current) bar.current.style.translate = `0 ${view.scale > 1.05 ? 0 : -Math.max(0, Math.round((window.innerHeight - view.height - view.offsetTop) / pageZoom()))}px` }
     lift(); view.addEventListener('resize', lift); view.addEventListener('scroll', lift)
     return () => { view.removeEventListener('resize', lift); view.removeEventListener('scroll', lift) }
   }, [])

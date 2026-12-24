@@ -15,7 +15,7 @@ const title = id => ({ type: 'movie', id, name: `Film ${id}` });
 const channel = (id, name, value) => ({ id, key: null, name, number: 5, colour: 'teal', config: { sources: [title('tt1')], order: 'inOrder' }, ...value });
 
 async function setUp(t) {
-  const { app, db } = createApp({ database: await testDatabase(t) });
+  const { app, db } = createApp({ database: await testDatabase(t), passwordHashers: { verify: async () => true } });
   const server = createServer(app).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(async () => { server.closeAllConnections(); server.close(); await db.close(); });
@@ -87,13 +87,29 @@ test('lists are filled in without doubles, and only this profile’s own', async
 
 test('a profile that was given a look, or had a choice made in it, is not the unused one', async t => {
   const { db, call, send } = await setUp(t);
-  await db.run("UPDATE profiles SET avatar_key='avatar-5' WHERE id='u-a'"); await db.run("UPDATE profiles SET theme_color='#123456' WHERE id='other-a'");
+  await db.run("UPDATE profiles SET avatar_key='avatar-5',updated_at='2099-01-01T00:00:00.000Z' WHERE id='u-a'"); await db.run("UPDATE profiles SET theme_color='#123456',updated_at='2099-01-01T00:00:00.000Z' WHERE id='other-a'");
   for (const user of ['u', 'other']) assert.notEqual((await send('profiles', [person('p1', 'Maya')], {}, { user })).ids[0], `${user}-a`);
   assert.deepEqual(await db.all("SELECT name,avatar_key,theme_color FROM profiles WHERE id IN ('u-a','other-a') ORDER BY id"), [{ name: 'Main', avatar_key: 'avatar-1', theme_color: '#123456' }, { name: 'Main', avatar_key: 'avatar-5', theme_color: null }]);
   // From before those choices stayed on the device.
-  await db.run("DELETE FROM profiles WHERE name='Maya'"); await db.run("UPDATE profiles SET avatar_key='avatar-1' WHERE id='u-a'"); await db.run("INSERT INTO player_settings(profile_id,value) VALUES('u-a','{\"playback_speed\":1.5}')");
+  await db.run("DELETE FROM profiles WHERE name='Maya'"); await db.run("UPDATE profiles SET avatar_key='avatar-1',updated_at=created_at WHERE id='u-a'"); await db.run("INSERT INTO player_settings(profile_id,value) VALUES('u-a','{\"playback_speed\":1.5}')");
   assert.deepEqual((await call('GET', '/api/restore')).body, { settings: true });
   assert.notEqual((await send('profiles', [person('p1', 'Maya')])).ids[0], 'u-a');
+});
+
+test('a new account gives its own first profile to the file, whatever picture that started with, but not once someone chose one', async t => {
+  const { db, call, send } = await setUp(t);
+  const signIn = async name => {
+    await db.run("INSERT INTO users(id,email,password_hash,email_verified_at) VALUES(?,?,'unused','2026-01-01')", name, `${name}@example.test`);
+    const { token, active_profile_id: profile } = (await call('POST', '/api/auth/login', { email: `${name}@example.test`, password: 'test-password' })).body;
+    return { user: token, profile };
+  };
+  const fresh = await signIn('fresh'), chose = await signIn('chose');
+  assert.notEqual((await db.get('SELECT avatar_key FROM profiles WHERE id=?', fresh.profile)).avatar_key, 'avatar-1');
+  assert.equal((await send('profiles', [person('p1', 'Maya')], {}, fresh)).ids[0], fresh.profile);
+  await db.run("UPDATE profiles SET created_at='2026-01-01T00:00:00.000Z',updated_at='2026-01-01T00:00:00.001Z' WHERE id=?", chose.profile);
+  assert.equal((await call('PUT', `/api/profiles/${chose.profile}`, { name: 'Main', avatar_key: 'avatar-owl' }, chose)).status, 200);
+  assert.notEqual((await send('profiles', [person('p1', 'Maya')], {}, chose)).ids[0], chose.profile);
+  assert.deepEqual(await db.all('SELECT name,avatar_key FROM profiles WHERE user_id=? ORDER BY name', 'chose'), [{ name: 'Main', avatar_key: 'avatar-owl' }, { name: 'Maya', avatar_key: 'avatar-3' }]);
 });
 
 test('two lists of the file never become one', async t => {

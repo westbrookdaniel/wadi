@@ -448,6 +448,11 @@ export function updatePlaybackPreferences(payload: PlaybackPreferences) {
   return saveDevicePlayback(payload)
 }
 
+/** What was watched of a title has changed: everything that shows it asks again. */
+export function refreshWatched(client: QueryClient, mediaType: string, mediaId: string) {
+  for (const queryKey of [['episodes', mediaId], queryKeys.watchData(mediaType, mediaId), queryKeys.continueWatching(20), queryKeys.continueWatching(12), scopedKey(['channels'])]) void client.invalidateQueries({ queryKey })
+}
+
 export function findWatchState(data: WatchDataResponse | undefined, videoId: string | null) {
   return data?.items.find((item) => (item.video_id ?? null) === videoId)
 }

@@ -1,6 +1,7 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LookSync } from '@/components/look-sync'
 import { captionStyle } from '@/features/media/detail/player/caption-style'
 import { initialLocalPlaybackState } from '@/features/media/detail/player/state'
 import { defaultAutoPlayback, useAutoPlayback } from '@/store/auto-playback'
@@ -153,6 +154,69 @@ describe('Skip intros', () => {
   })
 })
 
+describe('Appearance', () => {
+  const noSystemTheme = () => vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+  it('offers eight themes and puts the chosen one on the page at once, with Undo', async () => {
+    noSystemTheme(); render(<LookSync />)
+    await createSettingsApp(request).open('/settings/appearance')
+    const themes = await screen.findByRole('radiogroup', { name: 'Theme' })
+    expect(within(themes).getAllByRole('radio').map(option => option.textContent)).toEqual(['Match system', 'Light', 'Dark', 'Black', 'Dusk', 'Oasis', 'Midnight', 'Sand'])
+    expect(within(themes).getByRole('radio', { name: 'Match system' })).toBeChecked()
+    await userEvent.click(within(themes).getByRole('radio', { name: 'Dusk' }))
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dusk')
+    expect(document.documentElement).toHaveClass('dark')
+    expect(JSON.parse(localStorage.getItem('wadi.device')!).state.theme).toBe('dusk')
+    await undo()
+    expect(useDeviceStore.getState().theme).toBe('system')
+  })
+  it('changes the size on letting go of the slider, not while it is held', async () => {
+    await createSettingsApp(request).open('/settings/appearance')
+    const slider = await screen.findByRole('slider', { name: 'Size' })
+    expect(slider).toHaveAttribute('aria-valuetext', '100%')
+    fireEvent.input(slider, { target: { value: '4' } })
+    expect(slider).toHaveAttribute('aria-valuetext', '125%')
+    expect(useDeviceStore.getState().size).toBe(100)
+    fireEvent(slider, new Event('change', { bubbles: true }))
+    expect(useDeviceStore.getState().size).toBe(125)
+    await undo()
+    expect(slider).toHaveAttribute('aria-valuetext', '100%')
+  })
+  it('offers a phone only the sizes that suit it', async () => {
+    vi.stubGlobal('screen', { width: 390, height: 844 })
+    act(() => useDeviceStore.setState({ size: 150 }))
+    await createSettingsApp(request).open('/settings/appearance')
+    const slider = await screen.findByRole('slider', { name: 'Size' })
+    expect(slider).toHaveAttribute('max', '2'); expect(slider).toHaveAttribute('aria-valuetext', '125%')
+  })
+  it('leaves out the size where only one fits', async () => {
+    vi.stubGlobal('screen', { width: 320, height: 568 })
+    await createSettingsApp(request).open('/settings/appearance')
+    expect(await screen.findByRole('radiogroup', { name: 'Hide spoilers' })).toBeInTheDocument()
+    expect(screen.queryByRole('slider')).toBeNull()
+  })
+  it('saves what to hide of episodes', async () => {
+    await createSettingsApp(request).open('/settings/appearance')
+    const choices = await screen.findByRole('radiogroup', { name: 'Hide spoilers' })
+    expect(within(choices).getByRole('radio', { name: 'Off' })).toBeChecked()
+    await userEvent.click(within(choices).getByRole('radio', { name: 'Pictures and titles' }))
+    expect(useDeviceStore.getState().spoilers).toBe('titles')
+  })
+  it('is where the old address of the theme leads', async () => {
+    await createSettingsApp(request).open('/settings/device#appearance')
+    expect(screen.getByRole('heading', { level: 1, name: 'Appearance' })).toBeInTheDocument()
+  })
+  it('gives the desktop window the size and the colour, and takes steps from its View menu', async () => {
+    const setLook = vi.fn(async () => {}); let step: (by: -1 | 0 | 1) => void = () => {}
+    installDesktop({ setLook, onSizeStep: callback => { step = callback; return () => {} } })
+    act(() => useDeviceStore.setState({ theme: 'oasis', size: 125 }))
+    noSystemTheme(); render(<LookSync />)
+    expect(setLook).toHaveBeenCalledWith({ background: '#0a1716' }); expect(setLook).toHaveBeenCalledWith({ size: 125 })
+    expect(document.documentElement.style.zoom).toBe('')
+    act(() => { step(1); step(1) }); expect(useDeviceStore.getState().size).toBe(150)
+    act(() => step(0)); expect(useDeviceStore.getState().size).toBe(100)
+    act(() => step(-1)); expect(setLook).toHaveBeenLastCalledWith({ size: 90 })
+  })
+})
 describe('App and player', () => {
   it('can stop skipping short provider notices', async () => {
     await createSettingsApp(request).open('/settings/device')
@@ -355,23 +419,87 @@ describe('Account', () => {
     await app.open('/settings/account')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Ash' }))
     const name = screen.getByRole('textbox', { name: 'Name' })
-    await userEvent.clear(name); await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter a profile name.')
-    await userEvent.type(name, 'Ashley'); await userEvent.click(screen.getByRole('button', { name: 'Use Sage avatar' })); await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await userEvent.clear(name); await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(name).toHaveFocus(); expect(screen.getByRole('alert')).toHaveTextContent('Enter a profile name.')
+    await userEvent.type(name, 'Ashley'); expect(screen.getByRole('tab', { name: 'Colours' })).toHaveAttribute('aria-selected', 'true'); await userEvent.click(screen.getByRole('radio', { name: 'Sage' })); await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Ashley' }))
     await userEvent.click(screen.getByRole('button', { name: 'Delete profile' }))
     expect(app.api.state.profiles).toHaveLength(3)
     await userEvent.click(screen.getByRole('button', { name: 'Delete profile' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Edit Ashley' })).toBeNull())
     await userEvent.click(screen.getByRole('button', { name: 'Add profile' }))
-    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Guest'); await userEvent.click(screen.getByRole('button', { name: 'Create profile' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Guest'); await userEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByRole('button', { name: 'Edit Guest' })).toBeInTheDocument()
+  })
+  it('starts a new profile with a picture nobody has, and moves through the pictures by row with the arrow keys', async () => {
+    const app = createSettingsApp(request)
+    app.api.state.profiles[1].avatar_key = 'avatar-fennec'; app.api.state.profiles[2].avatar_key = 'avatar-hoopoe'
+    await app.open('/settings/account')
+    await userEvent.click(await screen.findByRole('button', { name: 'Add profile' }))
+    const pictures = within(screen.getByRole('radiogroup', { name: 'Picture' })).getAllByRole('radio')
+    expect(pictures).toHaveLength(24); expect(pictures[1]).toBeChecked()
+    // jsdom has no layout: six to a row.
+    pictures.forEach((picture, index) => Object.defineProperty(picture, 'offsetTop', { value: Math.floor(index / 6) * 100 }))
+    act(() => pictures[1].focus())
+    for (const [key, index] of [['ArrowDown', 7], ['ArrowRight', 8], ['ArrowUp', 2], ['ArrowUp', 19], ['ArrowDown', 2], ['ArrowLeft', 1], ['ArrowUp', 18], ['ArrowRight', 19]] as const) {
+      await userEvent.keyboard(`{${key}}`)
+      expect(pictures[index]).toBeChecked(); expect(pictures[index]).toHaveFocus()
+    }
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Guest{Enter}')
+    await waitFor(() => expect(app.writes('/api/profiles')).toMatchObject([{ body: { name: 'Guest', avatar_key: 'avatar-mummy' } }]))
+  })
+  it('moves through every colour with up and down when the last row is short', async () => {
+    const app = createSettingsApp(request)
+    app.api.state.profiles[1].avatar_key = 'avatar-1'
+    await app.open('/settings/account')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Ash' }))
+    const colours = within(screen.getByRole('radiogroup', { name: 'Colour' })).getAllByRole('radio')
+    // Four to a row on a phone, so two in the second.
+    colours.forEach((colour, index) => Object.defineProperty(colour, 'offsetTop', { value: Math.floor(index / 4) * 100 }))
+    act(() => colours[0].focus())
+    const visit = async (key: string) => { const seen = []; for (let press = 0; press < 6; press++) { await userEvent.keyboard(`{${key}}`); seen.push(colours.indexOf(document.activeElement as HTMLElement)) } return seen }
+    expect(await visit('ArrowDown')).toEqual([4, 1, 5, 2, 3, 0]); expect(await visit('ArrowUp')).toEqual([3, 2, 5, 1, 4, 0])
+  })
+  it('shows a typed link once it is whole, and asks no other site for a picture on the way', async () => {
+    const app = createSettingsApp(request), asked: string[] = []
+    app.api.state.profiles[1].avatar_key = 'avatar-owl'
+    await app.open('/settings/account')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Ash' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'Your own' }))
+    const seen = new MutationObserver(() => document.querySelectorAll<HTMLImageElement>('[role=dialog] img').forEach(({ src }) => { if (src.includes('invalid') || src.startsWith('https://e')) asked.push(src) }))
+    seen.observe(document.body, { subtree: true, childList: true, attributes: true })
+    await userEvent.type(screen.getByRole('textbox', { name: 'Image link' }), 'https://example.invalid/me.png')
+    await waitFor(() => expect(asked).toContain('https://example.invalid/me.png'))
+    seen.disconnect(); expect(new Set(asked).size).toBe(1)
+    await userEvent.click(screen.getByRole('tab', { name: 'Pictures' })); await userEvent.click(screen.getByRole('radio', { name: 'Sleepy crescent moon' }))
+    expect(screen.getByRole('dialog').querySelector('img')).toHaveAttribute('src', '/avatars/moon.webp')
+  })
+  it('opens on a linked image, asks for a real link, and goes back to a picture when it is emptied', async () => {
+    const app = createSettingsApp(request), url = 'https://example.invalid/me.png'
+    app.api.state.profiles[1].avatar_key = url
+    await app.open('/settings/account')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Ash' }))
+    const own = screen.getByRole('tab', { name: 'Your own' }), link = screen.getByRole('textbox', { name: 'Image link' })
+    expect(own).toHaveAttribute('aria-selected', 'true'); expect(link).toHaveValue(url)
+    await userEvent.clear(link); await userEvent.type(link, 'photo'); await userEvent.click(screen.getByRole('tab', { name: 'Pictures' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a link'); expect(own).toHaveAttribute('aria-selected', 'true'); expect(link).toHaveFocus()
+    await userEvent.clear(link); await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(app.api.state.profiles[1].avatar_key).toBe('avatar-fennec'))
+  })
+  it('keeps a picture this version does not know when only the name changes', async () => {
+    const app = createSettingsApp(request)
+    app.api.state.profiles[1].avatar_key = 'avatar-zebra'
+    await app.open('/settings/account')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Ash' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'ley'); await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(app.api.state.profiles[1]).toMatchObject({ name: 'Ashley', avatar_key: 'avatar-zebra' }))
   })
   it('will not delete the only profile, or add a sixth', async () => {
     const one = createSettingsApp(request, 'empty')
     await one.open('/settings/account')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit Robin' }))
-    expect(screen.getByRole('dialog')).toHaveTextContent('This is your only profile, so it can’t be deleted.')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Delete profile' })).toBeNull()
     resetSettingsApp()
     await createSettingsApp(request, 'crowded').open('/settings/account')
@@ -460,10 +588,6 @@ describe('App and player', () => {
   })
   it('saves device switches at once, with Undo', async () => {
     await createSettingsApp(request).open('/settings/device')
-    await userEvent.click(await screen.findByRole('radio', { name: 'Light' }))
-    expect(useDeviceStore.getState().theme).toBe('light')
-    await undo()
-    expect(useDeviceStore.getState().theme).toBe('system')
     await userEvent.click(await toggle('Ask who’s watching'))
     expect(useDeviceStore.getState().askForProfile).toBe(true)
     fireEvent.keyDown(document.body, { key: 'z', metaKey: true })

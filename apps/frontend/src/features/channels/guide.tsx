@@ -1,6 +1,7 @@
+import { useIsPhone } from '@/hooks/use-media-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Bookmark, Info, Pencil, Play, Plus, RefreshCw, RotateCcw } from 'lucide-react'
-import { useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 
 import { Artwork } from '@/components/artwork'
 import { EmptyState, ErrorState } from '@/components/status'
@@ -12,23 +13,16 @@ import { OptionsMenu } from '@/features/settings/options-menu'
 import { cn } from '@/lib/utils'
 
 import { clockTime, keepChannel, lineup, numberColour, onNow, programmeLine, refreshGuide, somethingElse, toMedia, updateGuide, useGuide, useNow, type Channel, type OpenMedia, type Programme } from './channels'
+import { useSafeProgramme } from './use-safe-programme'
 
 const HALF_HOUR = 1800, MINUTE_WIDTH = 8.2, HOURS = 12
 const left = (seconds: number) => seconds / 60 * MINUTE_WIDTH
 
 type Handlers = { onWatch: (id: string, startOver?: boolean) => void; onEdit: (id?: string) => void; onOpenMedia: OpenMedia }
 
-function usePhone() {
-  return useSyncExternalStore(change => {
-    const query = window.matchMedia?.('(max-width: 800px)')
-    query?.addEventListener('change', change)
-    return () => query?.removeEventListener('change', change)
-  }, () => window.matchMedia?.('(max-width: 800px)').matches ?? false, () => false)
-}
-
 export function GuidePage(handlers: Handlers) {
   const { guide, error, isLoading, isFilling, refresh } = useGuide()
-  const phone = usePhone()
+  const phone = useIsPhone()
   if (error) return <div className="p-6"><ErrorState error={error} onRetry={() => void refresh()} /></div>
   if (isLoading || !guide) return <GuideSkeleton phone={phone} />
   if (!guide.channels.length) return <NoChannels ready={guide.ready} onReady={refresh} onNew={() => handlers.onEdit()} />
@@ -52,7 +46,7 @@ function useChannelActions() {
 
 function Timetable({ channels, ready, note, onWatch, onEdit, onOpenMedia }: Handlers & { channels: Channel[]; ready: boolean; note: ReactNode }) {
   const now = useNow(10)
-  const { keep, swap } = useChannelActions()
+  const { keep, swap } = useChannelActions(), { safe, picture } = useSafeProgramme()
   const [chosen, setChosen] = useState<{ channel: string; item: number } | null>(null)
   const from = Math.floor(now / HALF_HOUR) * HALF_HOUR
   const channel = channels.find(entry => entry.id === chosen?.channel) ?? channels.find(entry => onNow(entry, now)) ?? channels[0]
@@ -83,8 +77,7 @@ function Timetable({ channels, ready, note, onWatch, onEdit, onOpenMedia }: Hand
   return <div className="relative grid min-h-svh grid-rows-[auto_1fr]">
     <section aria-label="Selected programme" className="relative isolate min-h-[min(400px,62svh)] overflow-hidden px-[50px] pt-[min(56px,8svh)] pb-[min(40px,6svh)]">
       <div key={`${channel.id}:${item?.id}`} className="absolute inset-y-0 right-0 -z-10 w-[72%] animate-in fade-in-0 duration-300 motion-reduce:animate-none">
-        {item ? <Artwork eager src={item.art ?? item.media.background} fallback={item.media.poster} className="size-full [&_img]:object-[center_30%]" /> : null}
-        <div className="absolute inset-0 bg-[linear-gradient(90deg,var(--background)_0%,color-mix(in_srgb,var(--background)_55%,transparent)_38%,transparent_75%),linear-gradient(0deg,var(--background)_2%,transparent_55%)]" />
+        {item ? <Artwork eager {...picture(item, true)} className="size-full mask-[linear-gradient(90deg,transparent,rgb(0_0_0/45%)_38%,#000_75%),linear-gradient(0deg,transparent_2%,#000_55%)] mask-intersect [&_img]:object-[center_30%]" /> : null}
       </div>
       <div className="absolute top-8 right-9 flex gap-2.5">
         {channel.kind === 'own' ? <Button variant="secondary" className="shadow-sm" onClick={() => onEdit(channel.id)}><Pencil aria-hidden="true" /> Edit</Button> : null}
@@ -93,7 +86,7 @@ function Timetable({ channels, ready, note, onWatch, onEdit, onOpenMedia }: Hand
       <p className={cn('flex gap-2 text-sm font-medium', numberColour[channel.colour])}><span className="font-semibold tabular-nums">{channel.number}</span>{channel.name}</p>
       {item ? <>
         <h1 className="mt-3 line-clamp-2 max-w-[560px] text-[clamp(2rem,3.6vw,3.6rem)] leading-[1.06] font-semibold tracking-tight">{item.media.name}</h1>
-        <p className="mt-4 line-clamp-2 max-w-[520px] text-[15px] leading-6 text-foreground/80">{describe(channel, item, isOn)}</p>
+        <p className="mt-4 line-clamp-2 max-w-[520px] text-[15px] leading-6 text-foreground/80">{describe(channel, safe(item), isOn)}</p>
         <div className="mt-6 flex flex-wrap gap-2.5">
           {isOn ? <Button size="lg" onClick={() => onWatch(channel.id)}><Play className="fill-current" aria-hidden="true" /> {channel.mode === 'waits' ? channel.position ? 'Resume' : 'Watch' : 'Join now'}</Button> : null}
           {isOn && (channel.mode === 'going' || channel.position) ? <Button size="lg" variant="secondary" onClick={() => onWatch(channel.id, true)}><RotateCcw aria-hidden="true" /> Start over</Button> : null}
@@ -121,7 +114,7 @@ function Timetable({ channels, ready, note, onWatch, onEdit, onOpenMedia }: Hand
               <div className="sticky left-0 z-[15] flex h-full w-[244px] items-center gap-3.5 bg-background pl-[50px]">
                 <span className={cn('min-w-6 text-[26px] font-semibold tabular-nums', numberColour[entry.colour])}>{entry.number}</span><span className="truncate text-[15px]">{entry.name}</span>
               </div>
-              {lineup(entry, now).filter(programme => programme.end > from && programme.start < from + HOURS * 3600).map(programme => <Cell key={programme.id} programme={programme} from={from} now={now} channel={entry}
+              {lineup(entry, now).filter(programme => programme.end > from && programme.start < from + HOURS * 3600).map(programme => <Cell key={programme.id} programme={safe(programme)} from={from} now={now} channel={entry}
                 selected={entry.id === channel.id && programme.id === item?.id} onSelect={() => setChosen({ channel: entry.id, item: programme.id })} onWatch={() => onWatch(entry.id)} />)}
               {!entry.items.length ? <p className="absolute inset-y-0 left-[250px] flex items-center px-4 text-[13px] text-muted-foreground">{entry.pending ? 'Finding episodes…' : 'Nothing to play yet'}</p> : null}
             </div>)}
@@ -154,13 +147,13 @@ function Cell({ programme, channel, from, now, selected, onSelect, onWatch }: { 
     onClick={() => { if (on && wasSelected.current) onWatch(); else onSelect() }}
     className={cn('absolute inset-y-0 overflow-hidden rounded-lg text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
       selected ? 'bg-foreground text-background' : on ? 'bg-foreground/14 hover:bg-foreground/20' : 'bg-foreground/5 hover:bg-foreground/10')} style={{ left: 250 + left(start - from), width }}>
-    {width > 64 ? <span className="relative z-[11] block px-4 [contain:inline-size]"><span className="block truncate text-[15px] font-medium">{programme.media.name}</span><span className={cn('mt-0.5 block truncate text-[13px]', selected ? 'text-background/70' : 'text-muted-foreground')}>{programmeLine(programme)}</span></span> : null}
+    {width > 64 ? <span className="relative z-[11] block px-4 [contain:inline-size]"><span className="block truncate text-[15px] font-medium">{programme.media.name}</span><span className={cn('mt-0.5 block truncate text-[13px]', selected ? 'text-background/70' : on ? 'text-foreground/65' : 'text-muted-foreground')}>{programmeLine(programme)}</span></span> : null}
   </button>
 }
 
 function OnNow({ channels, note, onWatch, onEdit, onOpenMedia }: Handlers & { channels: Channel[]; note: ReactNode }) {
   const now = useNow(10)
-  const { keep, swap } = useChannelActions()
+  const { keep, swap } = useChannelActions(), { picture } = useSafeProgramme()
   const swapping = swap.isPending ? swap.variables.id : undefined
   return <div className="p-[22px]">
     <header className="mb-7 flex items-center justify-between"><h1 className="text-3xl font-semibold tracking-tight">On now</h1><Button variant="secondary" size="icon-lg" className="size-11 rounded-full" aria-label="New channel" onClick={() => onEdit()}><Plus aria-hidden="true" /></Button></header>
@@ -175,7 +168,7 @@ function OnNow({ channels, note, onWatch, onEdit, onOpenMedia }: Handlers & { ch
         return <li key={channel.id} className="flex items-center gap-1">
           <button type="button" disabled={!item} onClick={() => onWatch(channel.id)} className="flex min-w-0 flex-1 items-center gap-3.5 rounded-xl text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
             <span className="relative block aspect-[17/10] w-[36%] max-w-[180px] shrink-0 overflow-hidden rounded-xl">
-              <Artwork src={item?.art ?? item?.media.background} fallback={item?.media.poster} className="size-full" />
+              <Artwork {...item && picture(item)} className="size-full" />
               {item && (channel.mode === 'going' || channel.position) ? <span className="absolute inset-x-2 bottom-2 h-1 overflow-hidden rounded-full bg-white/45"><span className="block h-full bg-primary" style={{ width: `${progress}%` }} /></span> : null}
             </span>
             <span className="grid min-w-0 gap-1">

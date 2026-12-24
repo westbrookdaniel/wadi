@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils'
 import { usePlaybackDefaults } from '@/store/use-playback-defaults'
 
 import { clockTime, joinAt, lineup, moveOn, noSource, numberColour, offline, onNow, programmeLine, toMedia, toTarget, useGuide, useNow, type Channel, type OpenMedia, type Programme } from './channels'
+import { useSafeProgramme } from './use-safe-programme'
 import { forgetRemembered, readOpened, readRemembered, saveOpened, type Opened, type Showing } from './opened-channel'
 import { useChannelSurfing } from './use-channel-surfing'
 import { markWatched } from './use-programme-reports'
@@ -78,7 +79,7 @@ export function ExternalChannel({ id, startOver, asked, preferences, onTuned, on
   /** What the main button goes back to. */
   const again = record && !pending && (!over || waits) ? record : null
 
-  const target = item && toTarget(item)
+  const { safe, picture } = useSafeProgramme(), target = item && toTarget(safe(item)), line = item && programmeLine(safe(item))
   const streams = useStreams(target?.mediaType ?? '', target?.videoId ?? target?.mediaId ?? '', ready && Boolean(target) && (phase === 'finding' || sourcesOpen))
   const { pick } = useSourcePick(streams, target)
   const missing = (phase === 'nothing' || phase === 'offline') && Boolean(pending)
@@ -212,7 +213,7 @@ export function ExternalChannel({ id, startOver, asked, preferences, onTuned, on
   const choose = <Choice key="source" icon={<Layers />} label="Choose a source" onClick={openSources} />
 
   return <div ref={root} className="channel-screen" onKeyDown={event => { if (event.key === 'Enter' && event.repeat) event.preventDefault() }}>
-    {item ? <Artwork eager key={item.id} src={item.art ?? item.media.background} fallback={item.media.poster} className="channel-art" /> : null}
+    {item ? <Artwork eager key={item.id} {...picture(item, true)} className="channel-art" /> : null}
     <div className="channel-top player-top-controls">
       <RoundButton label="Back to the guide" onClick={onBack}><ArrowLeft aria-hidden="true" /></RoundButton>
       {item ? <span className="flex gap-2.5"><RoundButton label="Details" onClick={() => onOpenMedia(toMedia(item.media), item.video)}><Info aria-hidden="true" /></RoundButton><RoundButton label="Sources" onClick={openSources}><Layers aria-hidden="true" /></RoundButton></span> : null}
@@ -221,7 +222,7 @@ export function ExternalChannel({ id, startOver, asked, preferences, onTuned, on
       {channel ? <p className={cn('text-sm font-semibold', numberColour[channel.colour])}><span className="mr-2 tabular-nums">{channel.number}</span>{channel.name}</p> : null}
       {channel && showing && item ? <>
         <h1>{item.media.name}</h1>
-        {programmeLine(item) ? <p className="line-clamp-2 text-sm text-muted-foreground">{programmeLine(item)}</p> : null}
+        {line ? <p className="line-clamp-2 text-sm text-muted-foreground">{line}</p> : null}
         <Progress channel={channel} showing={showing} opened={busy || copying ? null : again} asking={asking} now={now} />
         {!problem && !copying && place >= 60 && !startsPartway(preferences) ? <p className="channel-note">Skip to <strong className="tabular-nums">{formatTimestamp(place)}</strong> in {playerName}.</p> : null}
         {problem ? <p role="alert" className="channel-note">{problem}</p> : null}
@@ -264,7 +265,7 @@ function Progress({ channel, showing: { item, live }, opened, asking, now }: { c
 }
 
 function Channels({ channels, tunedId, highlighted, now, onChoose }: { channels: Channel[]; tunedId: string; highlighted: string; now: number; onChoose: (id: string) => void }) {
-  const list = useRef<HTMLUListElement>(null), before = useRef(highlighted), any = channels.length > 0
+  const list = useRef<HTMLUListElement>(null), before = useRef(highlighted), any = channels.length > 0, { picture } = useSafeProgramme()
   useEffect(() => {
     const row = [...list.current?.querySelectorAll<HTMLElement>('[data-channel]') ?? []].find(entry => entry.dataset.channel === highlighted)
     if (!list.current || !row) return
@@ -281,7 +282,7 @@ function Channels({ channels, tunedId, highlighted, now, onChoose }: { channels:
       const item = channel.mode === 'waits' ? channel.items[0] : onNow(channel, now), tuned = channel.id === tunedId
       return <li key={channel.id}><button type="button" data-channel={channel.id} data-highlighted={channel.id === highlighted || undefined} aria-current={tuned ? 'true' : undefined} onClick={() => onChoose(channel.id)}>
         <span className="text-right text-lg font-semibold tabular-nums">{channel.number}</span>
-        <span aria-hidden="true" className="contents"><Artwork src={item?.art ?? item?.media.background} fallback={item?.media.poster} className="h-[38px] w-[62px] rounded-[7px]" /></span>
+        <span aria-hidden="true" className="contents"><Artwork {...item && picture(item)} className="h-[38px] w-[62px] rounded-[7px]" /></span>
         <span className="min-w-0"><span className="block truncate text-[15px] font-medium">{item?.media.name ?? 'Nothing on'}</span><span className="block truncate text-[13px] text-muted-foreground">{channel.name}{item && !tuned && channel.mode === 'going' ? `, until ${clockTime(item.end)}` : ''}</span></span>
       </button></li>
     })}</ul>

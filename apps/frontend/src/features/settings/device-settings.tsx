@@ -8,26 +8,22 @@ import { useDesktopUpdate } from '@/hooks/use-desktop-update'
 import { TYPING_DELAY, useAutosave } from '@/lib/autosave'
 import { desktopBridge, type DesktopBridge } from '@/lib/desktop'
 import { useDeviceStore } from '@/store/device-store'
-import { ActionButton, Choices, PageHeader, Section, SettingRow, Switch, TextControl, ValueSelect } from './controls'
+import { changeWithUndo } from './change-with-undo'
+import { ActionButton, PageHeader, Section, SettingRow, Switch, TextControl, ValueSelect } from './controls'
 
 const onMac = () => /Mac/.test(navigator.platform)
 
 export function DeviceSettings() {
   const device = useDeviceStore(), desktop = desktopBridge()
   const here = desktop ? onMac() ? 'this Mac' : 'this computer' : 'this browser'
-  const set = <T,>(previous: T, next: T, apply: (value: T) => void) => { if (previous === next) return; apply(next); toastSaved(() => apply(previous)) }
   return <>
     <PageHeader title="App and player" help={`Only changes ${here}.`} />
-    <Section id="appearance">
-      <Choices label="Appearance" value={device.theme} onChange={theme => set(device.theme, theme, device.setTheme)} className="grid grid-cols-3 gap-3" itemClassName="settings-card font-medium"
-        options={([['system', 'Match system'], ['light', 'Light'], ['dark', 'Dark']] as const).map(([value, label]) => ({ value, label, content: <><span className="h-[92px] grid-cols-2">{[value === 'dark', value !== 'light'].map((dark, index) => <span key={index} className={`grid content-start gap-2 p-3 ${dark ? 'bg-[#0c0e12]' : 'bg-white'}`}><span className={`h-6 rounded-md ${dark ? 'bg-[#292e38]' : 'bg-[#e4e0dd]'}`} /><span className={`h-1.5 w-2/3 rounded-full ${dark ? 'bg-[#292e38]' : 'bg-[#e4e0dd]'}`} /></span>)}</span><span>{label}</span></> }))} />
-    </Section>
     <Section>
       <PlayVideosIn />
-      <SettingRow id="ask-profile" help="Every time Wadi opens"><Switch checked={device.askForProfile} onChange={value => set(device.askForProfile, value, device.setAskForProfile)} /></SettingRow>
+      <SettingRow id="ask-profile" help="Every time Wadi opens"><Switch checked={device.askForProfile} onChange={value => changeWithUndo(device.askForProfile, value, device.setAskForProfile)} /></SettingRow>
       {desktop ? <StartFullscreen desktop={desktop} /> : null}
-      {desktop ? <SettingRow id="conversion" help={`Plays more formats, but works ${onMac() ? 'your Mac' : 'your computer'} harder. Without it, some videos may not play.`}><Switch checked={device.conversionEnabled} onChange={value => set(device.conversionEnabled, value, device.setConversionEnabled)} /></SettingRow> : null}
-      <SettingRow id="placeholder-clips" help="Counts a source as failed when it plays a very short notice instead of the video. Turn this off if a real short video won’t play."><Switch checked={device.detectPlaceholderClips} onChange={value => set(device.detectPlaceholderClips, value, device.setDetectPlaceholderClips)} /></SettingRow>
+      {desktop ? <SettingRow id="conversion" help={`Plays more formats, but works ${onMac() ? 'your Mac' : 'your computer'} harder. Without it, some videos may not play.`}><Switch checked={device.conversionEnabled} onChange={value => changeWithUndo(device.conversionEnabled, value, device.setConversionEnabled)} /></SettingRow> : null}
+      <SettingRow id="placeholder-clips" help="Counts a source as failed when it plays a very short notice instead of the video. Turn this off if a real short video won’t play."><Switch checked={device.detectPlaceholderClips} onChange={value => changeWithUndo(device.detectPlaceholderClips, value, device.setDetectPlaceholderClips)} /></SettingRow>
       {desktop ? <Updates desktop={desktop} /> : null}
     </Section>
   </>

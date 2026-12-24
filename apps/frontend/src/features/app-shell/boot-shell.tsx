@@ -1,6 +1,8 @@
 import { HomeSkeleton } from '@/components/status'
 import { appBackground, appNavigation, appNavigationItem, appNavigationList, appPage, pagePadding } from '@/lib/styles'
 import { cn } from '@/lib/utils'
+import { themeScript } from '@/lib/look'
+import { pictureFile, profileColours, profilePictures, unknownColour } from '../../../shared/avatars.js'
 import { navItems } from './nav-items'
 
 /**
@@ -12,7 +14,7 @@ export function BootShell() {
   return <><div data-boot-player className="fixed inset-0 bg-[#0c0e12]" /><div data-boot-shell className={cn('min-h-svh', appBackground)}>
     <div className={appNavigation}>
       <nav className={appNavigationList} aria-hidden="true">
-        {navItems.map(({ path, icon: Icon }) => <span key={path} data-boot-path={path} className={cn('inline-flex items-center justify-center', appNavigationItem)}><Icon /></span>)}
+        {navItems.map(({ path, icon: Icon }) => <span key={path} data-boot-path={path} className={cn('relative inline-flex items-center justify-center', appNavigationItem)}><Icon />{path === '/settings' ? <span className="absolute grid size-7 place-items-center rounded-full text-sm font-semibold text-white before:content-[var(--boot-letter)]" style={{ background: 'var(--boot-picture)' }} /> : null}</span>)}
       </nav>
     </div>
     <main className={cn(appPage, pagePadding)} aria-busy="true" aria-label="Opening Wadi"><div data-boot-home><HomeSkeleton /></div></main>
@@ -21,15 +23,14 @@ export function BootShell() {
 
 /**
  * Runs before the first paint: applies the saved theme, and shows the frame when a session and
- * profile are saved, or the sign-in pages' dark background without a session. It reads only whether they exist.
+ * profile are saved, or the sign-in pages' dark background without a session. It reads only whether they exist,
+ * and from the last visit how the profile looks, for the frame to show it in place of the icon as ProfileAvatar will.
  * It also goes back to the channel that was playing in another app when the phone closed Wadi, with Home
  * behind it. That is done here because Next puts back any address changed after it has started. Keep it in
- * step with app-store, device-store, playback-settings, opened-channel and back.
+ * step with app-store, device-store, playback-settings, opened-channel, last-visit and back.
  */
-export const bootScript = `(function(){try{
+export const bootScript = `${themeScript};(function(){try{
 var root=document.documentElement,store=localStorage,device=(JSON.parse(store.getItem('wadi.device')||'{}').state)||{};
-var dark=device.theme==='dark'||device.theme!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches;
-root.classList.toggle('dark',dark);root.style.colorScheme=dark?'dark':'light';
 var token=store.getItem('wadi.auth.token'),path=location.pathname,playback=/[?&]playback=([^&]+)/.exec(location.search);
 var profile=store.getItem('wadi.auth.profile_id'),home=path==='/'||path==='/home';
 if(!token)root.dataset.boot='auth';
@@ -38,7 +39,15 @@ if(home&&returns(profile))return;
 if(device.askForProfile&&sessionStorage.getItem('wadi.profile.selected_token')!==token)return;
 if(playback){if(sessionStorage.getItem('wadi.playback.'+profile+'.'+playback[1]))root.dataset.boot='player';return}
 if(/^\\/(|home|search|watchlists|discover|movies|series|settings.*|media\\/.*)$/.test(path))root.dataset.boot=home?'home':'app';
+if(root.dataset.boot)picture(profile);
 }catch(e){}
+function picture(profile){try{
+var visit=JSON.parse(store.getItem('wadi.last-visit'));if(visit.profileId!==profile)return;
+var own=visit.entries.find(function(entry){return entry[0][0]==='profiles'})[2].find(function(item){return item.id===profile});
+var shown=${JSON.stringify(Object.fromEntries(profilePictures.map(({ key, color }) => [key, `${color} url(${pictureFile(key)}) center/cover`])))}[own.avatar_key];
+root.style.setProperty('--boot-picture',shown||own.theme_color||${JSON.stringify(Object.fromEntries(profileColours.map(({ key, color }) => [key, color])))}[own.avatar_key]||'${unknownColour}');
+if(!shown&&!/^https?:/.test(own.avatar_key))root.style.setProperty('--boot-letter',JSON.stringify((Array.from(own.name.trim())[0]||'?').toUpperCase()));
+}catch(e){}}
 function returns(profile){try{
 var last=JSON.parse(localStorage.getItem('wadi.last-channel')),now=Date.now()/1000,action=JSON.parse(localStorage.getItem('wadi.device.playback.v1')).stream_action;
 if(last.profile!==profile||!last.channel||last.at>now||!(last.keep>now)||action!=='external'&&action!=='copy'||sessionStorage.getItem('wadi.channel.'+profile))return false;
