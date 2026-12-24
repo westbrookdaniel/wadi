@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { MediaPreview, WatchState } from '@/api/types'
@@ -30,9 +31,14 @@ function answer({ watch = [], episodes, addons = [] }: { watch?: WatchState[] | 
   })
 }
 type Props = Partial<Parameters<typeof SeriesDetailPage>[0]>
+/** Holds what is chosen, as the page's address does. */
+function Address(props: Parameters<typeof SeriesDetailPage>[0]) {
+  const [chosen, setChosen] = useState<Partial<Props>>({})
+  return <SeriesDetailPage {...props} {...chosen} onSelectionChange={next => { props.onSelectionChange?.(next); setChosen({ preferredSeason: seasonToSearchParam(next.season), preferredVideoId: next.episodeId }) }} />
+}
 function open(props: Props = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const page = (more: Props = {}) => <QueryClientProvider client={client}><SeriesDetailPage media={show()} onBack={() => {}} onPlay={() => {}} {...props} {...more} /></QueryClientProvider>
+  const page = (more: Props = {}) => <QueryClientProvider client={client}><Address media={show()} onBack={() => {}} onPlay={() => {}} {...props} {...more} /></QueryClientProvider>
   const view = render(page())
   return { ...view, again: (more: Props) => view.rerender(page(more)) }
 }

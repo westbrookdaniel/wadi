@@ -2,7 +2,7 @@ import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ComponentProps } from 'react'
+import { useState, type ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useAutoPlayback } from '@/store/auto-playback'
@@ -18,7 +18,10 @@ vi.mock('@/api/client', () => ({ apiRequest: (...args: unknown[]) => request(...
 const streams = [{ title: '1080p Synthetic A', url: 'https://example.invalid/a.webm' }, { title: '720p Synthetic B', url: 'https://example.invalid/b.webm' }]
 const movie: MediaPreview = { type: 'movie', id: 'film-a', name: 'Synthetic film', description: 'A generated test film', raw: {} }
 const series: MediaPreview = { type: 'series', id: 'show-a', name: 'Synthetic show', raw: { videos: [{ id: 'episode-a', title: 'Pilot', season: 1, episode: 1 }, { id: 'episode-b', title: 'Second', season: 1, episode: 2 }] } }
-const Page = (props: Omit<ComponentProps<typeof MediaDetailPage>, 'onOpenMedia' | 'onMakeChannel'>) => <TooltipProvider><MediaDetailPage {...props} onOpenMedia={() => {}} onMakeChannel={() => {}} /></TooltipProvider>
+function Page(props: Omit<ComponentProps<typeof MediaDetailPage>, 'onOpenMedia' | 'onMakeChannel'>) {
+  const [episode, setEpisode] = useState<string | null>()
+  return <TooltipProvider><MediaDetailPage {...props} preferredVideoId={episode} onSeriesSelectionChange={next => setEpisode(next.episodeId)} onOpenMedia={() => {}} onMakeChannel={() => {}} /></TooltipProvider>
+}
 function client() { return new QueryClient({ defaultOptions: { queries: { retry: false } } }) }
 const response = (data = streams) => ({ responses: [{ addon_id: 'synthetic', response: { streams: data } }], items: [{ id: 'synthetic', manifest: { name: 'Synthetic', resources: ['stream'], types: ['movie', 'series'] } }] })
 // The viewer never scrolls down to what is like the title.

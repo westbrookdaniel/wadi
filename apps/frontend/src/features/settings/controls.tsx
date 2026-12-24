@@ -1,10 +1,11 @@
 import { createContext, useContext, useId, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ChevronDown, ChevronRight, RotateCcw } from 'lucide-react'
-import { Link } from '@tanstack/react-router'
+import { Link, useRouter } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TYPING_DELAY } from '@/lib/autosave'
+import { leave } from '@/lib/back'
 import { cn } from '@/lib/utils'
 import { settings, type SettingId } from './settings-index'
 import { useReveal } from './settings-target'
@@ -15,9 +16,10 @@ const RowContext = createContext<RowInfo>({ id: '', label: '' })
 type Back = { to: '/settings' | '/settings/playback' | '/settings/subtitles'; label: string; phoneOnly?: boolean }
 const toSettings: Back = { to: '/settings', label: 'Settings', phoneOnly: true }
 export function PageHeader({ title, back = toSettings, help, action }: { title: string; back?: Back | null; help?: ReactNode; action?: ReactNode }) {
+  const router = useRouter()
   return <header className="mb-7 grid gap-1.5">
     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-3">
-      {back ? <Link to={back.to} aria-label={`Back to ${back.label}`} className={cn('-ml-2 grid size-9 shrink-0 place-items-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring', back.phoneOnly && 'min-[801px]:hidden')}><ArrowLeft className="size-5" aria-hidden="true" /></Link> : null}
+      {back ? <Link to={back.to} onClick={event => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); leave(router, back.to) }} aria-label={`Back to ${back.label}`} className={cn('-ml-2 grid size-9 shrink-0 place-items-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring', back.phoneOnly && 'min-[801px]:hidden')}><ArrowLeft className="size-5" aria-hidden="true" /></Link> : null}
       <h1 className="mr-auto min-w-0 text-[30px] leading-tight font-semibold tracking-[-0.03em]">{title}</h1>
       {action}
     </div>
