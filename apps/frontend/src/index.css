@@ -636,6 +636,9 @@ section:not(:has(.source-fold)) + section > .source-fold { margin-top: 1.25rem; 
 /* Skip buttons, the next episode and notices move beside it as well. */
 .player-viewport[data-panel-open] > :not(video, canvas, .player-chrome, .player-captions, .player-waiting, .failed-screen) { max-width: calc(100vw - var(--player-side)); margin-right: var(--player-side); }
 .player-viewport[data-panel-open] > [aria-label="Up next"] { max-width: calc(100vw - var(--player-side) - 3rem); }
+/* So do messages, which never cover the player's buttons. Over a sheet they are at the top. */
+:root:has(.player-viewport):not(:has([data-sheet])) [data-toasts] { bottom: calc(8rem + env(safe-area-inset-bottom)); }
+:root:has(.player-viewport[data-panel-open]):not(:has([data-sheet])) [data-toasts] { right: calc(var(--source-side) + 1.25rem); }
 /* On a small screen they leave no room beside the controls, so it goes over the end of the list. */
 [data-over-sources] { right: max(.5rem, env(safe-area-inset-right)); bottom: max(.5rem, env(safe-area-inset-bottom)); width: calc(var(--source-side) - 1rem); }
 :root:has([data-over-sources]) .player-panel { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
