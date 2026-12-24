@@ -396,6 +396,20 @@ describe('Account', () => {
     const visit = async (key: string) => { const seen = []; for (let press = 0; press < 6; press++) { await userEvent.keyboard(`{${key}}`); seen.push(colours.indexOf(document.activeElement as HTMLElement)) } return seen }
     expect(await visit('ArrowDown')).toEqual([4, 1, 5, 2, 3, 0]); expect(await visit('ArrowUp')).toEqual([3, 2, 5, 1, 4, 0])
   })
+  it('shows a typed link once it is whole, and asks no other site for a picture on the way', async () => {
+    const app = createSettingsApp(request), asked: string[] = []
+    app.api.state.profiles[1].avatar_key = 'avatar-owl'
+    await app.open('/settings/account')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Ash' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'Your own' }))
+    const seen = new MutationObserver(() => document.querySelectorAll<HTMLImageElement>('[role=dialog] img').forEach(({ src }) => { if (src.includes('invalid') || src.startsWith('https://e')) asked.push(src) }))
+    seen.observe(document.body, { subtree: true, childList: true, attributes: true })
+    await userEvent.type(screen.getByRole('textbox', { name: 'Image link' }), 'https://example.invalid/me.png')
+    await waitFor(() => expect(asked).toContain('https://example.invalid/me.png'))
+    seen.disconnect(); expect(new Set(asked).size).toBe(1)
+    await userEvent.click(screen.getByRole('tab', { name: 'Pictures' })); await userEvent.click(screen.getByRole('radio', { name: 'Sleepy crescent moon' }))
+    expect(screen.getByRole('dialog').querySelector('img')).toHaveAttribute('src', '/avatars/moon.webp')
+  })
   it('opens on a linked image, asks for a real link, and goes back to a picture when it is emptied', async () => {
     const app = createSettingsApp(request), url = 'https://example.invalid/me.png'
     app.api.state.profiles[1].avatar_key = url
