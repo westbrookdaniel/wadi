@@ -3,7 +3,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { WatchDataError, WatchedButton } from './watch-state'
 import { useWatchToggle } from './use-watch-toggle'
 import { Artwork } from '@/components/artwork'
-import { uniqueSeasons, defaultSeason, seasonValue, parseSeasonValue, seasonLabel } from './episode-labels'
+import { uniqueSeasons, defaultSeason, parseSeasonValue, seasonLabel } from './episode-labels'
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -20,10 +20,10 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { bottomPagePadding, mutedText } from "@/lib/styles";
-import { cn } from "@/lib/utils";
+import { cn, stringValue } from "@/lib/utils";
 
 import { useAppStore } from '@/store/app-store'
-import { readLastSeason, saveLastSeason, formatEpisodeReleaseDate } from './series-url-state'
+import { readLastSeason, saveLastSeason, formatEpisodeReleaseDate, seasonToSearchParam } from './series-url-state'
 import { DetailShell } from "./detail-shell";
 import { SourceList, SourcesHeading } from "./source-list";
 import type { Episode, PlaybackTarget, PlayableStream } from "./types";
@@ -251,7 +251,7 @@ function EpisodeSelector({
           <ChevronLeft aria-hidden="true" />
         </Button>
         <Select
-          value={seasonValue(selectedSeason)}
+          value={seasonToSearchParam(selectedSeason)}
           onValueChange={(value) => onSeasonChange(parseSeasonValue(value))}
         >
           <SelectTrigger className="w-full" aria-label="Season">
@@ -259,7 +259,7 @@ function EpisodeSelector({
           </SelectTrigger>
           <SelectContent>
             {seasons.map((season) => (
-              <SelectItem key={seasonValue(season)} value={seasonValue(season)}>
+              <SelectItem key={seasonToSearchParam(season)} value={seasonToSearchParam(season)}>
                 {seasonLabel(season)}
               </SelectItem>
             ))}
@@ -403,10 +403,6 @@ function parseEpisodes(raw: Record<string, unknown>): Episode[] {
       thumbnail: stringValue(video.thumbnail) ?? stringValue(video.poster),
     };
   });
-}
-
-function stringValue(value: unknown) {
-  return typeof value === "string" && value.trim() ? value : undefined;
 }
 
 function numberValue(value: unknown) {

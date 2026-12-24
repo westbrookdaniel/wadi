@@ -9,8 +9,11 @@ const historySchema = z.object({ reliability: z.record(z.string(), resultSchema)
 type History = z.infer<typeof historySchema>
 const empty: History = { reliability: {}, families: {}, familyChoices: {} }
 
+/** Older results say nothing about a provider now. */
+export const resultLifetime = 7 * 86400000
+
 // Persist provider-level results only, never private stream URLs or filenames.
-export function sourceProviderKey(stream: PlayableStream) {
+function sourceProviderKey(stream: PlayableStream) {
   if (stream.addon_id) return stream.addon_id
   try { return new URL(stream.url ?? '').hostname } catch { return 'unknown' }
 }
@@ -40,7 +43,7 @@ export const useSourceHistory = create(persist<History & {
   record: (profile, stream, success) => set(state => {
     const key = reliabilityKey(profile, stream)
     const prior = state.reliability[key]
-    const recent = prior && Date.now() - prior.updatedAt < 7 * 86400000 ? prior : { successes: 0, failures: 0 }
+    const recent = prior && Date.now() - prior.updatedAt < resultLifetime ? prior : { successes: 0, failures: 0 }
     return { reliability: bounded(state.reliability, key, { successes: Math.min(10, recent.successes + Number(success)), failures: Math.min(10, recent.failures + Number(!success)), updatedAt: Date.now() }) }
   }),
   rememberFamily: (profile, target, stream) => set(state => {

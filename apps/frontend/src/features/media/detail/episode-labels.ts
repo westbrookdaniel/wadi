@@ -34,13 +34,6 @@ export function defaultSeason(seasons: Array<number | null>) {
   return seasons[0] ?? null;
 }
 
-export function seasonValue(season: number | null) {
-  if (season === 0) {
-    return "special";
-  }
-  return season === null ? "extras" : String(season);
-}
-
 export function parseSeasonValue(value: string) {
   if (value === "special") {
     return 0;
@@ -58,17 +51,3 @@ export function seasonLabel(season: number | null) {
   }
   return season === null ? "Extras" : `Season ${season}`;
 }
-
-export function episodeLabel(
-  episode: Pick<Episode, "season" | "episode" | "released">,
-) {
-  const parts = [
-    episode.season === null || episode.season === 0
-      ? undefined
-      : `S${episode.season}`,
-    episode.episode === null ? undefined : `E${episode.episode}`,
-    episode.released?.slice(0, 10),
-  ].filter(Boolean);
-  return parts.length ? parts.join(" • ") : "Episode";
-}
-

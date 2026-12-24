@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useAppStore } from '@/store/app-store'
-import { useSourceHistory, reliabilityKey, seasonKey } from '@/store/source-history'
+import { useSourceHistory, reliabilityKey, resultLifetime, seasonKey } from '@/store/source-history'
 import { desktopBridge } from '@/lib/desktop'
 import type { PlaybackTarget, PlayableStream } from './types'
 import type { RankingContext } from './auto-pick'
@@ -18,7 +18,7 @@ export function useSourceRanking(target?: PlaybackTarget): RankingContext {
     bingeGroup: family,
     reliability: (stream: PlayableStream) => {
       const result = reliability[reliabilityKey(profile, stream)]
-      if (!result || Date.now() - result.updatedAt > 7 * 86400000) return 0
+      if (!result || Date.now() - result.updatedAt > resultLifetime) return 0
       return Math.max(-30, Math.min(20, result.successes * 4 - result.failures * 10))
     },
   }), [family, choice, profile, reliability])

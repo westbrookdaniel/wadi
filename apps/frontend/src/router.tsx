@@ -31,6 +31,7 @@ import { discoverSearchSchema, type DiscoverSearch } from '@/features/catalog/di
 import { forgetRemembered } from '@/features/channels/opened-channel'
 import { HomePage } from '@/features/catalog/home-page'
 import { DetailShellSkeleton } from '@/features/media/detail/detail-skeleton'
+import { metasIn } from '@/features/catalog/media-preview'
 import { StreamPlaybackPage } from '@/features/media/detail/stream-playback-page'
 import type { PlaybackTarget, PlayableStream } from '@/features/media/detail'
 import {
@@ -40,6 +41,7 @@ import {
 } from '@/features/media/detail/series-url-state'
 import { WatchlistAddButton } from '@/features/watchlists/watchlist-add-button'
 import { lazyPage } from '@/lib/lazy-page'
+import { stringValue } from '@/lib/utils'
 import { useAppStore } from '@/store/app-store'
 
 // Home, sign-in and the app frame load first. These follow while the browser is idle.
@@ -192,11 +194,11 @@ const mediaRoute = createRoute({
   path: '/media/$type/$id',
   validateSearch: (search: Record<string, unknown>): { playback?: string; videoId?: string; episode?: string; season?: string; from?: string; manual?: boolean } => ({
     manual: search.manual === true ? true : undefined,
-    playback: stringSearchParam(search.playback),
-    videoId: stringSearchParam(search.videoId),
-    episode: stringSearchParam(search.episode),
-    season: stringSearchParam(search.season),
-    from: stringSearchParam(search.from),
+    playback: stringValue(search.playback),
+    videoId: stringValue(search.videoId),
+    episode: stringValue(search.episode),
+    season: stringValue(search.season),
+    from: stringValue(search.from),
   }),
   component: MediaRoute,
 })
@@ -351,7 +353,7 @@ function MediaRoute() {
   const backPath = browsePath(from?.split('?')[0])
   const fromSearch: Record<string, unknown> = from?.includes('?') ? defaultParseSearch(from.slice(from.indexOf('?'))) : {}
   const backSearch = backPath === '/discover' ? discoverSearchSchema.parse(fromSearch) : undefined
-  const watching = from?.startsWith('/channels/watch?') ? stringSearchParam(fromSearch.channel) : undefined
+  const watching = from?.startsWith('/channels/watch?') ? stringValue(fromSearch.channel) : undefined
   const goBack = () => watching ? navigate({ to: '/channels/$', params: { _splat: 'watch' }, search: { channel: watching } }) : navigate({ to: backPath, search: backSearch })
 
   const detailSkeleton = <DetailShellSkeleton onBack={goBack} />
@@ -458,40 +460,11 @@ function mediaPreviewFromParams(type: string, id: string): MediaPreview {
 }
 
 function mediaPreviewFromMeta(media: MediaPreview, data: unknown): MediaPreview | null {
-  const responses =
-    data && typeof data === 'object' && 'responses' in data && Array.isArray(data.responses)
-      ? data.responses
-      : []
-
-  for (const response of responses) {
-    if (!response || typeof response !== 'object') {
-      continue
-    }
-
-    const body = 'response' in response ? response.response : null
-    const meta =
-      body && typeof body === 'object' && 'meta' in body && body.meta && typeof body.meta === 'object'
-        ? (body.meta as Record<string, unknown>)
-        : null
-
-    if (!meta) {
-      continue
-    }
-
-    const metaId = stringValue(meta.id)
-    const metaType = stringValue(meta.type)
-    if (metaId && metaId !== media.id) {
-      continue
-    }
-    if (metaType && metaType !== media.type) {
-      continue
-    }
-
+  for (const meta of metasIn(data)) {
+    const metaId = stringValue(meta.id), metaType = stringValue(meta.type)
+    if (metaId && metaId !== media.id || metaType && metaType !== media.type) continue
     const name = stringValue(meta.name) ?? stringValue(meta.title) ?? media.name
-    if (!name) {
-      continue
-    }
-
+    if (!name) continue
     return {
       id: metaId ?? media.id,
       type: metaType ?? media.type,
@@ -502,7 +475,6 @@ function mediaPreviewFromMeta(media: MediaPreview, data: unknown): MediaPreview 
       raw: meta,
     }
   }
-
   return null
 }
 
@@ -515,12 +487,4 @@ function browsePath(path: string | undefined): NavPath {
     path === '/settings'
     ? path
     : '/home'
-}
-
-function stringSearchParam(value: unknown) {
-  return typeof value === 'string' && value.trim() ? value : undefined
-}
-
-function stringValue(value: unknown) {
-  return typeof value === 'string' && value.trim() ? value : undefined
 }
