@@ -172,7 +172,7 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
 
   const controls = useControlsVisible()
   const onTogglePlay = () => { setUpNext(null); player.toggle() }
-  const onSeek = (seconds: number) => { setUpNext(null); void player.seek(seconds, true) }
+  const onSeek = (seconds: number) => { setUpNext(null); void player.seek(seconds) }
   const onChangeSpeed = (speed: number) => { updatePlaybackState({ playbackSpeed: speed }); setPlaybackSpeed(speed) }
   const leave = () => { saveProgress(state.currentTime, state.duration); onBack() }
   const startNext = () => { if (upNext) episodeChange.start(upNext.episode); setUpNext(null) }

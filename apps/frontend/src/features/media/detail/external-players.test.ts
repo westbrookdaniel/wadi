@@ -37,6 +37,7 @@ describe('where another player starts', () => {
   it('adds nothing to a link of your own, and has none for a playlist', () => {
     const own = preferences('custom', 'myplayer://play?url={url}')
     expect(externalPlayerLink(source, own, 1930)).toBe(`myplayer://play?url=${encoded}`)
+    expect(externalPlayerLink(source, preferences('custom', 'vlc://'))).toBeNull()
     expect([startsPartway(own), startsPartway(preferences('m3u')), link('m3u', 1930)]).toEqual([false, false, null])
   })
   it('gives the desktop app only links that it opens without asking', async () => {

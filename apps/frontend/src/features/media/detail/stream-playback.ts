@@ -21,24 +21,6 @@ export function getStreamUrl(
   return infoHash ? `magnet:?xt=urn:btih:${encodeURIComponent(infoHash)}` : null
 }
 
-export function buildExternalPlayerUrl(
-  streamUrl: string,
-  template = DEFAULT_EXTERNAL_PLAYER_TEMPLATE,
-) {
-  const normalizedTemplate = template.trim()
-  const scheme = normalizedTemplate.match(/^([a-z][a-z\d+.-]*):/i)?.[1]?.toLowerCase()
-  if (
-    !normalizedTemplate ||
-    !normalizedTemplate.includes('{url}') ||
-    !scheme ||
-    ['data', 'javascript', 'vbscript'].includes(scheme)
-  ) {
-    return null
-  }
-
-  return normalizedTemplate.replaceAll('{url}', encodeURIComponent(streamUrl))
-}
-
 export function normalizePlaybackPreferences(
   preferences?: Partial<PlaybackPreferences> | null,
 ): PlaybackPreferences {

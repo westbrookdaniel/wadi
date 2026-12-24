@@ -38,7 +38,7 @@ function save(key: string, value: unknown) {
     pending.delete(key)
   } catch { pending.add(key) }
 }
-export const playbackKey = 'wadi.device.playback.v1'
+const playbackKey = 'wadi.device.playback.v1'
 /** Null until this device has a choice of its own. */
 export const storedPlayback = () => playbackSchema.safeParse(read(playbackKey)).data ?? null
 export async function devicePlayback(loadLegacy: () => Promise<PlaybackPreferences>) {

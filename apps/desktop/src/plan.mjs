@@ -9,7 +9,7 @@ const says = (stream, flag, pattern) => Boolean(stream.disposition?.[flag]) || p
 const audioKind = stream => says(stream, 'comment', /\bcommentary\b/i) ? 'commentary'
   : says(stream, 'visual_impaired', /\b(audio descri\w*|descriptive|described|visually impaired)\b/i) ? 'description' : null;
 
-export function pickAudio(tracks, { audio, audioLanguage } = {}) {
+function pickAudio(tracks, { audio, audioLanguage } = {}) {
   const chosen = tracks.find(track => String(track.index) === audio);
   if (chosen) return chosen;
   // Best first: the viewer's language, then the file's own default, and commentary only as a last resort.

@@ -5,7 +5,7 @@ import type {
   UserList,
 } from '@/api/types'
 
-export type BrowseRowKind = 'catalog' | 'watchlist' | 'continue' | 'new-episodes'
+type BrowseRowKind = 'catalog' | 'watchlist' | 'continue' | 'new-episodes'
 
 export type BrowseRowCandidate = {
   key: string
@@ -48,7 +48,7 @@ export function normalizeBrowseLayoutPage(page: Partial<BrowseLayoutPage> | null
   }
 }
 
-export function dedupeRowKeys(values: string[]): string[] {
+function dedupeRowKeys(values: string[]): string[] {
   const seen = new Set<string>()
   const normalized: string[] = []
   for (const value of values) {
@@ -66,7 +66,7 @@ export function catalogRowKey(entry: CatalogEntry): string {
   return `catalog:${entry.addon_id}:${entry.catalog.type}:${entry.catalog.id}`
 }
 
-export function watchlistRowKey(listId: string): string {
+function watchlistRowKey(listId: string): string {
   return `watchlist:${listId}`
 }
 

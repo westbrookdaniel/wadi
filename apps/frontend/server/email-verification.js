@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { challengeInput, checkCode, codeExpiry, codeInput, digest, fail, newChallenge, newCode, refuseCode, sendMail } from './email-codes.js';
-export const sendVerificationEmail = ({ email, code }) => sendMail({ to: email, subject: 'Verify your Wadi email', text: `Your Wadi verification code is ${code}.\n\nEnter it in Wadi to finish signing in. This code expires in 15 minutes.\n\nIf you did not request this, ignore this email. Do not share the code with anyone.` });
+const sendVerificationEmail = ({ email, code }) => sendMail({ to: email, subject: 'Verify your Wadi email', text: `Your Wadi verification code is ${code}.\n\nEnter it in Wadi to finish signing in. This code expires in 15 minutes.\n\nIf you did not request this, ignore this email. Do not share the code with anyone.` });
 export function emailVerification({ app, db, session, invites, sendEmail = sendVerificationEmail }) {
   async function begin(req, { email, passwordHash, userId = null, inviteId = null }) {
     const id = newChallenge(), code = newCode();

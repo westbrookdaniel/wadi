@@ -35,7 +35,7 @@ export function discoverFilters(entries: CatalogEntry[]): CatalogExtraDecl[] {
   })
 }
 
-export function mediaKey(item: MediaPreview) { return `${item.type}:${item.id}` }
+function mediaKey(item: MediaPreview) { return `${item.type}:${item.id}` }
 export function interleaveMedia(groups: MediaPreview[][]): MediaPreview[] {
   const seen = new Set<string>()
   return Array.from({ length: Math.max(0, ...groups.map(group => group.length)) }).flatMap((_, index) => groups.flatMap(group => {

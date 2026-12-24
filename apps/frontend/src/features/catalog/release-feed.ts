@@ -4,7 +4,7 @@ import type { NewEpisodesPreferences } from '@/api/types'
 import type { episodeCatalogSchema } from '../media/detail/episode-catalog'
 
 export const defaultReleasePreferences: NewEpisodesPreferences = { showBadges: true, showCalendar: true, days: 14, includeSpecials: false, listId: '' }
-export type TrackedShow = { media_id: string; title: string; poster: string | null }
+type TrackedShow = { media_id: string; title: string; poster: string | null }
 export type Release = { show: TrackedShow; episode: z.infer<typeof episodeCatalogSchema>['items'][number] }
 export const ReleaseContext = createContext<{ releases: Release[]; counts: Record<string, number>; waiting: boolean; incomplete: boolean; preferences: NewEpisodesPreferences }>({ releases: [], counts: {}, waiting: false, incomplete: false, preferences: defaultReleasePreferences })
 

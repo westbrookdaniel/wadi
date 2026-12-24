@@ -5,7 +5,7 @@ import { gently } from './library.js';
 
 const DAY = 86400000;
 const keyOf = (type, id) => `${type}:${id}`;
-export const lengthKey = (type, id, video) => `${type}:${id}|${video ?? ''}`;
+const lengthKey = (type, id, video) => `${type}:${id}|${video ?? ''}`;
 const SHORT_GENRES = ['comedy', 'animation', 'kids'];
 
 function guess(type, facts) {

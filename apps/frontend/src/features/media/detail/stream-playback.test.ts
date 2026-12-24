@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 
 import {
   DEFAULT_EXTERNAL_PLAYER_TEMPLATE,
-  buildExternalPlayerUrl,
   getStreamUrl,
   normalizePlaybackPreferences,
 } from './stream-playback'
@@ -22,17 +21,6 @@ describe('stream playback helpers', () => {
     expect(getStreamUrl({ infoHash: ' ABC123 ' })).toBe(
       'magnet:?xt=urn:btih:ABC123',
     )
-  })
-
-  it('encodes the complete stream URL for custom player schemes', () => {
-    const streamUrl = 'https://cdn.example/video.mp4?token=a=b&part=1'
-    expect(buildExternalPlayerUrl(streamUrl)).toBe(
-      `vlc://${encodeURIComponent(streamUrl)}`,
-    )
-  })
-
-  it('rejects templates without a URL placeholder', () => {
-    expect(buildExternalPlayerUrl('https://example.com/video', 'vlc://')).toBeNull()
   })
 
   it('normalizes missing or unsupported preferences to the built-in player default', () => {

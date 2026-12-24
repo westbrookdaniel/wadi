@@ -12,11 +12,6 @@ export const sectionHeading =
 export const sectionAction =
   "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-normal text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
 
-export const pageHeader =
-  "flex min-h-[72px] items-end justify-between gap-[18px] max-[800px]:flex-col max-[800px]:items-stretch";
-
-export const compactHeader = "min-h-11 [&_h1]:text-[clamp(1.8rem,4vw,3.4rem)]";
-
 export const mutedText = "text-muted-foreground";
 
 export const mediaGrid =

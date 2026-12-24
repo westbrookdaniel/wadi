@@ -4,7 +4,7 @@ import { addonsQuery, streamsQuery } from '@/api/queries'
 import type { AddonRecord } from '@/api/types'
 import type { PlayableStream } from './types'
 
-export function streamAddons(addons: AddonRecord[], type: string, id: string) {
+function streamAddons(addons: AddonRecord[], type: string, id: string) {
   return addons.filter(addon => addon.manifest.resources?.some(resource => {
     const declaration = typeof resource === 'string' ? { name: resource, types: addon.manifest.types, idPrefixes: Array.isArray(addon.manifest.idPrefixes) ? addon.manifest.idPrefixes as string[] : [] } : resource as { name?: string; types?: string[]; idPrefixes?: string[] } | null
     return declaration?.name === 'stream' && declaration.types?.includes(type)

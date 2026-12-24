@@ -103,7 +103,7 @@ export function languageCloseness(a: string, b: string) {
 
 // Subtitle files often include legacy font tags or ASS styling. Keep their text,
 // line breaks and entities without injecting any supplied HTML into the page.
-export function cleanSubtitleText(text: string) {
+function cleanSubtitleText(text: string) {
   const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
   return text.replace(/<br[\s/]*>/gi, '\n').replace(/<[^<>]*>/g, '').replace(/\{\\[^{}]*\}/g, '').replace(/\\N/g, '\n')
     .replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (whole: string, entity: string) => {

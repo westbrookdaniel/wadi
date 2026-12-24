@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import { vi } from 'vitest'
 import { createSettingsApi } from '../../../../scripts/browser-qa/settings-api.mjs'
 import { ApiError } from '@/api/client'
@@ -56,4 +56,3 @@ export function installDesktop(overrides: Partial<NonNullable<Window['wadiDeskto
     request: async () => ({ status: 200, body: null }), media: async () => null, openExternal: async () => {}, ...overrides,
   }
 }
-export { screen, waitFor }

@@ -1,7 +1,7 @@
 import fuzzysort from 'fuzzysort'
 import type { MediaPreview } from '@/api/types'
 
-export type RankedMedia = { item: MediaPreview; score: number; isPrefix: boolean; hasMatch: boolean }
+type RankedMedia = { item: MediaPreview; score: number }
 
 // Rank titles independently of optional year/id fields. Missing metadata must
 // never bury a good title match. Keep provider results even when relevance is low.
@@ -21,7 +21,7 @@ export function rankMediaByQuery(media: MediaPreview[], rawQuery: string): Ranke
     })), 0) / words.length : 0
     const fuzzy = query ? fuzzysort.single(query, name)?.score ?? 0 : 0
     const score = !query ? 0 : name === query ? 400 : name.startsWith(query) ? 300 : name.includes(query) ? 200 : Math.max(tokenScore, fuzzy * 55)
-    return { item, score, isPrefix: Boolean(query) && name.startsWith(query), hasMatch: !query || score > 0 }
+    return { item, score }
   })
   return ranked.sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name) || a.item.id.localeCompare(b.item.id))
 }
@@ -44,6 +44,6 @@ function editDistance(a: string, b: string): number {
   return previous[b.length] ?? a.length
 }
 
-export function normalizeForSearch(value: string): string {
+function normalizeForSearch(value: string): string {
   return value.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
 }

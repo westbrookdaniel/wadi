@@ -2,11 +2,9 @@ import type { MediaPreview } from '@/api/types'
 
 import { MovieDetailPage } from './movie-detail'
 import { SeriesDetailPage } from './series-detail'
-import { StreamPlaybackPage } from './stream-playback-page'
 import type { PlaybackTarget, PlayableStream } from './types'
 
 export type { PlaybackTarget, PlayableStream }
-export { StreamPlaybackPage }
 
 export function MediaDetailPage({
   media,
