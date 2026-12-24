@@ -74,7 +74,8 @@ export function channelTitles({ db, titles, userAddons, clock = Date.now }) {
       const known = all.map(item => measured.get(lengthKey('series', title.id, item.id))).filter(Boolean);
       const usual = known.length ? median(known) : guess('series', facts ?? title);
       result.set(key, { ...base, seasons: [...new Set(all.map(item => item.season).filter(season => season !== null))], episodes: all.map(item => ({
-        video: item.id, seconds: measured.get(lengthKey('series', title.id, item.id)) ?? usual, art: item.thumbnail ?? art,
+        // What was watched can be saved under the id another addon gives the same episode.
+        video: item.id, also: item.videoIds.length > 1 ? item.videoIds.slice(1) : undefined, seconds: measured.get(lengthKey('series', title.id, item.id)) ?? usual, art: item.thumbnail ?? art,
         season: item.season, started: item.position_seconds > 0 && !item.watched, watched: item.watched,
         label: item.season === null || item.episode === null ? undefined : `S${item.season} E${item.episode}`,
         title: /^(S\d+ ?E\d+|Episode \d+)$/i.test(item.title) ? undefined : item.title,

@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 
 import { AddTitles } from './add-titles'
 import { channelKeys, channelQuery, clockTime, deleteChannel, guideQuery, isMix, localTimeZone, mixNote, mixQuery, newMixSource, previewQuery, programmeLine, refreshGuide, saveChannel, sourceKey, tileColour, updateGuide, type ChannelConfig, type ChannelInput, type ChannelTitle, type Colour, type Guide, type MixSource, type Preview, type Source } from './channels'
+import { useSafeProgramme } from './use-safe-programme'
 import { MixSuggestion } from './mix-suggestion'
 import { MixView } from './mix-view'
 import { orders } from './order-options'
@@ -54,6 +55,7 @@ function blank(guide?: Guide, like?: Like): ChannelInput {
 
 function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: string; initial: ChannelInput }) {
   const client = useQueryClient()
+  const { safe, picture } = useSafeProgramme()
   const [draft, setDraft] = useState(initial)
   const [numberText, setNumberText] = useState(String(initial.number))
   const [seed, setSeed] = useState<string>(() => crypto.randomUUID())
@@ -129,7 +131,7 @@ function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: 
       </fieldset>
 
       <fieldset className="mt-10"><legend className="mb-3 text-[17px] font-medium">When you’re not watching</legend>
-        <div className="grid grid-cols-2 gap-3 max-[600px]:grid-cols-1">{([{ value: 'going', label: 'Keeps going', hint: 'Like real TV. Join whatever is on.', icon: Clock }, { value: 'waits', label: 'Waits for you', hint: 'Picks up where you left it.', icon: CirclePause }] as const).map(({ value, label, hint, icon: Icon }) => <label key={value} className={cn('flex cursor-pointer gap-3.5 rounded-xl border-2 p-4 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring', draft.mode === value ? 'border-primary bg-foreground/10' : 'border-transparent bg-foreground/5 hover:bg-foreground/10')}><input type="radio" name="mode" className="sr-only" checked={draft.mode === value} onChange={() => change({ mode: value })} /><Icon className={cn('mt-0.5 size-5 shrink-0', draft.mode === value ? 'text-amber-600 dark:text-primary' : 'text-muted-foreground')} aria-hidden="true" /><span><span className="block text-[15px] font-medium">{label}</span><span className="mt-0.5 block text-[13px] text-muted-foreground">{hint}</span></span></label>)}</div>
+        <div className="grid grid-cols-2 gap-3 max-[600px]:grid-cols-1">{([{ value: 'going', label: 'Keeps going', hint: 'Like real TV. Join whatever is on.', icon: Clock }, { value: 'waits', label: 'Waits for you', hint: 'Picks up where you left it.', icon: CirclePause }] as const).map(({ value, label, hint, icon: Icon }) => <label key={value} className={cn('flex cursor-pointer gap-3.5 rounded-xl border-2 p-4 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring', draft.mode === value ? 'border-primary bg-foreground/10' : 'border-transparent bg-foreground/5 hover:bg-foreground/10')}><input type="radio" name="mode" className="sr-only" checked={draft.mode === value} onChange={() => change({ mode: value })} /><Icon className={cn('mt-0.5 size-5 shrink-0', draft.mode === value ? 'text-primary-text' : 'text-muted-foreground')} aria-hidden="true" /><span><span className="block text-[15px] font-medium">{label}</span><span className="mt-0.5 block text-[13px] text-muted-foreground">{hint}</span></span></label>)}</div>
       </fieldset>
 
       <button type="button" disabled={draft.mode === 'waits'} onClick={() => { setLeft('slots'); onView({ slots: true }) }} className="mt-9 flex w-full items-center gap-4 border-t border-border py-6 text-left focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default">
@@ -145,9 +147,9 @@ function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: 
       <div className="mt-6 min-h-0 flex-1 overflow-y-auto">
         {preview.error && draft.sources.length ? <ErrorState error={preview.error} onRetry={() => void preview.refetch()} /> : null}
         {shown?.items.length ? <ol className={cn('grid grid-cols-1 gap-4 transition-opacity', preview.isPlaceholderData && 'opacity-60')}>{shown.items.slice(0, 9).map((item, index) => <li key={item.id} className="flex items-center gap-5">
-          <span className={cn('w-[52px] shrink-0 text-right text-[15px] tabular-nums', index ? 'text-muted-foreground' : 'font-medium text-amber-600 dark:text-primary')}>{draft.mode === 'waits' ? index + 1 : clockTime(item.start)}</span>
-          <Artwork src={item.art} fallback={item.media.poster} className="h-16 w-[114px] shrink-0 rounded-lg max-[800px]:h-12 max-[800px]:w-[84px]" />
-          <span className="min-w-0"><span className="block truncate text-[15px] font-medium">{item.media.name}</span><span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{programmeLine(item)}</span></span>
+          <span className={cn('w-[52px] shrink-0 text-right text-[15px] tabular-nums', index ? 'text-muted-foreground' : 'font-medium text-primary-text')}>{draft.mode === 'waits' ? index + 1 : clockTime(item.start)}</span>
+          <Artwork {...picture(item)} className="h-16 w-[114px] shrink-0 rounded-lg max-[800px]:h-12 max-[800px]:w-[84px]" />
+          <span className="min-w-0"><span className="block truncate text-[15px] font-medium">{item.media.name}</span><span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{programmeLine(safe(item))}</span></span>
         </li>)}</ol>
           : !draft.sources.length ? <p className="text-sm leading-6 text-muted-foreground">What’s on will show here once you add something.</p>
             : preview.isFetching || shown?.pending ? <div role="status" aria-label="Working out the lineup" className="grid gap-4">{Array.from({ length: 5 }, (_, index) => <div key={index} className="flex items-center gap-5"><Skeleton className="h-4 w-[52px]" /><Skeleton className="h-16 w-[114px] rounded-lg" /><Skeleton className="h-4 flex-1" /></div>)}</div>

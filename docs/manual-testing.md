@@ -45,6 +45,15 @@ The desktop development build and sign-in window were opened, and the web login 
 - Save custom settings, reload, and verify they are shared with desktop through Postgres.
 - Use the **Copy link** button during playback; verify the exact current URL and query parameters. Change sources, copy again, and test the selectable-link fallback when clipboard access is denied.
 
+## Appearance
+
+- In Settings → Appearance, choose each theme and look at Home, a show, the guide, a dialog and the player. Reload in each: no other colour may appear first. Check the colour of the browser's bar on a phone, and that Match system follows the system while Wadi is open.
+- Drag the size slider with a mouse, with a finger and with the arrow keys. Nothing changes until it is let go, and it stays under the pointer where the page can scroll. At 80% and 150%, open menus, reorder Home's rows, use the source panel, the guide, time slots and the player. The video and its subtitles keep their size.
+- On an iPhone and an Android phone, only 100%, 110% and 125% are offered. Rotate it, pinch, and open the keyboard: the size stays.
+- On desktop, use View → Zoom In, Zoom Out and Actual Size and check that the slider follows. Restart: the window opens in the chosen size and colour. Check the space around the macOS window buttons at 80% and 150%.
+- Hide pictures and titles, then look at a show you have partly watched, the player's episodes, the next-episode card, New episodes, the guide and a playing channel. Tick an episode as watched and it appears at once. No title may be left in a tooltip or for a screen reader.
+- Try sizes and themes in Firefox as well.
+
 ## Packaging
 
 - Build/install Windows, macOS and Linux packages on their target architectures.
@@ -75,6 +84,13 @@ The desktop development build and sign-in window were opened, and the web login 
 - Refresh a populated list. Existing rows must remain clickable until that addon's new results arrive; on a refresh error they stay visible. A successful empty result should remove only that addon's old rows.
 - Delay one addon while another responds quickly. Fast results should appear immediately, and late ones must not move the row under the pointer or the focused row; a hung addon should fail after its own ten-second timeout.
 - Fail one provider (including TorBox), then all providers. Confirm named non-blocking messages, a reason where known, and a retry for each failed addon. Retry should not refetch successful addons, and working/cached streams should remain usable. Repeat in the Sources drawer and the player's episode picker.
+
+## Profile pictures
+
+- On a real iPhone and Android phone, edit a profile: scroll to the last picture, choose it and save, then type a name with the keyboard open. **Save** stays in reach, also in landscape.
+- With VoiceOver and TalkBack, move through the pictures: each is read out by name, with the chosen one marked.
+- Reload Home with a picture chosen, on a slow connection. The picture is in the navigation from the start, without the first letter showing before it.
+- In a packaged desktop app, turn the network off and reopen Wadi. The pictures still show.
 
 ## Import from Stremio
 

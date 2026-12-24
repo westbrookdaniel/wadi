@@ -2,6 +2,7 @@ import { render } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { LAST_VISIT_KEY, useAppStore } from '@/store/app-store'
 import { useDeviceStore } from '@/store/device-store'
+import { unknownColour } from '../../../shared/avatars.js'
 import { BootShell, bootScript } from './boot-shell'
 
 const boot = (path = '/') => {
@@ -59,6 +60,23 @@ it('applies the saved theme before the first paint', () => {
   expect(document.documentElement).toHaveClass('dark')
   useDeviceStore.setState({ theme: 'light' }); boot()
   expect(document.documentElement).not.toHaveClass('dark')
+})
+it('shows the profile as the app will, from its last visit only', () => {
+  const root = document.documentElement.style
+  const shown = (look: object, profileId = 'alice') => {
+    localStorage.setItem(LAST_VISIT_KEY, JSON.stringify({ profileId, entries: [[['profiles'], 0, [{ id: 'bob', name: 'Bob', avatar_key: 'avatar-owl', theme_color: null }, { id: 'alice', name: ' alice', avatar_key: 'avatar-1', theme_color: null, ...look }]]] }))
+    root.removeProperty('--boot-picture'); root.removeProperty('--boot-letter')
+    expect(boot('/')).toBe('home')
+    return [root.getPropertyValue('--boot-picture'), root.getPropertyValue('--boot-letter')]
+  }
+  expect(shown({ avatar_key: 'avatar-camel', theme_color: 'red' })).toEqual(['#fac2a5 url(/avatars/camel.webp) center/cover', ''])
+  expect(shown({ avatar_key: 'avatar-2' })).toEqual(['#397d91', '"A"'])
+  expect(shown({ theme_color: '#123456', name: '🦊 Fox' })).toEqual(['#123456', '"🦊"'])
+  expect(shown({ avatar_key: 'avatar-zebra', name: '"' })).toEqual([unknownColour, '"\\""'])
+  // Its image may be gone, so there is only the circle it loads in.
+  expect(shown({ avatar_key: 'https://example.invalid/me.png' })).toEqual([unknownColour, ''])
+  expect(shown({ avatar_key: 'avatar-camel' }, 'bob')).toEqual(['', ''])
+  localStorage.setItem(LAST_VISIT_KEY, 'x'); expect(boot('/')).toBe('home')
 })
 it('holds nothing personal and nothing to click', () => {
   localStorage.setItem(LAST_VISIT_KEY, 'x')

@@ -1,5 +1,6 @@
 import { Component, createRef, type ReactNode } from 'react'
 
+import { pageZoom } from '@/lib/look'
 import { reallyMoved } from './really-moved'
 
 type Place = { row: Element; top: number } | null
@@ -35,10 +36,10 @@ export class HoldStill extends Component<{ rows: unknown; children: ReactNode },
     if (!place || !root || !space || !root.contains(place.row)) return
     space.style.height = ''
     const moved = () => place.row.getBoundingClientRect().top - place.top
-    const scroll = () => { for (const element of scrollers(root)) if (Math.abs(moved()) >= 1) element.scrollTop += moved() }
+    const scroll = () => { for (const element of scrollers(root)) if (Math.abs(moved()) >= 1) element.scrollTop += moved() / (element === document.scrollingElement ? 1 : pageZoom()) }
     scroll()
     // At the end of a short list there is nothing left to scroll by.
-    if (moved() >= 1) { space.style.height = `${moved()}px`; scroll() }
+    if (moved() >= 1) { space.style.height = `${moved() / pageZoom()}px`; scroll() }
   }
 
   render() {

@@ -1,14 +1,12 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useCallback, useRef } from 'react'
 
-import { queryKeys, setWatchState } from '@/api/queries'
+import { refreshWatched, setWatchState } from '@/api/queries'
 import { reportPlaying, updateGuide, type Channel, type Programme } from './channels'
 
 export function markWatched(client: QueryClient, item: Programme) {
   const { type, id } = item.media
-  void setWatchState({ media_type: type, media_id: id, video_id: item.video, watched: true }).then(() => {
-    for (const queryKey of [['episodes', id], queryKeys.watchData(type, id), queryKeys.continueWatching(20), queryKeys.continueWatching(12)]) void client.invalidateQueries({ queryKey })
-  }, () => { /* Playback goes on; it can still be marked by hand. */ })
+  void setWatchState({ media_type: type, media_id: id, video_id: item.video, watched: true }).then(() => refreshWatched(client, type, id), () => { /* Playback goes on; it can still be marked by hand. */ })
 }
 
 /** What the server hears about the programme on screen. Reports go one at a time and stop once it is over. */

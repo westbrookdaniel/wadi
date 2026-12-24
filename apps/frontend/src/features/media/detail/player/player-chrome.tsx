@@ -58,7 +58,7 @@ export function PlayerChrome({
   const VolumeIcon = volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false)
   const visible = state.status === 'loading' || state.status === 'idle' || forceVisible || speedMenuOpen
-  const line = phone && channelLine ? channelLine : episodeContext ? `${episodeBadge(episodeContext)} · ${episodeContext.title}` : null
+  const line = phone && channelLine ? channelLine : episodeContext ? [episodeBadge(episodeContext), episodeContext.title].filter(Boolean).join(' · ') : null
 
   return (
     <>

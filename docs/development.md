@@ -209,6 +209,15 @@ A code belongs to the page that asked (its `challenge`). Sending again from that
 
 Resetting or changing a password ends every other session (web and desktop), unused desktop sign-in codes, all API keys and OAuth connections with their tokens, unfinished email verification and other reset codes. A change keeps the session that made it. Anything that grants access locks the account row first and checks again, so nothing asked for with the old password can finish after the change.
 
+## Appearance: themes, size and spoilers
+
+Settings → Appearance is kept per device, in `wadi.device`.
+
+- **Themes.** The colours are the token blocks at the top of `src/index.css`; `themes` in `src/lib/look.ts` repeats each background for the browser's bar and the desktop window, and `look.test.ts` checks that the two agree and that text meets AA. Use the tokens (`text-primary-text` for accent-coloured text) rather than a colour of your own. The player and the log-in pages are always `dark`. Light and Dark take a little colour from the pictures on Home and the other browsing pages; the rest bring their own in `--page-glow`.
+- **Size.** The desktop window uses its own zoom. The web uses CSS zoom on the root, which leaves media queries and units such as `vh` alone, so `applySize` rewrites both in the loaded styles. Nothing extra is needed in new CSS or Tailwind classes. In JavaScript, `getBoundingClientRect` and pointer positions are in enlarged pixels: divide by `pageZoom()` before using them as a style, and ask media queries through `useMediaQuery`. Subtitles and the video undo it. Phones are offered 100% and up, as far as 300 CSS pixels remain.
+- **No flash.** `themeScript` runs in the head and `sizeScript` first in the body, before the first paint. Desktop gets the first as `look.js`, because its content security policy allows no inline scripts.
+- **Spoilers.** `useSpoilers` in `src/features/media/spoilers.ts` decides what is hidden: pass `hidesPicture(seen)` to `Artwork` as `spoiler`, and show the episode that `safe(episode, seen)` returns. An episode counts as seen once it is watched or begun, and as unseen while that is not known. Channels use `useSafeProgramme`; the server marks their episodes with `seen`.
+
 ## Signing-in forms and password managers
 
 `src/features/auth` holds every page before the app. Each flow (`log-in`, `sign-up`, `reset-password`) is one real `<form method="post">` from start to finish. The email (`username`) and password stay in it, hidden from people and screen readers, while the emailed code is asked for: sending the code is what makes the account, so that is when a password manager has to see them. The form leaves the page only once it has worked. Passwords are held in component state alone, never in a mutation, storage or an address. Fields that are not a login use `notALogin` from `src/lib/passwords.ts`.
@@ -260,7 +269,7 @@ The file never leaves the browser. Only the chosen addons, titles and places are
 
 | | Comes back | Rules |
 | --- | --- | --- |
-| Profiles | Name, picture and colour | Matched by id, then by name. Others are made while there is room (5). The `Main` of a new account becomes the first one while it is unused and has its first look |
+| Profiles | Name, picture and colour | Matched by id, then by name. Others are made while there is room (5). The `Main` of a new account becomes the first one while it is unused and has never been edited |
 | Lists | Lists and their titles, with their dates | Matched by id, then by name, and never two as one: a second `Films` becomes `Films 2`. Titles are only added |
 | Watch history | Watched, places to continue, and what was put away or turned down | Whatever changed last wins, cleared places included |
 | Channels | Your own and kept ones, and where "In order" had got to | Matched by id, ready-made key, then name. A taken number becomes the next free one |
@@ -283,6 +292,14 @@ Detail pages, the player source chooser and episode selection use independent Re
 Refetching retains cached rows; each successful addon response replaces its own rows, including a successful empty list. Failed requests retain that addon's cached rows and expose a named retry without hiding successful providers. Upstream HTTP status and recognized JSON debrid failure reasons are shown without configured paths, raw payloads or credentials. Unknown provider errors use a generic configuration/retry message. The API must be deployed with the frontend for scoped stream requests to take effect.
 
 A film's sources are always shown; a show's appear over the episode list once an episode is chosen. The player's Copy link button copies the active URL.
+
+## Profile pictures
+
+`apps/frontend/shared/avatars.js` lists what `profiles.avatar_key` may hold: a colour (`avatar-1` to `avatar-6`), one of Wadi's own pictures (`avatar-camel`) or a link to an image. The server refuses any other name, and the picker shows the pictures in the order of that list. A client that doesn't know a name shows a colour and the first letter, and keeps the name when the profile is edited. A new account's first profile gets one of the pictures at random (`session` in `server/main.js`).
+
+The files are `apps/frontend/public/avatars/<name>.webp`, 384 px square and at most 14 KB; the desktop app gets its own copy when it is built. Browsers keep them for a year, so give a changed picture a new name. To add one, add its file and a line in the list with its background colour, which shows until it has loaded, and a short name for screen readers. Don't remove a name that profiles may still have.
+
+The frame drawn before the app starts (`boot-shell.tsx`) draws the profile's picture, or its colour and first letter, from the last visit. Keep it in step with `profile-avatar.tsx`.
 
 ## Profile isolation and playback session limits
 

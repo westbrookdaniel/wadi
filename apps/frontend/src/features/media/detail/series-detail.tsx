@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { useAppStore } from '@/store/app-store'
 
 import { runtimeMinutes } from '../../../../shared/title-meta.js'
+import { hasSeen, useSpoilers } from '../spoilers'
 import { defaultSeason, parseSeasonValue, uniqueSeasons } from './episode-labels'
 import { EpisodeListSkeleton } from './detail-skeleton'
 import { EpisodeList } from './episode-list'
@@ -87,18 +88,18 @@ export function SeriesDetailPage({ media, detailsLoading, actions, below, prefer
         ) : episodes.length || catalog.isLoading || detailsLoading ? <EpisodeListSkeleton />
           : catalog.error ? <div role="alert" className="title-side-message"><p>Could not load episodes. {catalog.error.message}</p><Button variant="secondary" onClick={() => void catalog.refetch()}>Retry</Button></div>
           : <p className="title-side-message">No episodes found for this series.</p>}
-        over={last ? <EpisodeSources key={last.id} media={media} episode={last.episode} videoId={last.id} episodes={episodes} onBack={() => onSelectionChange?.({ season: last.episode.season, episodeId: null })} onPlay={onPlay} /> : null}
+        over={last ? <EpisodeSources key={last.id} media={media} episode={last.episode} seen={hasSeen(states.get(last.episode.id))} videoId={last.id} episodes={episodes} onBack={() => onSelectionChange?.({ season: last.episode.season, episodeId: null })} onPlay={onPlay} /> : null}
       />}
     />
   )
 }
 
-function EpisodeSources({ media, episode, videoId, episodes, onBack, onPlay }: { media: MediaPreview; episode: Episode; videoId: string; episodes: Episode[]; onBack: () => void; onPlay: Play }) {
-  const streams = useStreams(media.type, videoId, true)
+function EpisodeSources({ media, episode, seen, videoId, episodes, onBack, onPlay }: { media: MediaPreview; episode: Episode; seen: boolean; videoId: string; episodes: Episode[]; onBack: () => void; onPlay: Play }) {
+  const streams = useStreams(media.type, videoId, true), { safe } = useSpoilers()
   return <>
     <div className="title-side-heading title-side-back">
       <button type="button" className="title-side-button" aria-label="Back to episodes" onClick={onBack}><ArrowLeft aria-hidden="true" /></button>
-      <h2 className="min-w-0 flex-1"><SourcesHeading sources={streams}><span className="line-clamp-2">{episodeName(episode)}</span></SourcesHeading></h2>
+      <h2 className="min-w-0 flex-1"><SourcesHeading sources={streams}><span className="line-clamp-2">{episodeName(safe(episode, seen))}</span></SourcesHeading></h2>
     </div>
     <SourceList
       target={{ mediaType: media.type, mediaId: media.id, videoId: episode.id, episodeContext: episode }}

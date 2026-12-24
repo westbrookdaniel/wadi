@@ -1,4 +1,5 @@
 import { autoPlaybackSchema } from '../shared/auto-playback.js';
+import { isAvatarKey, profilePictures } from '../shared/avatars.js';
 import { profileScope } from './profile-scope.js';
 import { authThrottle } from './auth-throttle.js';
 import { addIntegrations } from './integrations.js';
@@ -20,19 +21,13 @@ import { addDesktopAuth } from './desktop-auth.js';
 import { requireAdmin } from './admin.js';
 import { addAccountRoutes } from './account.js';
 import express from 'express';
-import { randomUUID, randomBytes, createHash } from 'node:crypto';
+import { randomUUID, randomBytes, randomInt, createHash } from 'node:crypto';
 import { hash, verify } from '@node-rs/argon2';
 import { z } from 'zod';
 const identity = z.string().trim().min(1).max(512);
 const addonSource = z.string().trim().min(1).max(16384, 'Addon URL must be 16,384 characters or fewer');
 const credentials = z.object({ email: z.email().transform(v => v.toLowerCase()), password: z.string().min(8).max(1024) });
-const profileInput = z.object({ name: z.string().trim().min(1).max(40), avatar_key: z.string().trim().max(2048).refine(value => /^avatar-[1-6]$/.test(value) || (() => { try {
-        const url = new URL(value);
-        return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password;
-    }
-    catch {
-        return false;
-    } })(), 'Choose an avatar or enter an HTTP image URL').default('avatar-1'), theme_color: z.string().nullable().optional() });
+const profileInput = z.object({ name: z.string().trim().min(1).max(40), avatar_key: z.string().trim().max(2048).refine(isAvatarKey, 'Choose an avatar or enter an HTTP image URL').default('avatar-1'), theme_color: z.string().nullable().optional() });
 const listInput = z.object({ name: z.string().trim().min(1).max(100), description: z.string().nullable().optional() });
 // Existing device styles are carried over as they are, so colours stay free text here.
 const subtitleStyleSchema = z.object({
@@ -72,7 +67,7 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         let profile = (await get('SELECT * FROM profiles WHERE user_id=? ORDER BY created_at LIMIT 1', user.id));
         if (!profile) {
             const id = randomUUID();
-            (await run('INSERT INTO profiles(id,user_id,name) VALUES(?,?,?) ON CONFLICT(user_id,name) DO NOTHING', id, user.id, 'Main'));
+            (await run('INSERT INTO profiles(id,user_id,name,avatar_key) VALUES(?,?,?,?) ON CONFLICT(user_id,name) DO NOTHING', id, user.id, 'Main', profilePictures[randomInt(profilePictures.length)].key));
             profile = (await get('SELECT * FROM profiles WHERE user_id=? AND name=?', user.id, 'Main'));
         }
         (await ensureList(user.id, profile.id));
