@@ -16,6 +16,8 @@ export type Programme = { id: number; video: string | null; start: number; end: 
 export type Channel = { id: string; kind: 'own' | 'ready'; forYou: boolean; number: number; name: string; colour: Colour; mode: 'going' | 'waits'; order: Order; /** Where a channel that waits was left. */ position: number | null; items: Programme[]; pending: number | null }
 export type ChannelConfig = { sources: Source[]; order: Order; mode: 'going' | 'waits'; timeZone: string; slots: Slot[] }
 export type ChannelInput = ChannelConfig & { name: string; number: number; colour: Colour; seed?: string }
+/** Opens the page of a title, on the episode it was chosen for. */
+export type OpenMedia = (media: MediaPreview, video?: string | null) => void
 export type Guide = { now: number; ready: boolean; pending: number; channels: Channel[] }
 export type Preview = {
   now: number; pending: number; items: Programme[]

@@ -1,5 +1,5 @@
 import { onlineManager, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Copy, Download, ExternalLink, Layers, LoaderCircle, Play, RotateCcw, RotateCw, SkipForward } from 'lucide-react'
+import { ArrowLeft, Copy, Download, ExternalLink, Info, Layers, LoaderCircle, Play, RotateCcw, RotateCw, SkipForward } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 
 import { queryKeys } from '@/api/queries'
@@ -22,7 +22,7 @@ import { isShortcutBlocked } from '@/lib/keyboard'
 import { cn } from '@/lib/utils'
 import { usePlaybackDefaults } from '@/store/use-playback-defaults'
 
-import { clockTime, joinAt, lineup, moveOn, numberColour, onNow, programmeLine, toTarget, useGuide, useNow, type Channel, type Programme } from './channels'
+import { clockTime, joinAt, lineup, moveOn, numberColour, onNow, programmeLine, toMedia, toTarget, useGuide, useNow, type Channel, type OpenMedia, type Programme } from './channels'
 import { forgetRemembered, readOpened, readRemembered, saveOpened, type Opened, type Showing } from './opened-channel'
 import { useChannelSurfing } from './use-channel-surfing'
 import { markWatched } from './use-programme-reports'
@@ -37,12 +37,12 @@ type Wanted = Showing & { stream?: PlayableStream; again?: boolean }
 type Phase = 'idle' | 'moving' | 'finding' | 'opening' | 'nothing' | 'offline' | 'stuck'
 
 /** A channel whose videos play in another app. It opens that app, and is what the viewer comes back to. */
-export function ExternalChannel({ id, startOver, asked, preferences, onTuned, onBack, onPlayHere }: {
+export function ExternalChannel({ id, startOver, asked, preferences, onTuned, onBack, onPlayHere, onOpenMedia }: {
   id: string; startOver: boolean
   /** The viewer has just chosen this channel, so it opens straight away. */
   asked: boolean
   preferences: PlaybackPreferences
-  onTuned: (id: string) => void; onBack: () => void; onPlayHere: (showing: Showing) => void
+  onTuned: (id: string) => void; onBack: () => void; onPlayHere: (showing: Showing) => void; onOpenMedia: OpenMedia
 }) {
   const client = useQueryClient(), now = useNow(5), phone = useIsPhone()
   const { guide, refresh } = useGuide()
@@ -215,7 +215,7 @@ export function ExternalChannel({ id, startOver, asked, preferences, onTuned, on
     {item ? <Artwork eager key={item.id} src={item.art ?? item.media.background} fallback={item.media.poster} className="channel-art" /> : null}
     <div className="channel-top player-top-controls">
       <RoundButton label="Back to the guide" onClick={onBack}><ArrowLeft aria-hidden="true" /></RoundButton>
-      {item ? <RoundButton label="Sources" onClick={openSources}><Layers aria-hidden="true" /></RoundButton> : null}
+      {item ? <span className="flex gap-2.5"><RoundButton label="Details" onClick={() => onOpenMedia(toMedia(item.media), item.video)}><Info aria-hidden="true" /></RoundButton><RoundButton label="Sources" onClick={openSources}><Layers aria-hidden="true" /></RoundButton></span> : null}
     </div>
     <main className="channel-now">
       {channel ? <p className={cn('text-sm font-semibold', numberColour[channel.colour])}><span className="mr-2 tabular-nums">{channel.number}</span>{channel.name}</p> : null}

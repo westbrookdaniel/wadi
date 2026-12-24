@@ -8,15 +8,15 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useToast } from '@/components/ui/toast-context'
 import { useMadeForYou } from '@/features/for-you/preferences'
+import { OptionsMenu } from '@/features/settings/options-menu'
 import { cn } from '@/lib/utils'
 
-import { clockTime, keepChannel, lineup, numberColour, onNow, programmeLine, refreshGuide, somethingElse, toMedia, updateGuide, useGuide, useNow, type Channel, type Programme } from './channels'
-import type { MediaPreview } from '@/api/types'
+import { clockTime, keepChannel, lineup, numberColour, onNow, programmeLine, refreshGuide, somethingElse, toMedia, updateGuide, useGuide, useNow, type Channel, type OpenMedia, type Programme } from './channels'
 
 const HALF_HOUR = 1800, MINUTE_WIDTH = 8.2, HOURS = 12
 const left = (seconds: number) => seconds / 60 * MINUTE_WIDTH
 
-type Handlers = { onWatch: (id: string, startOver?: boolean) => void; onEdit: (id?: string) => void; onOpenMedia: (media: MediaPreview) => void }
+type Handlers = { onWatch: (id: string, startOver?: boolean) => void; onEdit: (id?: string) => void; onOpenMedia: OpenMedia }
 
 function usePhone() {
   return useSyncExternalStore(change => {
@@ -98,7 +98,7 @@ function Timetable({ channels, ready, note, onWatch, onEdit, onOpenMedia }: Hand
           {isOn ? <Button size="lg" onClick={() => onWatch(channel.id)}><Play className="fill-current" aria-hidden="true" /> {channel.mode === 'waits' ? channel.position ? 'Resume' : 'Watch' : 'Join now'}</Button> : null}
           {isOn && (channel.mode === 'going' || channel.position) ? <Button size="lg" variant="secondary" onClick={() => onWatch(channel.id, true)}><RotateCcw aria-hidden="true" /> Start over</Button> : null}
           {isOn && channel.forYou ? <Button size="lg" variant="secondary" disabled={swap.isPending} onClick={() => { setChosen(null); swap.mutate(channel) }}><RefreshCw className={cn(swap.isPending && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" /> Something else</Button> : null}
-          {!isOn ? <Button size="lg" variant="secondary" onClick={() => onOpenMedia(toMedia(item.media))}><Info aria-hidden="true" /> Details</Button> : null}
+          <Button size="lg" variant="secondary" onClick={() => onOpenMedia(toMedia(item.media), item.video)}><Info aria-hidden="true" /> Details</Button>
           {channel.kind === 'ready' ? <Button size="lg" variant="ghost" disabled={keep.isPending} onClick={() => keep.mutate(channel)}><Bookmark aria-hidden="true" /> Keep this channel</Button> : null}
         </div>
       </> : <>
@@ -158,7 +158,7 @@ function Cell({ programme, channel, from, now, selected, onSelect, onWatch }: { 
   </button>
 }
 
-function OnNow({ channels, note, onWatch, onEdit }: Handlers & { channels: Channel[]; note: ReactNode }) {
+function OnNow({ channels, note, onWatch, onEdit, onOpenMedia }: Handlers & { channels: Channel[]; note: ReactNode }) {
   const now = useNow(10)
   const { keep, swap } = useChannelActions()
   return <div className="p-[22px]">
@@ -183,9 +183,14 @@ function OnNow({ channels, note, onWatch, onEdit }: Handlers & { channels: Chann
               <span className="line-clamp-2 text-[13px] text-muted-foreground">{status}</span>
             </span>
           </button>
-          {channel.kind === 'own' ? <Button variant="ghost" size="icon-lg" className="size-11 text-muted-foreground" aria-label={`Edit ${channel.name}`} onClick={() => onEdit(channel.id)}><Pencil className="!size-4" aria-hidden="true" /></Button>
-            : channel.forYou ? <Button variant="ghost" size="icon-lg" className="size-11 text-muted-foreground" aria-label="Something else" disabled={swap.isPending} onClick={() => swap.mutate(channel)}><RefreshCw className={cn('!size-4', swap.isPending && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" /></Button>
-              : <Button variant="ghost" size="icon-lg" className="size-11 text-muted-foreground" aria-label={`Keep ${channel.name}`} disabled={keep.isPending} onClick={() => keep.mutate(channel)}><Bookmark className="!size-4" aria-hidden="true" /></Button>}
+          <OptionsMenu label={`Options for ${channel.name}`} options={[
+            ...(item ? [{ label: `Details of ${item.media.name}`, icon: Info, onSelect: () => onOpenMedia(toMedia(item.media), item.video) }] : []),
+            ...(item && (channel.mode === 'going' || channel.position) ? [{ label: 'Start over', icon: RotateCcw, onSelect: () => onWatch(channel.id, true) }] : []),
+            ...(channel.kind === 'own' ? [{ label: 'Edit channel', icon: Pencil, onSelect: () => onEdit(channel.id) }] : [
+              ...(channel.forYou ? [{ label: 'Something else', icon: RefreshCw, disabled: swap.isPending, onSelect: () => swap.mutate(channel) }] : []),
+              { label: 'Keep this channel', icon: Bookmark, disabled: keep.isPending, onSelect: () => keep.mutate(channel) },
+            ]),
+          ]} />
         </li>
       })}
     </ul>
