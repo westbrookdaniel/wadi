@@ -33,6 +33,10 @@ describe('themes', () => {
       for (const on of ['--background', '--sidebar', '--card', '--muted']) expect(contrast(colour[name], colour[on]), `${name} on ${on}`).toBeGreaterThanOrEqual(4.5)
     expect(contrast(colour['--primary-foreground'], colour['--primary'])).toBeGreaterThanOrEqual(4.5)
   })
+  it('glow with one picture that a background can take, or the browser drops every other one with it', () => {
+    const glows = [...css.matchAll(/--page-glow: ([^;]+);/g)].map(([, value]) => value)
+    expect(glows).toHaveLength(1); expect(glows[0]).toMatch(/^radial-gradient\(.*\)$/)
+  })
   it('are put on the page, with the colour of the browser’s bar, before anything else has loaded', () => {
     document.head.innerHTML = '<meta name="theme-color" content="#123456">'
     const bar = () => document.querySelector('meta')!.content

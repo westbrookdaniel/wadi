@@ -22,14 +22,14 @@
 
 /* The themes. Inside another theme, `data-theme` or `dark` on any element starts a new one. */
 :root, [data-theme="light"] {
-  --background: #fff; --sidebar: #faf9f8; --card: #fff; --muted: #f2f1ef; --border: #0000001a;
-  --foreground: #191817; --muted-foreground: #6a6561;
-  --primary: #dcae35; --primary-foreground: #1b1606; --primary-text: #7d5c06; --glow: transparent;
+  --background: #fff; --sidebar: #fafaf9; --card: #fff; --muted: #f5f5f4; --border: #0000001a;
+  --foreground: #0c0a09; --muted-foreground: #6a6561;
+  --primary: #eabf48; --primary-foreground: #211a08; --primary-text: #7d5c06; --glow: transparent;
 }
 .dark, [data-theme="dark"] {
-  --background: #0c0e12; --sidebar: #111419; --card: #171a21; --muted: #20242d; --border: #ffffff17;
-  --foreground: #f3f4f6; --muted-foreground: #9ba1ad;
-  --primary: #eabf48; --primary-foreground: #1b1606; --primary-text: var(--primary); --glow: transparent;
+  --background: #0c0e12; --sidebar: #101319; --card: #16191f; --muted: #20242c; --border: #ffffff17;
+  --foreground: #f2f3f5; --muted-foreground: #9298a4;
+  --primary: #eabf48; --primary-foreground: #211a08; --primary-text: var(--primary); --glow: transparent;
 }
 [data-theme="black"] {
   --background: #000; --sidebar: #000; --card: #0f0f10; --muted: #1a1a1c;
@@ -58,21 +58,22 @@
 
 /* What a light or a dark theme has in common with the others. */
 :root, [data-theme] {
-  --destructive: #a81e12; --ring: var(--primary-text);
-  --title-shade: 92%; --artwork-edge: rgb(0 0 0 / 10%); --artwork-empty: color-mix(in oklab, var(--foreground) 14%, var(--muted)); --media-accent-share: .45;
+  --destructive: #b91c1c; --ring: var(--primary-text);
+  --accent: var(--muted); --input: color-mix(in oklab, var(--foreground) 6%, var(--muted));
+  --title-shade: 92%; --artwork-edge: rgb(0 0 0 / 10%); --artwork-empty: color-mix(in oklab, var(--foreground) 14%, var(--muted));
 }
 .dark {
   --destructive: #f87171; --ring: var(--primary);
-  --title-shade: 80%; --artwork-edge: rgb(255 255 255 / 10%); --artwork-empty: var(--background); --media-accent-share: .85;
+  --accent: color-mix(in oklab, var(--foreground) 6%, var(--muted)); --input: color-mix(in oklab, var(--foreground) 12%, var(--muted));
+  --title-shade: 80%; --artwork-edge: rgb(255 255 255 / 10%); --artwork-empty: var(--background);
   color-scheme: dark;
 }
 :root, .dark, [data-theme] {
   --card-foreground: var(--foreground); --popover: var(--card); --popover-foreground: var(--foreground);
   --secondary: var(--muted); --secondary-foreground: var(--foreground);
-  --accent: color-mix(in oklab, var(--foreground) 6%, var(--muted)); --accent-foreground: var(--foreground);
-  --input: color-mix(in oklab, var(--foreground) 12%, var(--muted)); --sidebar-border: var(--border);
+  --accent-foreground: var(--foreground); --sidebar-border: var(--border);
   /* As tall as a window and not as the page, so that a long page keeps it at the top. */
-  --page-glow: radial-gradient(70vw 60vh at 25% 0, var(--glow), transparent) no-repeat;
+  --page-glow: radial-gradient(70vw 60vh at 25% 0, var(--glow), transparent);
 }
 
 * {
@@ -195,21 +196,24 @@ select {
     background-image:
       radial-gradient(
         circle at 18% 8%,
-        rgb(var(--media-accent-r) var(--media-accent-g) var(--media-accent-b) / calc(0.24 * var(--media-accent-share) * var(--media-accent-strength))),
+        rgb(var(--media-accent-r) var(--media-accent-g) var(--media-accent-b) / calc(0.24 * var(--media-accent-strength))),
         transparent 46rem
       ),
       radial-gradient(
         circle at 62% -6%,
-        rgb(var(--media-accent-r) var(--media-accent-g) var(--media-accent-b) / calc(0.13 * var(--media-accent-share) * var(--media-accent-strength))),
+        rgb(var(--media-accent-r) var(--media-accent-g) var(--media-accent-b) / calc(0.13 * var(--media-accent-strength))),
         transparent 40rem
       ),
-      var(--page-glow);
+      linear-gradient(135deg, var(--background) 0%, var(--card) 100%);
     transition:
       --media-accent-r 520ms ease,
       --media-accent-g 520ms ease,
       --media-accent-b 520ms ease,
       --media-accent-strength 360ms ease;
   }
+
+  /* Light and Dark take a little colour from the pictures on the page. The others bring their own. */
+  :root:not([data-theme="light"], [data-theme="dark"]) .media-driven-backdrop { background: var(--page-glow), var(--background); }
 
   /* Chrome, Safari, and Opera */
   .no-scrollbar::-webkit-scrollbar {
