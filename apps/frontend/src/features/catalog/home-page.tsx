@@ -7,9 +7,8 @@ import { Button } from '@/components/ui/button'
 import { pageStack } from '@/lib/styles'
 
 import { ContinuePanel } from './continue-panel'
-import { FeaturedFilm, FeaturedTitles } from './featured-film'
-import { readMadeForYou } from '@/features/for-you/preferences'
-import { usePicks } from '@/features/for-you/use-picks'
+import { FeaturedTitles } from './featured-film'
+import { useTopOfHome, withoutTopRows } from './top-of-home'
 import { BrowseSections } from './browse-sections'
 import { buildBrowseRowCandidates, createDefaultBrowseLayout, normalizeBrowseLayout, resolveVisibleBrowseRows } from './browse-layout'
 
@@ -35,15 +34,9 @@ export function HomePage({
 
   const candidates = buildBrowseRowCandidates(catalogs.data ?? [], lists.data ?? [])
   const layout = normalizeBrowseLayout(browseLayout.data ?? createDefaultBrowseLayout())
-  const rows = resolveVisibleBrowseRows(candidates, layout.pages.home)
+  const rows = withoutTopRows(resolveVisibleBrowseRows(candidates, layout.pages.home), layout, candidates)
 
-  const forYou = usePicks(Boolean(browseLayout.data) && readMadeForYou(layout).topOfHome === 'auto')
-  const picks = forYou.picks.filter(item => item.background || item.poster)
-  const heroRow = candidates.find(row => row.key === layout.hero?.source)
-  const heroEntry = heroRow?.catalogEntry ?? catalogs.data?.[0]
-  const heroList = heroRow?.list ? listItemsByListId[heroRow.list.id] ?? [] : null
-  const heroItems: MediaPreview[] = (heroList ?? []).map(item => ({ id: item.media_id, type: item.media_type, name: item.title, poster: item.poster ?? undefined, raw: item.meta ?? {} }))
-  const showHero = !layout.hero?.hidden && Boolean(forYou.isLoading || picks.length || (heroList ? heroItems.length : heroEntry))
+  const top = useTopOfHome(browseLayout.data ? layout : null, catalogs.isLoading || lists.isLoading ? null : candidates)
   const continueItems = continueWatching.data ?? []
   const hasCatalogs = Boolean(catalogs.data?.length)
   const hasContinueWatching = Boolean(continueItems.length)
@@ -79,8 +72,8 @@ export function HomePage({
         />
       ) : null}
 
-      {!isLoading && !showSetup ? <div className={showContinueWatching && showHero ? 'home-top' : undefined}>
-        {showHero ? forYou.isLoading || picks.length ? <FeaturedTitles key="picks" picks items={picks} loading={forYou.isLoading} rotate={layout.hero?.rotate} onOpen={onOpenMedia} /> : heroList ? <FeaturedTitles items={heroItems} rotate={layout.hero?.rotate} onOpen={onOpenMedia} /> : heroEntry ? <FeaturedFilm key={layout.hero?.source ?? 'auto'} entry={heroEntry} rotate={layout.hero?.rotate} onOpen={onOpenMedia} /> : null : null}
+      {!isLoading && !showSetup ? <div className={showContinueWatching && top.shown ? 'home-top' : undefined}>
+        {top.shown ? <FeaturedTitles films={top.films} loading={top.loading} failed={top.failed} rotate={layout.hero?.rotate} onOpen={onOpenMedia} /> : null}
         {showContinueWatching ? <ContinuePanel items={continueItems} onOpen={onOpenMedia} /> : null}
       </div> : null}
       {!isLoading && !showSetup ? (

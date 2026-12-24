@@ -1,16 +1,18 @@
 /** Every setting, where it lives, and the other names people may look for. The rows take their labels from here. */
 
-export type SettingsPageId = 'home' | 'playback' | 'playback/fine-tuning' | 'subtitles' | 'subtitles/exact' | 'addons' | 'account' | 'device'
+export type SettingsPageId = 'home' | 'home/top' | 'playback' | 'playback/fine-tuning' | 'subtitles' | 'subtitles/exact' | 'addons' | 'account' | 'device'
 type Entry = { page: SettingsPageId; label: string; words: string; /** Shown inside this other setting. */ within?: string; desktop?: true }
 
 export const pageTitles: Record<SettingsPageId, string> = {
-  home: 'Home', playback: 'Playback', 'playback/fine-tuning': 'Fine tuning', subtitles: 'Subtitles', 'subtitles/exact': 'Exact values',
+  home: 'Home', 'home/top': 'Top of Home', playback: 'Playback', 'playback/fine-tuning': 'Fine tuning', subtitles: 'Subtitles', 'subtitles/exact': 'Exact values',
   addons: 'Addons', account: 'Account', device: 'App and player',
 }
 
 export const settings = {
   'top-of-home': { page: 'home', label: 'Top of Home', words: 'for you picks made for you hero content show hide featured banner first available catalog spotlight' },
-  'rotate-top': { page: 'home', label: 'Change what’s shown', words: 'rotate suggestions rotation hero carousel' },
+  'top-sources': { page: 'home/top', label: 'What’s at the top', words: 'for you picks made for you hero featured banner spotlight sources catalogs watchlists lists add order' },
+  'keep-rows': { page: 'home/top', label: 'Also keep these as rows', words: 'hero banner spotlight catalogs watchlists hide twice' },
+  'rotate-top': { page: 'home/top', label: 'Change every 8 seconds', words: 'rotate suggestions rotation hero carousel banner spotlight change what’s shown' },
   'search-suggestions': { page: 'home', label: 'Suggestions in Search', words: 'made for you picks recommendations suggested' },
   'ready-channels': { page: 'home', label: 'Made for you channels', words: 'ready-made tv guide automatic' },
   'home-rows': { page: 'home', label: 'Rows', words: 'layout reorder order drag hide show continue watching catalogs watchlists lists sections' },

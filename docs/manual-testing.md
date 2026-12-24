@@ -85,6 +85,14 @@ The desktop development build and sign-in window were opened, and the web login 
 - Try it at 900 pixels wide, in a window under 560 pixels high (the bell joins the links), with fifty shows, with none, with very long names, in both themes, and on Settings and a title's page.
 - Turn off **Show new episodes** in Home settings: the bell goes, also while Wadi loads, and the +1 badges stay. A profile that had hidden the old row starts like that.
 
+## Top of Home
+
+- Before updating, choose For you, First catalog, one catalog, one watchlist and Nothing on different profiles. After it each shows the same as before, and the page lists that choice.
+- Settings → Home → Top of Home: add a catalog and a watchlist, drag them with the mouse, by touch and with the keyboard (Space on the handle, arrows, Space), and turn them off and on. The banner on the page follows, and Home shows the same titles in the same order.
+- Slow one addon down: Home shows a title of another source at once and nothing moves when the slow one answers. Break an addon: its titles are left out without a message. Uninstall one: the page says it is no longer available and can remove it.
+- Reload Home: the banner is there at once with the last titles. Turn everything off: no banner. Turn off **Also keep these as rows**: those rows go from Home, and come back as they were.
+- Change the top of Home in the release before this one, on another device. The new one follows.
+
 ## Import from Stremio
 
 - Export your own data from Stremio's settings and import it in **Settings → Addons**. Compare the addons, Saved, Continue Watching and a half-watched show with Stremio. Tests only use made-up files.

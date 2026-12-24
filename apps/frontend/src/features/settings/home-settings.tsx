@@ -1,49 +1,29 @@
-import { useMemo } from 'react'
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { browseLayoutQuery, catalogQuery, catalogsQuery, listItemsQuery, listsQuery, picksQuery, queryKeys, updateBrowseLayout } from '@/api/queries'
+import { useQueries, useQuery } from '@tanstack/react-query'
+import { topSources } from '../../../shared/top-of-home.js'
+import { catalogQuery, listItemsQuery, picksQuery } from '@/api/queries'
 import type { BrowseLayout, NewEpisodesPreferences } from '@/api/types'
-import { useAutosave } from '@/lib/autosave'
-import { useAppStore } from '@/store/app-store'
 import { cn } from '@/lib/utils'
-import { NEW_EPISODES_ROW_KEY, buildBrowseRowCandidates, createDefaultBrowseLayout, normalizeBrowseLayout, resolveOrderedBrowseRows, resolveVisibleBrowseRows, type BrowseRowCandidate } from '../catalog/browse-layout'
+import { NEW_EPISODES_ROW_KEY, createDefaultBrowseLayout, resolveOrderedBrowseRows, resolveVisibleBrowseRows, type BrowseRowCandidate } from '../catalog/browse-layout'
 import { readMadeForYou, writeMadeForYou, type MadeForYou } from '../for-you/preferences'
 import { defaultReleasePreferences } from '../catalog/release-feed'
-import { ActionButton, LoadError, PageHeader, Section, SettingRow, SettingsLoading, Switch, ValueSelect } from './controls'
+import { topSummary, withoutTopRows } from '../catalog/top-of-home'
+import { ActionButton, LinkRow, LoadError, PageHeader, Section, SettingRow, SettingsLoading, Switch, ValueSelect } from './controls'
 import { OptionsMenu } from './options-menu'
 import { SortableList, SortableRow, moveOptions } from './sortable'
+import { useHomeData, useHomeLayout, type HomeData } from './use-home-layout'
 
 type Mode = 'combined' | 'movie' | 'series'
 const modes: [Mode, string][] = [['combined', 'Films and series'], ['movie', 'Films'], ['series', 'Series']]
 const typeName = (type: string) => modes.find(([mode]) => mode === type)?.[1] ?? type[0]?.toUpperCase() + type.slice(1)
 
 export function HomeSettings() {
-  const catalogs = useQuery(catalogsQuery()), lists = useQuery(listsQuery()), layout = useQuery(browseLayoutQuery())
-  const failed = [catalogs, lists, layout].filter(query => query.isError && !query.data)
-  if (failed.length) return <><PageHeader title="Home" /><LoadError onRetry={() => failed.forEach(query => void query.refetch())}>Couldn’t load your Home settings.</LoadError></>
-  if (!catalogs.data || !lists.data || !layout.data) return <><PageHeader title="Home" /><SettingsLoading /></>
-  return <HomeForm saved={layout.data} candidates={buildBrowseRowCandidates(catalogs.data, lists.data)} />
+  const { data, retry } = useHomeData()
+  return data ? <HomeForm {...data} /> : <><PageHeader title="Home" />{retry ? <LoadError onRetry={retry}>Couldn’t load your Home settings.</LoadError> : <SettingsLoading />}</>
 }
 
-function HomeForm({ saved, candidates }: { saved: BrowseLayout; candidates: BrowseRowCandidate[] }) {
-  const client = useQueryClient(), profileId = useAppStore(state => state.activeProfileId)
-  const { authRevision } = useAppStore.getState()
-  const key = queryKeys.browseLayout
-  const { value: layout, change } = useAutosave(JSON.stringify(['home', authRevision, profileId]), useMemo(() => normalizeBrowseLayout(saved), [saved]), async next => {
-    const before = client.getQueryData<BrowseLayout>(key)
-    await client.cancelQueries({ queryKey: key })
-    // The server keeps the last switches when they are left out, so Undo and Reset have to name them.
-    const result = normalizeBrowseLayout(await updateBrowseLayout({ ...next, madeForYou: { search: true, channels: true, ...next.madeForYou } }, profileId))
-    await client.cancelQueries({ queryKey: key })
-    client.setQueryData(key, result)
-    // The guide is made again without, or with, the ready-made channels.
-    if (readMadeForYou(next).channels !== readMadeForYou(before).channels) for (const queryKey of [['channels'], ['channels-refresh']]) void client.invalidateQueries({ queryKey })
-    return result
-  })
-
-  const hero = { hidden: false, source: 'auto', rotate: true, ...layout.hero }
-  const sources = candidates.filter(row => row.kind === 'catalog' || row.kind === 'watchlist')
+function HomeForm({ saved, candidates }: HomeData) {
+  const { layout, change } = useHomeLayout(saved)
   const madeForYou = readMadeForYou(layout), choose = (choice: Partial<MadeForYou>) => change(Object.keys(choice)[0], current => writeMadeForYou(current, choice))
-  const missing = !hero.hidden && !['auto', 'first'].includes(hero.source) && !sources.some(row => row.key === hero.source)
   const page = layout.pages.home
   const ordered = resolveOrderedBrowseRows(candidates, page)
   const rows = [...ordered.filter(row => row.kind === 'continue'), ...ordered.filter(row => row.kind !== 'continue')]
@@ -69,13 +49,7 @@ function HomeForm({ saved, candidates }: { saved: BrowseLayout; candidates: Brow
     <div className="min-w-0">
       <PageHeader title="Home" />
       <Section title="Made for you">
-        <SettingRow id="top-of-home" help={missing ? 'That catalog or list is gone, so the first catalog is shown.' : madeForYou.topOfHome === 'auto' ? 'Picked from what you watch' : 'The big picture above your rows'}>
-          <ValueSelect value={madeForYou.topOfHome} onChange={topOfHome => choose({ topOfHome })}
-            options={[['auto', 'For you'], ['first', 'First catalog'], ...sources.map(row => [row.key, row.title] as const), ...(missing ? [[hero.source, 'No longer available'] as const] : []), ['off', 'Nothing']]} />
-        </SettingRow>
-        <SettingRow id="rotate-top" help="Moves to another title every few seconds" disabled={hero.hidden}>
-          <Switch checked={hero.rotate} disabled={hero.hidden} onChange={rotate => change('rotate', current => ({ ...current, hero: { ...hero, rotate } }))} />
-        </SettingRow>
+        <LinkRow id="top-of-home" to="/settings/home/top" value={topSummary(layout, candidates)} />
         <SettingRow id="search-suggestions" help="Shown before you type"><Switch checked={madeForYou.search} onChange={search => choose({ search })} /></SettingRow>
         <SettingRow id="ready-channels" help="Your own channels are always in the guide"><Switch checked={madeForYou.channels} onChange={channels => choose({ channels })} /></SettingRow>
       </Section>
@@ -103,7 +77,7 @@ function HomeForm({ saved, candidates }: { saved: BrowseLayout; candidates: Brow
             </SortableRow>
           })}
         </SortableList>
-        {sources.length ? null : <p className="pt-3 text-[13px] text-muted-foreground">Rows from your addons and watchlists will show up here.</p>}
+        {candidates.length > 1 ? null : <p className="pt-3 text-[13px] text-muted-foreground">Rows from your addons and watchlists will show up here.</p>}
       </Section>
       <Section><SettingRow id="reset-home" help="Puts everything on this page back to how it started"><ActionButton onClick={() => change('reset', createDefaultBrowseLayout)}>Reset</ActionButton></SettingRow></Section>
     </div>
@@ -113,19 +87,19 @@ function HomeForm({ saved, candidates }: { saved: BrowseLayout; candidates: Brow
 
 /** A sketch of Home. It borrows posters that are already loaded and never asks an addon for more. */
 function HomePreview({ layout, candidates }: { layout: BrowseLayout; candidates: BrowseRowCandidate[] }) {
-  const visible = resolveVisibleBrowseRows(candidates, layout.pages.home)
+  const visible = withoutTopRows(resolveVisibleBrowseRows(candidates, layout.pages.home), layout, candidates)
   const rows = visible.filter(row => row.kind !== 'continue').slice(0, 4)
-  const picks = useQuery({ ...picksQuery(), enabled: false }).data?.items, forYou = readMadeForYou(layout).topOfHome === 'auto'
-  const heroRow = candidates.find(row => row.key === layout.hero?.source) ?? candidates.find(row => row.kind === 'catalog')
+  const picks = useQuery({ ...picksQuery(), enabled: false }).data?.items, top = topSources(layout.hero).find(source => source.on), forYou = top?.key === 'auto'
+  const heroRow = candidates.find(row => row.key === top?.key) ?? candidates.find(row => row.kind === 'catalog')
   const shown = [...new Map([...(heroRow ? [heroRow] : []), ...rows].map(row => [row.key, row])).values()]
   const catalogRows = shown.filter(row => row.catalogEntries?.length), listRows = shown.filter(row => row.list)
   const catalogs = useQueries({ queries: catalogRows.map(row => { const { addon_id, catalog } = row.catalogEntries![0]; return catalogQuery(catalog.type, catalog.id, { addon_id }, false) }) })
   const lists = useQueries({ queries: listRows.map(row => ({ ...listItemsQuery(row.list!.id), enabled: false })) })
   const art = (row: BrowseRowCandidate | undefined) => (row ? catalogs[catalogRows.indexOf(row)]?.data ?? lists[listRows.indexOf(row)]?.data ?? [] : []).flatMap(item => item.poster ? [item.poster] : [])
-  const showHero = !layout.hero?.hidden && Boolean(heroRow), showContinue = visible.some(row => row.kind === 'continue')
+  const showHero = Boolean(top && heroRow), showContinue = visible.some(row => row.kind === 'continue')
   return <aside aria-hidden="true" className="sticky top-9 mt-[58px] hidden self-start overflow-hidden rounded-[18px] border border-border bg-muted/40 p-3 min-[1240px]:block">
     {showHero || showContinue ? <div className="mb-4 flex h-[84px] gap-1.5">
-      {showHero ? <div className="relative flex-[2.6] overflow-hidden rounded-lg bg-foreground/15"><Poster src={forYou && picks?.length ? picks[0].facts.background ?? picks[0].facts.poster : art(heroRow)[0]} /><span className="absolute inset-x-2 bottom-1.5 truncate text-[9px] font-semibold text-white [text-shadow:0_1px_3px_#000]">{forYou ? 'For you' : heroRow?.title}</span></div> : null}
+      {showHero ? <div className="relative flex-[2.6] overflow-hidden rounded-lg bg-foreground/15"><Poster src={forYou && picks?.length ? picks[0].facts.background ?? picks[0].facts.poster : art(heroRow)[0]} /><span className="absolute inset-x-2 bottom-1.5 truncate text-[9px] font-semibold text-white [text-shadow:0_1px_3px_#000]">{forYou ? 'Made for you' : heroRow?.title}</span></div> : null}
       {showContinue ? <div className="grid flex-1 gap-1 rounded-lg bg-muted p-1.5">{[0, 1, 2].map(item => <span key={item} className="rounded bg-foreground/15" />)}</div> : null}
     </div> : null}
     {rows.map(row => <div key={row.key} className="mb-3 last:mb-0"><p className="mb-1.5 truncate text-[9px] font-semibold">{row.title}</p><div className="flex gap-1.5">{[0, 1, 2, 3, 4].map(item => <div key={item} className="relative h-[60px] w-[42px] shrink-0 overflow-hidden rounded-md bg-foreground/15"><Poster src={art(row)[item]} /></div>)}</div></div>)}

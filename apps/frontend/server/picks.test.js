@@ -106,6 +106,13 @@ test('picks are quick to read, refreshed within bounds, stable for the day, and 
   calls = []; await db.run("UPDATE profile_picks SET day='2000-01-01'");
   assert.deepEqual(await request('/api/picks/refresh', 'POST', {}), { day: viewerDay(), stale: false, items: [] });
   assert.equal(calls.length, 0);
+  // Made for you may be any of several sources at the top. The release before this one drops `sources`, and is read by what is left.
+  const sources = [{ key: 'first', on: true }, { key: 'auto', on: true }], hero = { ...layout.hero, sources, keepRows: false };
+  assert.deepEqual((await request('/api/settings/browse-layout', 'PUT', { ...layout, hero })).hero, hero);
+  assert.ok((await request('/api/picks/refresh', 'POST', {})).items.length);
+  await db.run("UPDATE profile_picks SET day='2000-01-01'"); calls = [];
+  await request('/api/settings/browse-layout', 'PUT', { ...layout, hero: { ...hero, hidden: true } });
+  assert.deepEqual((await request('/api/picks/refresh', 'POST', {})).items, []);
   as(other.id); assert.ok((await request('/api/picks')).items.length, 'the switches belong to one profile');
   as(undefined); await request(`/api/profiles/${other.id}`, 'DELETE', undefined, 204);
   assert.equal((await db.get('SELECT count(*)::int AS n FROM profile_picks WHERE profile_id=?', other.id)).n, 0);

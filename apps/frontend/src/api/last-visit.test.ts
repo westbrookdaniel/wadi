@@ -97,6 +97,10 @@ describe('last visit', () => {
       expect(stored()).not.toBeNull()
       expect(stored()).not.toMatch(/pick-0|Because/)
     })
+    it('are kept when they are one of several things there', () => {
+      pickVisit({ hidden: false, source: 'first', sources: [{ key: 'first', on: true }, { key: 'auto', on: true }] }).stop()
+      expect(restored()).toHaveLength(12)
+    })
     it('leave the copy as soon as they are turned off, even when the rest of Home is forgotten', () => {
       const { first, stop } = pickVisit()
       first.removeQueries({ queryKey: ['catalogs'] })

@@ -163,7 +163,7 @@ describe('App and player', () => {
 })
 
 describe('Home', () => {
-  it('saves rows, their order, films or series, and the top of Home', async () => {
+  it('saves rows, their order, and films or series', async () => {
     const app = createSettingsApp(request), home = () => app.api.state.layouts as Record<string, { hero?: object; pages: { home: { order: string[]; hidden: string[]; catalogModes?: Record<string, string> } }; newEpisodes?: object }>
     await app.open('/settings/home')
     await userEvent.click(await toggle('Show Continue Watching'))
@@ -179,28 +179,67 @@ describe('Home', () => {
     expect(rows()[0]).toBe('Show Continue Watching')
     await undo()
     await waitFor(() => expect(rows()).toEqual(before))
-    await userEvent.click(await toggle('Change what’s shown'))
-    await choose('Top of Home', 'off')
-    await waitFor(() => expect(home()['qa-profile'].hero).toMatchObject({ hidden: true, rotate: false }))
-    expect(screen.getByRole('switch', { name: 'Change what’s shown' })).toBeDisabled()
     await userEvent.click(screen.getByRole('button', { name: 'Reset Home' }))
     await waitFor(() => expect(home()['qa-profile'].pages.home.hidden).toEqual([]))
     expect(app.writes(layout).every(call => call.profileId === 'qa-profile')).toBe(true)
   })
-  it('has one control for the top of Home, and one each for Search and channels', async () => {
+  it('has a page for the top of Home, and one switch each for Search and channels', async () => {
     const app = createSettingsApp(request), saved = () => (app.api.state.layouts as Record<string, object>)['qa-profile']
     await app.open('/settings/home')
-    const top = await screen.findByRole('combobox', { name: 'Top of Home' })
-    await waitFor(() => expect(top).toBeEnabled())
-    expect(top).toHaveValue('auto'); expect(top).toHaveTextContent(/^For youFirst catalog.*Nothing$/)
-    expect(top).toHaveAccessibleDescription('Picked from what you watch')
-    await choose('Top of Home', 'first')
-    await waitFor(() => expect(saved()).toMatchObject({ hero: { hidden: false, source: 'first' } }))
-    expect(top).not.toHaveTextContent('No longer available')
     await userEvent.click(await toggle('Suggestions in Search')); await userEvent.click(await toggle('Made for you channels'))
-    await waitFor(() => expect(saved()).toMatchObject({ hero: { hidden: false, source: 'first' }, madeForYou: { search: false, channels: false } }))
+    await waitFor(() => expect(saved()).toMatchObject({ madeForYou: { search: false, channels: false } }))
     await undo()
     await waitFor(() => expect(saved()).toMatchObject({ madeForYou: { search: false, channels: true } }))
+    await userEvent.click(screen.getByRole('link', { name: /^Top of Home.*Made for you/ }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Top of Home' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: 'Back to Home' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument()
+  })
+  describe('Top of Home', () => {
+    type Hero = { hidden: boolean; source: string; rotate: boolean; keepRows?: boolean; sources: { key: string; on: boolean }[] }
+    const start = async (hero?: object) => {
+      const app = createSettingsApp(request)
+      if (hero) app.api.state.layouts = { 'qa-profile': { hero, pages: { home: { order: [], hidden: [] } } } }
+      await app.open('/settings/home/top'); await screen.findByRole('list', { name: 'Top of Home' })
+      return { app, hero: () => (app.api.state.layouts as Record<string, { hero: Hero }>)['qa-profile']?.hero }
+    }
+    const names = () => within(screen.getByRole('list', { name: 'Top of Home' })).getAllByRole('listitem').map(row => row.textContent)
+    const preview = () => screen.findByRole('region', { name: 'Preview' })
+    const popular = 'catalog:film-shelf:movie:popular'
+
+    it('adds a catalog and a list, mixes them into the preview, and removes one again', async () => {
+      const { hero } = await start()
+      expect(names()).toEqual(['Made for you'])
+      expect(await within(await preview()).findByText('Because you finished Salt Road')).toBeInTheDocument()
+      const add = async (name: RegExp) => { await userEvent.click(screen.getByRole('button', { name: 'Add' })); await userEvent.click(await screen.findByRole('menuitemcheckbox', { name })) }
+      await add(/^Popular/); await add(/^Friday films/)
+      await waitFor(() => expect(hero()).toEqual({ hidden: false, source: 'auto', rotate: true, sources: [{ key: 'auto', on: true }, { key: popular, on: true }, { key: 'watchlist:list-friday', on: true }] }))
+      expect(names()).toEqual(['Made for you', 'PopularFilm Shelf', 'Friday filmsWatchlist'])
+      expect(await within(await preview()).findByText('6 titles')).toBeInTheDocument()
+      // A preview only: nothing in it can be pressed.
+      expect(within(await preview()).queryByRole('button')).toBeNull()
+      await add(/^Popular/)
+      await waitFor(() => expect(hero().sources.map(source => source.key)).toEqual(['auto', 'watchlist:list-friday']))
+    })
+    it('names the source above its title, and shows no banner once everything is off', async () => {
+      const { hero } = await start({ hidden: false, source: popular, rotate: false })
+      expect(names()).toEqual(['PopularFilm Shelf', 'Made for you'])
+      expect(await within(await preview()).findByText('Popular')).toBeInTheDocument()
+      expect(await toggle('Show Made for you')).not.toBeChecked()
+      expect(await toggle('Change every 8 seconds')).not.toBeChecked()
+      await userEvent.click(await toggle('Also keep these as rows'))
+      await waitFor(() => expect(hero()).toMatchObject({ keepRows: false, source: popular }))
+      await userEvent.click(await toggle('Show Popular'))
+      await waitFor(() => expect(hero()).toMatchObject({ hidden: true, source: popular, rotate: false, keepRows: false }))
+      expect(screen.queryByRole('region', { name: 'Preview' })).toBeNull()
+      for (const name of ['Also keep these as rows', 'Change every 8 seconds']) expect(screen.getByRole('switch', { name })).toBeDisabled()
+    })
+    it('lets what is gone be removed', async () => {
+      const { hero } = await start({ hidden: false, source: 'catalog:gone:movie:x', rotate: true })
+      expect(names()[0]).toBe('No longer available')
+      await userEvent.click(screen.getByRole('button', { name: 'Remove No longer available' }))
+      await waitFor(() => expect(hero()).toMatchObject({ hidden: true, sources: [{ key: 'auto', on: false }] }))
+    })
   })
   it('turns Search and channels back on with Undo and with Reset', async () => {
     const app = createSettingsApp(request), saved = () => (app.api.state.layouts as Record<string, object>)['qa-profile']
@@ -228,13 +267,6 @@ describe('Home', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
     await userEvent.click(await toggle('Show Continue Watching'))
     await waitFor(() => expect(layouts()['qa-profile']).toMatchObject({ madeForYou: { search: false, channels: false }, pages: { home: { hidden: ['continue_watching'] } } }))
-  })
-  it('does not claim to show a catalog while the top of Home is off', async () => {
-    const app = createSettingsApp(request)
-    app.api.state.layouts = { 'qa-profile': { hero: { hidden: true, source: 'gone', rotate: true }, pages: { home: { order: [], hidden: [] } } } }
-    await app.open('/settings/home')
-    const top = await screen.findByRole('combobox', { name: 'Top of Home' })
-    expect(top).toHaveValue('off'); expect(top).not.toHaveAccessibleDescription(/is gone/)
   })
   it('turns new episodes off with the row that once showed them, and keeps their options', async () => {
     const app = createSettingsApp(request)

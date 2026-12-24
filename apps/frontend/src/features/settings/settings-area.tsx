@@ -9,10 +9,11 @@ import { HomeSettings } from './home-settings'
 import { PlaybackSettings } from './playback-settings'
 import type { SettingsPageId } from './settings-index'
 import { SettingsIndex, SettingsLayout } from './settings-layout'
+import { TopOfHomeSettings } from './top-of-home-settings'
 import { SubtitleExactValues, SubtitleSettings } from './subtitle-settings'
 
 const pages: Record<SettingsPageId, ComponentType> = {
-  home: HomeSettings, playback: PlaybackSettings, 'playback/fine-tuning': FineTuning, subtitles: SubtitleSettings, 'subtitles/exact': SubtitleExactValues,
+  home: HomeSettings, 'home/top': TopOfHomeSettings, playback: PlaybackSettings, 'playback/fine-tuning': FineTuning, subtitles: SubtitleSettings, 'subtitles/exact': SubtitleExactValues,
   addons: AddonSettings, account: AccountSettings, device: DeviceSettings,
 }
 

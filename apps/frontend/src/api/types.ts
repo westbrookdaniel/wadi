@@ -208,8 +208,8 @@ export type NewEpisodesPreferences = { showBadges: boolean; showCalendar: boolea
 
 export type BrowseLayout = {
   newEpisodes?: NewEpisodesPreferences
-  /** source: 'auto' is For you, 'first' is the first available catalog, anything else is a row key. */
-  hero?: { hidden: boolean; source: string; rotate: boolean }
+  /** Read with `topSources`. `hidden` and `source` repeat the first of `sources` for the release before this one. `keepRows` false takes them out of the rows. */
+  hero?: { hidden: boolean; source: string; rotate: boolean; sources?: { key: string; on: boolean }[]; keepRows?: boolean }
   madeForYou?: { search: boolean; channels: boolean }
   pages: { home: BrowseLayoutPage }
 }

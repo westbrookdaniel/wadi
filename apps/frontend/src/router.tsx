@@ -170,6 +170,7 @@ const settingsRoutes = [
     if (link) throw redirect({ to: `/settings/${link.page}`, hash: link.id, replace: true })
   } }),
   createRoute({ getParentRoute: () => settingsRoute, path: '/home' }),
+  createRoute({ getParentRoute: () => settingsRoute, path: '/home/top' }),
   createRoute({ getParentRoute: () => settingsRoute, path: '/playback' }),
   createRoute({ getParentRoute: () => settingsRoute, path: '/playback/fine-tuning' }),
   createRoute({ getParentRoute: () => settingsRoute, path: '/subtitles' }),

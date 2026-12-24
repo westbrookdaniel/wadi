@@ -192,12 +192,9 @@ describe('Suggested in Search', () => {
 })
 
 describe('Made for you settings', () => {
-  it('reads defaults and keeps the top of Home a single choice', () => {
+  it('reads defaults and leaves the top of Home alone', () => {
     const layout = createDefaultBrowseLayout()
-    expect(readMadeForYou(layout)).toEqual({ topOfHome: 'auto', search: true, channels: true })
-    const off = writeMadeForYou(layout, { topOfHome: 'off' })
-    expect(readMadeForYou(off).topOfHome).toBe('off')
-    expect(readMadeForYou(writeMadeForYou(off, { topOfHome: 'watchlist:1' })).topOfHome).toBe('watchlist:1')
+    expect(readMadeForYou(layout)).toEqual({ search: true, channels: true })
     const quiet = writeMadeForYou({ ...layout, hero: { hidden: false, source: 'watchlist:1', rotate: false } }, { search: false })
     expect(quiet.hero).toEqual({ hidden: false, source: 'watchlist:1', rotate: false })
     expect(normalizeBrowseLayout(quiet).madeForYou).toEqual({ search: false, channels: true })
@@ -209,7 +206,7 @@ describe('Made for you settings', () => {
     show(<Probe />)
     // Undo from Settings holds the whole layout, so it would take this change back too.
     toast({ title: 'Saved', kind: 'setting', action: { label: 'Undo', onClick: () => {} } })
-    await userEvent.click(await screen.findByText(/watchlist:1/))
+    await userEvent.click(await screen.findByText(/"channels":true/))
     await waitFor(() => expect(screen.getByRole('button')).toHaveTextContent('"channels":false'))
     expect(api).toHaveBeenCalledWith('/api/settings/browse-layout', expect.objectContaining({ method: 'PUT', body: expect.objectContaining({ hero: { hidden: false, source: 'watchlist:1', rotate: false }, madeForYou: { search: true, channels: false } }) }))
     expect(useToastStore.getState().items).toEqual([])

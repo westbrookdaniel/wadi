@@ -36,12 +36,14 @@ export function discoverFilters(entries: CatalogEntry[]): CatalogExtraDecl[] {
 }
 
 function mediaKey(item: MediaPreview) { return `${item.type}:${item.id}` }
-export function interleaveMedia(groups: MediaPreview[][]): MediaPreview[] {
+/** One from each group in turn, without doubles. A null keeps its place. */
+export function interleaveMedia<T extends MediaPreview | null>(groups: T[][]): T[] {
   const seen = new Set<string>()
   return Array.from({ length: Math.max(0, ...groups.map(group => group.length)) }).flatMap((_, index) => groups.flatMap(group => {
     const item = group[index]
-    if (!item || seen.has(mediaKey(item))) return []
-    seen.add(mediaKey(item)); return [item]
+    if (item === undefined || item && seen.has(mediaKey(item))) return []
+    if (item) seen.add(mediaKey(item))
+    return [item]
   }))
 }
 

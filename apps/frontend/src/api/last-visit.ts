@@ -1,6 +1,7 @@
 import { hashKey, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import { z } from 'zod'
 
+import { topSources } from '../../shared/top-of-home.js'
 import { desktopBridge } from '@/lib/desktop'
 import { LAST_VISIT_KEY, storedToken, useAppStore } from '@/store/app-store'
 import { isKnownTitle, onKnownTitles } from './known-titles'
@@ -34,8 +35,10 @@ const parts: Record<string, { shape: z.ZodType; keep?: (data: never) => unknown;
   'browse-layout': { shape: z.object({ pages: z.object({ home: z.object({ order: z.array(text), hidden: z.array(text) }).loose() }) }).loose() },
   'continue-watching': { shape: z.array(z.object({ media_type: text, media_id: text, video_id: text.nullable(), position_seconds: z.number() }).loose()) },
   'list-items': {
-    shape: z.array(z.object({ id: text, media_type: text, media_id: text, title: text, poster: text.nullable(), meta: z.null() }).loose()),
-    keep: (items: { meta: unknown }[]) => items.map(item => ({ ...item, meta: null })),
+    shape: z.array(z.object({ id: text, media_type: text, media_id: text, title: text, poster: text.nullable(), meta: z.object({ background: text }).nullable() }).loose()),
+    // The top of Home may show a list too.
+    keep: (items: { meta: { background?: unknown } | null }[]) => items.map(item => ({ ...item, meta: typeof item.meta?.background === 'string' ? { background: item.meta.background } : null })),
+    restore: (items: { media_id: string; media_type: string; title: string; meta: { background: string } | null }[]) => items.map(item => ({ ...item, meta: item.meta && { id: item.media_id, type: item.media_type, name: item.title, ...item.meta } })),
   },
   catalog: {
     shape: z.array(card),
@@ -105,7 +108,7 @@ export function restoreLastVisit(client: QueryClient, now = Date.now()): string 
   } catch { clearLastVisit(); return null }
 }
 
-const showsPicks = ({ hero }: BrowseLayout) => !hero?.hidden && (hero?.source ?? 'auto') === 'auto'
+const showsPicks = ({ hero }: BrowseLayout) => topSources(hero).some(source => source.on && source.key === 'auto')
 
 /** Takes picks out of the copy at once. The page may close, or have forgotten the rest of Home, before it is next saved. */
 function dropPicks(profileId: string, keep: (item: Picks['items'][number]) => boolean) {
