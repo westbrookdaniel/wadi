@@ -86,7 +86,9 @@ test('Node API preserves auth, profile isolation, lists, progress, addons withou
  await request('/api/addons/order','PUT',{ids:[]},400);
  await request(`/api/profiles/${profile.id}`,'PUT',{name:'Second',avatar_key:fixture+'/avatar.png'});
  assert.equal((await request('/api/profiles')).items.find(item=>item.id===profile.id).avatar_key,fixture+'/avatar.png');
- await request(`/api/profiles/${profile.id}`,'PUT',{name:'Second',avatar_key:'javascript:alert(1)'},400);
+ await request(`/api/profiles/${profile.id}`,'PUT',{name:'Second',avatar_key:'avatar-swamp-monster'});
+ assert.equal((await request('/api/profiles')).items.find(item=>item.id===profile.id).avatar_key,'avatar-swamp-monster');
+ for(const avatar_key of ['javascript:alert(1)','avatar-zebra','avatar-7','avatar-','camel','avatar-camel/../../x','https://user:pass@example.test/a.png']) await request(`/api/profiles/${profile.id}`,'PUT',{name:'Second',avatar_key},400);
  const layout = {pages:{home:{order:[],hidden:[],catalogModes:{popular:'series'}},movies:{order:[],hidden:[]},series:{order:[],hidden:[]}}};
  await request('/api/settings/browse-layout','PUT',layout);
  assert.equal((await request('/api/settings/browse-layout')).pages.home.catalogModes.popular,'series');

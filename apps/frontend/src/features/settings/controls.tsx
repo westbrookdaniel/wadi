@@ -133,10 +133,12 @@ export function Slider({ value, onChange, min = 0, max = 100, step = 1, format }
 export function Choices<T extends string>({ label, value, onChange, options, className, itemClassName }: { label: string; value: T | null; onChange: (value: T) => void; options: readonly { value: T; label: string; content?: ReactNode }[]; className?: string; itemClassName?: string }) {
   const current = Math.max(0, options.findIndex(option => option.value === value))
   return <div role="radiogroup" aria-label={label} className={className} onKeyDown={event => {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
+    const radios = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')]
+    // With several rows, up and down move between them.
+    const columns = radios.filter(radio => radio.offsetTop === radios[0].offsetTop).length, row = columns < radios.length ? columns : 1
+    const step = { ArrowRight: 1, ArrowDown: row, ArrowLeft: -1, ArrowUp: -row }[event.key]
     if (!step) return
     event.preventDefault()
-    const radios = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')]
     const from = event.target instanceof HTMLElement ? radios.indexOf(event.target) : current
     const next = (from + step + options.length) % options.length
     radios[next]?.focus(); onChange(options[next].value)

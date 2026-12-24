@@ -1,27 +1,9 @@
-import { RevealedImage } from '@/components/revealed-image'
-/* eslint-disable react-refresh/only-export-components */
 import { useState } from 'react'
+import { RevealedImage } from '@/components/revealed-image'
 import { cn } from '@/lib/utils'
+import { isImageLink, pictureFile, profileColours, profilePictures } from '../../../shared/avatars.js'
 
-export const PROFILE_AVATAR_OPTIONS = [
-  { key: 'avatar-1', color: '#526a8e', name: 'Slate' },
-  { key: 'avatar-2', color: '#397d91', name: 'Ocean' },
-  { key: 'avatar-3', color: '#457369', name: 'Sage' },
-  { key: 'avatar-4', color: '#667750', name: 'Moss' },
-  { key: 'avatar-5', color: '#ab7046', name: 'Copper' },
-  { key: 'avatar-6', color: '#886287', name: 'Plum' },
-] as const
-
-function colorForAvatar(avatarKey: string, themeColor: string | null) {
-  if (themeColor) return themeColor
-  return PROFILE_AVATAR_OPTIONS.find((value) => value.key === avatarKey)?.color ?? '#334155'
-}
-
-function profileInitial(name: string) {
-  const value = name.trim()
-  return value ? value.slice(0, 1).toUpperCase() : '?'
-}
-
+/** Wadi's own picture, the viewer's image, or a colour with the first letter, which also stands in for an unknown or broken picture. */
 export function ProfileAvatar({
   name,
   avatarKey,
@@ -34,21 +16,23 @@ export function ProfileAvatar({
   className?: string
 }) {
   const [failedImage, setFailedImage] = useState<string | null>(null)
-  const image = isAvatarImageUrl(avatarKey) && failedImage !== avatarKey
+  const failed = failedImage === avatarKey, onError = () => setFailedImage(avatarKey)
+  const picture = failed ? undefined : profilePictures.find(({ key }) => key === avatarKey)
+  const color = picture?.color ?? themeColor ?? profileColours.find(({ key }) => key === avatarKey)?.color ?? '#334155'
+  const image = 'absolute inset-0 size-full object-cover'
   return (
     <span
       className={cn(
         'relative shrink-0 overflow-hidden grid place-items-center rounded-full border border-border font-semibold text-white shadow-[0_10px_28px_hsl(0_0%_0%/24%)]',
         className,
       )}
-      style={{ backgroundColor: colorForAvatar(avatarKey, themeColor) }}
+      style={{ backgroundColor: color }}
       aria-hidden="true"
     >
-      {image ? <RevealedImage src={avatarKey} alt="" referrerPolicy="no-referrer" className="absolute inset-0 size-full object-cover" onError={() => setFailedImage(avatarKey)} /> : profileInitial(name)}
+      {/* Decoded with the page, not after it: the frame before the app has already shown this picture. */}
+      {picture ? <img key={avatarKey} src={pictureFile(avatarKey)} alt="" decoding="sync" draggable={false} className={image} onError={onError} />
+        : isImageLink(avatarKey) && !failed ? <RevealedImage src={avatarKey} alt="" referrerPolicy="no-referrer" className={image} onError={onError} />
+          : name.trim().slice(0, 1).toUpperCase() || '?'}
     </span>
   )
-}
-
-export function isAvatarImageUrl(value: string) {
-  try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password } catch { return false }
 }

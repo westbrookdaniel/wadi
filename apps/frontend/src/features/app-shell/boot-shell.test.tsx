@@ -60,6 +60,18 @@ it('applies the saved theme before the first paint', () => {
   useDeviceStore.setState({ theme: 'light' }); boot()
   expect(document.documentElement).not.toHaveClass('dark')
 })
+it('shows the profile’s own picture before the app starts, from its last visit only', () => {
+  const shown = (avatar_key: string, profileId = 'alice') => {
+    localStorage.setItem(LAST_VISIT_KEY, JSON.stringify({ profileId, entries: [[['profiles'], 0, [{ id: 'bob', avatar_key: 'avatar-owl' }, { id: 'alice', avatar_key }]]] }))
+    document.documentElement.style.removeProperty('--boot-picture')
+    expect(boot('/')).toBe('home')
+    return document.documentElement.style.getPropertyValue('--boot-picture')
+  }
+  expect(shown('avatar-camel')).toContain('url(/avatars/camel.webp)')
+  for (const key of ['avatar-1', 'avatar-zebra', 'https://example.invalid/me.png']) expect(shown(key)).toBe('')
+  expect(shown('avatar-camel', 'bob')).toBe('')
+  localStorage.setItem(LAST_VISIT_KEY, 'x'); expect(boot('/')).toBe('home')
+})
 it('holds nothing personal and nothing to click', () => {
   localStorage.setItem(LAST_VISIT_KEY, 'x')
   const { container } = render(<BootShell />)

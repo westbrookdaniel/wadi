@@ -1,4 +1,5 @@
 import { autoPlaybackSchema } from '../shared/auto-playback.js';
+import { isAvatarKey } from '../shared/avatars.js';
 import { profileScope } from './profile-scope.js';
 import { authThrottle } from './auth-throttle.js';
 import { addIntegrations } from './integrations.js';
@@ -24,13 +25,7 @@ import { z } from 'zod';
 const identity = z.string().trim().min(1).max(512);
 const addonSource = z.string().trim().min(1).max(16384, 'Addon URL must be 16,384 characters or fewer');
 const credentials = z.object({ email: z.email().transform(v => v.toLowerCase()), password: z.string().min(8).max(1024) });
-const profileInput = z.object({ name: z.string().trim().min(1).max(40), avatar_key: z.string().trim().max(2048).refine(value => /^avatar-[1-6]$/.test(value) || (() => { try {
-        const url = new URL(value);
-        return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password;
-    }
-    catch {
-        return false;
-    } })(), 'Choose an avatar or enter an HTTP image URL').default('avatar-1'), theme_color: z.string().nullable().optional() });
+const profileInput = z.object({ name: z.string().trim().min(1).max(40), avatar_key: z.string().trim().max(2048).refine(isAvatarKey, 'Choose an avatar or enter an HTTP image URL').default('avatar-1'), theme_color: z.string().nullable().optional() });
 const listInput = z.object({ name: z.string().trim().min(1).max(100), description: z.string().nullable().optional() });
 // Existing device styles are carried over as they are, so colours stay free text here.
 const subtitleStyleSchema = z.object({

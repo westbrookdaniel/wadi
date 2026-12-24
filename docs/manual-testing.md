@@ -76,6 +76,13 @@ The desktop development build and sign-in window were opened, and the web login 
 - Delay one addon while another responds quickly. Fast results should appear immediately, and late ones must not move the row under the pointer or the focused row; a hung addon should fail after its own ten-second timeout.
 - Fail one provider (including TorBox), then all providers. Confirm named non-blocking messages, a reason where known, and a retry for each failed addon. Retry should not refetch successful addons, and working/cached streams should remain usable. Repeat in the Sources drawer and the player's episode picker.
 
+## Profile pictures
+
+- On a real iPhone and Android phone, edit a profile: scroll to the last picture, choose it and save, then type a name with the keyboard open. **Save** stays in reach, also in landscape.
+- With VoiceOver and TalkBack, move through the pictures: each is read out by name, with the chosen one marked.
+- Reload Home with a picture chosen, on a slow connection. The picture is in the navigation from the start, without the first letter showing before it.
+- In a packaged desktop app, turn the network off and reopen Wadi. The pictures still show.
+
 ## Import from Stremio
 
 - Export your own data from Stremio's settings and import it in **Settings → Addons**. Compare the addons, Saved, Continue Watching and a half-watched show with Stremio. Tests only use made-up files.

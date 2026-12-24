@@ -260,6 +260,14 @@ Refetching retains cached rows; each successful addon response replaces its own 
 
 A film's sources are always shown; a show's appear over the episode list once an episode is chosen. The player's Copy link button copies the active URL.
 
+## Profile pictures
+
+`apps/frontend/shared/avatars.js` lists what `profiles.avatar_key` may hold: a colour (`avatar-1` to `avatar-6`), one of Wadi's own pictures (`avatar-camel`) or a link to an image. The server refuses any other name, and the picker shows the pictures in the order of that list. A client that doesn't know a name shows a colour and the first letter, and keeps the name when the profile is edited.
+
+The files are `apps/frontend/public/avatars/<name>.webp`, 384 px square and at most 14 KB; the desktop app gets its own copy when it is built. Browsers keep them for a year, so give a changed picture a new name. To add one, add its file and a line in the list with its background colour, which shows until it has loaded, and a short name for screen readers. Don't remove a name that profiles may still have.
+
+The frame drawn before the app starts (`boot-shell.tsx`) reads the profile's picture from the last visit.
+
 ## Profile isolation and playback session limits
 
 Account data query keys include the authentication revision and selected profile. Changing either replaces the app query client and cancels old queries; late mutation callbacks retain the old client. Requests carry an optional `X-Wadi-Profile` header. The API checks ownership and uses that profile for data routes, while auth and profile-management routes retain the session's selected profile. Older clients without the header retain the existing session behavior. Deploy the matching API for request-level profile pinning.
