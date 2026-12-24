@@ -126,6 +126,22 @@ describe('guide', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Keep this channel' }))
     expect(await screen.findByText('Drama is now one of your channels')).toBeInTheDocument()
   })
+  it('brings another channel in place of one that was kept, and ignores a refresh that began before', async () => {
+    const answers: Array<(guide: object) => void> = []
+    api.mockImplementation((base => (path: string, options?: never) => path === '/api/channels/refresh' ? new Promise(resolve => { answers.push(resolve) }) : base(path, options))(api.getMockImplementation()!))
+    mount(<GuidePage {...handlers()} />)
+    await userEvent.click(await screen.findByRole('button', { name: /^Harbour,/ }))
+    await waitFor(() => expect(answers).toHaveLength(1))
+    await userEvent.click(screen.getByRole('button', { name: 'Keep this channel' }))
+    const group = (name: string) => within(screen.getByRole('region', { name })).getAllByRole('group').map(row => row.getAttribute('aria-label'))
+    await waitFor(() => expect(group('Your channels')).toContain('Channel 2, Drama'))
+    await waitFor(() => expect(answers).toHaveLength(2))
+    const guide = { now, ready: true, pending: 0 }, before = channels
+    await act(async () => { answers[0]({ ...guide, channels: before }); await Promise.resolve() })
+    expect(group('Your channels')).toContain('Channel 2, Drama')
+    await act(async () => { answers[1]({ ...guide, channels: [before[0], { ...before[1], kind: 'own' }, ...before.slice(2), channel(5, 'Comedy', [show('Puddle', -5, 30)], { kind: 'ready' })] }) })
+    await waitFor(() => expect(group('Made for you')).toEqual(['Channel 1, For You', 'Channel 5, Comedy']))
+  })
   it('is a list of what is on for phones', async () => {
     phone = true; const on = handlers(); mount(<GuidePage {...on} />)
     expect(await screen.findByRole('heading', { name: 'On now' })).toBeInTheDocument()
@@ -137,7 +153,7 @@ describe('guide', () => {
     channels = []; layout = { ...createDefaultBrowseLayout(), madeForYou: { search: true, channels: false } }
     mount(<GuidePage {...handlers()} />)
     expect(await screen.findByText('No channels yet')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Turn on ready-made channels' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on made for you channels' }))
     await waitFor(() => expect(sent('PUT /api/settings/browse-layout')[0][1].body).toMatchObject({ madeForYou: { search: true, channels: true } }))
     await waitFor(() => expect(sent('/channels/refresh')).toHaveLength(2))
   })

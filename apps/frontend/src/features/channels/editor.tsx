@@ -11,7 +11,7 @@ import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { cn } from '@/lib/utils'
 
 import { AddTitles } from './add-titles'
-import { channelKeys, channelQuery, clockTime, deleteChannel, guideQuery, localTimeZone, previewQuery, programmeLine, saveChannel, sourceKey, tileColour, updateGuide, type ChannelConfig, type ChannelInput, type ChannelTitle, type Colour, type Guide, type Preview, type Source } from './channels'
+import { channelKeys, channelQuery, clockTime, deleteChannel, guideQuery, localTimeZone, previewQuery, programmeLine, refreshGuide, saveChannel, sourceKey, tileColour, updateGuide, type ChannelConfig, type ChannelInput, type ChannelTitle, type Colour, type Guide, type Preview, type Source } from './channels'
 import { orders } from './order-options'
 import { SlotsView } from './slots'
 
@@ -31,7 +31,7 @@ export function ChannelEditor({ id, ...props }: Props & { id?: string }) {
 
 function blank(guide?: Guide): ChannelInput {
   const channels = guide?.channels ?? [], taken = new Set(channels.map(item => item.number))
-  // Leave the low numbers to the ready-made channels.
+  // Leave the low numbers to the made for you channels.
   let number = Math.max(0, ...channels.filter(item => item.kind === 'ready').map(item => item.number)) + 1
   while (taken.has(number)) number++
   const used = channels.map(item => item.colour)
@@ -57,7 +57,7 @@ function EditorForm({ id, initial, slots, onView, onDone }: Props & { id?: strin
     onSuccess: channel => { updateGuide(client, channel); client.removeQueries({ queryKey: channelKeys.detail(channel.id) }); onDone() },
   })
   const remove = useMutation({ mutationFn: () => deleteChannel(id ?? ''), onSuccess: () => {
-    client.setQueryData<Guide>(channelKeys.guide, guide => guide && { ...guide, channels: guide.channels.filter(item => item.id !== id) }); onDone()
+    client.setQueryData<Guide>(channelKeys.guide, guide => guide && { ...guide, channels: guide.channels.filter(item => item.id !== id) }); void refreshGuide(client); onDone()
   } })
   const toggle = (source: Source) => setDraft(current => ({ ...current, sources: current.sources.some(item => sourceKey(item) === sourceKey(source)) ? current.sources.filter(item => sourceKey(item) !== sourceKey(source)) : [...current.sources, source].slice(0, MAX_TITLES) }))
   const ready = draft.name.trim() && draft.sources.length && Number.isInteger(draft.number) && draft.number >= 1 && draft.number <= 999

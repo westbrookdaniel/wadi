@@ -57,19 +57,30 @@ export async function moveOn(client: QueryClient, channel: Channel, item: Progra
   return moved
 }
 
+const refreshKey = () => scopedKey(['channels-refresh', localDay()])
+// Only the latest refresh may change the guide: an earlier one can answer with a channel as it was.
+let turn = 0
+/** For a channel that was kept or deleted: drop a refresh that began before, and ask for one that knows. */
+export async function refreshGuide(client: QueryClient) {
+  turn++
+  await client.cancelQueries({ queryKey: refreshKey() })
+  await client.invalidateQueries({ queryKey: refreshKey() })
+}
 /** The saved guide at once, then brought up to date in small steps while it is open. */
 export function useGuide() {
   const client = useQueryClient()
   const guide = useQuery(guideQuery())
   const refresh = useQuery({
-    queryKey: scopedKey(['channels-refresh', localDay()]),
-    queryFn: async () => {
+    queryKey: refreshKey(),
+    queryFn: async ({ queryKey }) => {
+      const mine = ++turn
       const fresh = await apiRequest<Guide>('/api/channels/refresh', { method: 'POST', body: { day: localDay() } })
-      client.setQueryData(channelKeys.guide, fresh)
-      return { pending: fresh.pending, at: Date.now() }
+      if (mine === turn) client.setQueryData(channelKeys.guide, fresh)
+      const steps = client.getQueryData<{ steps: number }>(queryKey)?.steps ?? 0
+      return { pending: fresh.pending, at: Date.now(), steps: fresh.pending ? steps + 1 : 0 }
     },
     enabled: guide.isFetched,
-    refetchInterval: query => query.state.data?.pending && query.state.dataUpdateCount < 12 ? 500 : 20 * 60_000,
+    refetchInterval: query => query.state.data?.pending && query.state.data.steps < 12 ? 500 : 20 * 60_000,
     staleTime: 30_000,
     retry: false,
   })
@@ -77,7 +88,7 @@ export function useGuide() {
     guide: guide.data, error: guide.error ?? (guide.data?.channels.length ? null : refresh.error),
     isLoading: guide.isLoading || Boolean(guide.data && !guide.data.channels.length && refresh.isPending && refresh.fetchStatus !== 'idle'),
     isFilling: Boolean(refresh.data?.pending),
-    refresh: () => (guide.error ? guide.refetch() : client.invalidateQueries({ queryKey: scopedKey(['channels-refresh', localDay()]) })),
+    refresh: () => (guide.error ? guide.refetch() : client.invalidateQueries({ queryKey: refreshKey() })),
   }
 }
 
