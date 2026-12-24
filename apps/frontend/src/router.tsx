@@ -151,8 +151,16 @@ const channelRoute = createRoute({
 function ChannelsRoute({ path = '', search = {} }: { path?: string; search?: ChannelsSearch }) {
   const navigate = useNavigate()
   const openMedia = useOpenMedia()
+  const openDetails: typeof openMedia = (media, video) => {
+    if (search.start) {
+      // Coming back to this address would start the programme over again.
+      void navigate({ to: '/channels/$', params: { _splat: path }, search: { ...search, start: undefined }, replace: true })
+      router.history.flush()
+    }
+    openMedia(media, video)
+  }
   return <ProtectedRoute>{() => <AppShell activePath="/channels" hideNavigation={path === 'watch'} className="channels-page p-0 max-[800px]:p-0" label="channels page" onNavigate={to => navigate({ to })}>
-    <ChannelsArea path={path} {...search} onOpenMedia={openMedia} />
+    <ChannelsArea path={path} {...search} onOpenMedia={openDetails} />
   </AppShell>}</ProtectedRoute>
 }
 
@@ -341,9 +349,12 @@ function MediaRoute() {
   // Joins the request already under way, so a title saved early is stored with everything the addon says about it.
   const loadDetails = () => queryClient.fetchQuery(metaQuery(type, id)).then(data => mediaPreviewFromMeta(displayMedia, data) ?? displayMedia, () => displayMedia)
   const backPath = browsePath(from?.split('?')[0])
-  const backSearch = backPath === '/discover' ? discoverSearchSchema.parse(defaultParseSearch(from?.includes('?') ? from.slice(from.indexOf('?')) : '')) : undefined
+  const fromSearch: Record<string, unknown> = from?.includes('?') ? defaultParseSearch(from.slice(from.indexOf('?'))) : {}
+  const backSearch = backPath === '/discover' ? discoverSearchSchema.parse(fromSearch) : undefined
+  const watching = from?.startsWith('/channels/watch?') ? stringSearchParam(fromSearch.channel) : undefined
+  const goBack = () => watching ? navigate({ to: '/channels/$', params: { _splat: 'watch' }, search: { channel: watching } }) : navigate({ to: backPath, search: backSearch })
 
-  const detailSkeleton = <DetailShellSkeleton onBack={() => navigate({ to: backPath, search: backSearch })} />
+  const detailSkeleton = <DetailShellSkeleton onBack={goBack} />
 
   const playStream = (stream: PlayableStream, target: PlaybackTarget) => {
     externalLaunch.dismiss()
@@ -424,7 +435,7 @@ function MediaRoute() {
               preferredVideoId={preferredEpisodeIdFromSearch({ episode, videoId })}
               preferredSeason={season}
               onSeriesSelectionChange={updateSeriesSelection}
-              onBack={() => navigate({ to: backPath, search: backSearch })}
+              onBack={goBack}
               onPlay={playStream}
               listAction={knownMedia ? <WatchlistAddButton media={knownMedia} loadDetails={detailsLoading ? loadDetails : undefined} />
                 // Saving now would put a title without a name in a list.
@@ -496,6 +507,7 @@ function mediaPreviewFromMeta(media: MediaPreview, data: unknown): MediaPreview 
 }
 
 function browsePath(path: string | undefined): NavPath {
+  if (path === '/channels/watch') return '/channels'
   return path === '/search' ||
     path === '/watchlists' ||
     path === '/discover' ||
