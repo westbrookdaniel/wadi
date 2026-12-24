@@ -25,14 +25,14 @@ function Name({ name, family }: { name: Key; family: Family }) {
 export function Engine({ awake }: { awake: boolean }) {
   const [shown, setShown] = useState<Shown>()
   const [engine, setEngine] = useState<ControllerEngine>()
-  const ring = useRef<HTMLDivElement>(null), hints = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), first = useRef(awake)
+  const ring = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), first = useRef(awake)
   useEffect(() => {
-    const engine = createEngine(setShown, () => ring.current, () => hints.current, () => panel.current)
+    const engine = createEngine(setShown, () => ring.current, () => panel.current)
     setEngine(engine)
     return engine.start(first.current)
   }, [])
-  return <div data-controller-ui="" aria-hidden="true" className={cn(shown?.dark && 'dark')} data-awake={shown?.awake || undefined} data-over={shown?.over || undefined} data-aside={shown?.aside || undefined}>
-    {shown?.awake ? <div className="pad-bar" data-empty={!shown.hints.length || undefined}><div ref={hints}>{shown.hints.map(({ keys, label }) => <span key={keys.join()}>{keys.map(key => <Name key={key} name={key} family={shown.family} />)}{label}</span>)}</div></div> : null}
+  return <div data-controller-ui="" aria-hidden="true" className={cn(shown?.dark && 'dark')} data-awake={shown?.awake || undefined} data-over={shown?.over || undefined} data-clear={shown?.clear} style={{ '--lift': `${shown?.lift ?? 0}px` } as CSSProperties}>
+    {shown?.awake ? <div className="pad-bar" data-empty={!shown.hints.length || undefined}><div>{shown.hints.map(({ keys, label }) => <span key={keys.join()}>{keys.map(key => <Name key={key} name={key} family={shown.family} />)}{label}</span>)}</div></div> : null}
     {shown?.panel && engine ? <div ref={panel} className="pad-panel" data-kind={shown.panel.kind} style={shown.panel.kind === 'choices' ? placeBy(shown.panel.field) : undefined}>{shown.panel.kind === 'keyboard' ? <Keyboard panel={shown.panel} engine={engine} /> : <Choices panel={shown.panel} engine={engine} />}</div> : null}
     {shown?.awake ? <div ref={ring} className="pad-ring" hidden /> : null}
   </div>

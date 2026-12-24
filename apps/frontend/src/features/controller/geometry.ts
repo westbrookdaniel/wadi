@@ -28,17 +28,16 @@ function usable(element: HTMLElement) {
 export const choices = (scope: Element) => [...scope.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(usable)
 
 const scrolls = (overflow: string) => overflow === 'auto' || overflow === 'scroll'
-/** What scrolls around an element, from the inside out, and whether it stays put when the page scrolls. */
+/** What scrolls around an element and what stays put around it, both from the inside out. `pinned` is whether the page can move it. */
 export function around(element: Element, scope?: Element) {
-  const scrollers: Element[] = []
-  let pinned: Element | undefined
+  const scrollers: Element[] = [], bars: Element[] = []
   for (let at = element.parentElement; at && at !== document.body && at !== document.documentElement; at = at.parentElement) {
     const { overflowX, overflowY, position } = getComputedStyle(at)
     if (scrolls(overflowY) && at.scrollHeight > at.clientHeight + 1 || scrolls(overflowX) && at.scrollWidth > at.clientWidth + 1) scrollers.push(at)
-    if (position === 'fixed' || position === 'sticky') { pinned = at; if (position === 'fixed') break }
+    if (position === 'fixed' || position === 'sticky') { bars.push(at); if (position === 'fixed') break }
     if (at === scope) break
   }
-  return { scrollers, pinned }
+  return { scrollers, bars, pinned: bars.at(-1) }
 }
 const isRow = (scroller: Element) => scroller.scrollWidth > scroller.clientWidth + 1 && scrolls(getComputedStyle(scroller).overflowX)
 
@@ -93,9 +92,13 @@ export function neighbour(from: HTMLElement, direction: Direction, scope: Elemen
     if (found) return found
   }
   const seen = entries.filter(inSight), beside = seen.filter(([element]) => places.get(element)!.pinned !== here.pinned)
-  return nearest(own, direction, seen.filter(entry => !beside.includes(entry)), sideways)
-    // The end of a row is the end, unless there is something beside the page. What is above or below has to be right there, such as the bar on a phone.
-    ?? (sideways ? nearest(own, direction, here.scrollers.some(isRow) ? beside : seen) : nearest(own, direction, beside, true))
+  const found = nearest(own, direction, seen.filter(entry => !beside.includes(entry)), sideways)
+  if (found) return found
+  // What is above or below has to be right there, such as the bar on a phone.
+  if (!sideways) return nearest(own, direction, beside.filter(([element]) => !element.closest('.app-navigation'))) ?? nearest(own, direction, beside, true)
+  // After the last of a row comes what its section has at that end, such as See all. Otherwise the end is the end, unless there is something beside the page.
+  const section = direction === 'right' && from.closest(SECTION)
+  return (section ? nearest(own, direction, seen.filter(([element]) => section.contains(element))) : undefined) ?? nearest(own, direction, here.scrollers.some(isRow) ? beside : seen)
 }
 
 /** What is entered as one, on the item last used in it. */
@@ -116,29 +119,43 @@ export function sectionsOf(scope: Element) {
   return sections
 }
 
+export type View = { top: number; bottom: number }
+/** What is left of a view between the bars that stay in place at its top and bottom, such as the buttons under a long dialog. */
+export function between(element: Element, scope: Element, { top, bottom }: View): View {
+  const box = boxOf(element), bars = new Set(choices(scope).flatMap(item => around(item, scope).bars)), low = bottom
+  for (const bar of bars) {
+    if (bar.contains(element) || bar.closest('.app-navigation')) continue
+    const at = bar.getBoundingClientRect()
+    if (at.right <= box.left || at.left >= box.right || at.height > low * .4) continue
+    if (at.top > low / 2) bottom = Math.min(bottom, at.top); else if (at.bottom > 0 && getComputedStyle(bar).top !== 'auto') top = Math.max(top, at.bottom)
+  }
+  return { top, bottom }
+}
+
 const shift = (from: number, to: number, low: number, high: number) => to - from > high - low || from < low ? from - low : to > high ? to - high : 0
 const MARGIN = { x: 24, y: 20 }
 
-/** Scrolls whatever is around an element until all of it is in view above `floor`, with its whole section where that fits. */
-export function reveal(element: HTMLElement, floor: number, smooth: boolean) {
+/** Scrolls whatever is around an element until all of it is in `room`, with its whole section where that fits. */
+export function reveal(element: HTMLElement, room: View, smooth: boolean) {
   const behavior = smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant'
   const { scrollers, pinned } = around(element), zoom = pageZoom()
   let { left, top, right, bottom } = boxOf(element)
   const move = (scroller: Element, box: Box, view: Box, scale: number) => {
     const style = getComputedStyle(scroller), pad = (side: 'Left' | 'Right' | 'Top' | 'Bottom', least: number) => Math.max((parseFloat(style[`scrollPadding${side}`]) || 0) * scale, least)
     const x = shift(box.left, box.right, view.left + pad('Left', MARGIN.x), view.right - pad('Right', MARGIN.x)), y = shift(box.top, box.bottom, view.top + pad('Top', MARGIN.y), view.bottom - pad('Bottom', MARGIN.y))
-    const room = (at: number, by: number, most: number) => Math.min(Math.max(by / scale, -at), most - at)
-    const dx = room(scroller.scrollLeft, x, scroller.scrollWidth - scroller.clientWidth), dy = room(scroller.scrollTop, y, scroller.scrollHeight - scroller.clientHeight)
+    const within = (at: number, by: number, most: number) => Math.min(Math.max(by / scale, -at), most - at)
+    const dx = within(scroller.scrollLeft, x, scroller.scrollWidth - scroller.clientWidth), dy = within(scroller.scrollTop, y, scroller.scrollHeight - scroller.clientHeight)
     if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return
     scroller.scrollBy({ left: dx, top: dy, behavior })
     left -= dx * scale; right -= dx * scale; top -= dy * scale; bottom -= dy * scale
   }
   for (const scroller of scrollers) {
     const view = scroller.getBoundingClientRect()
-    move(scroller, { left, top, right, bottom }, { left: view.left, top: view.top, right: view.right, bottom: Math.min(view.bottom, floor) }, zoom)
+    // The page brings the rest of a list into view, unless it cannot move it.
+    move(scroller, { left, top, right, bottom }, { left: view.left, right: view.right, top: pinned ? Math.max(view.top, room.top) : view.top, bottom: pinned ? Math.min(view.bottom, room.bottom) : view.bottom }, zoom)
   }
   const page = document.scrollingElement
-  if (!page || pinned && (getComputedStyle(pinned).position === 'fixed' || top >= 0 && bottom <= floor)) return
-  const section = element.closest(SECTION)?.getBoundingClientRect(), fits = !pinned && section && section.height < floor - 2 * MARGIN.y && section.top <= top + 1 && section.bottom >= bottom - 1
-  move(page, fits ? { left, right, top: section.top, bottom: section.bottom } : { left, top, right, bottom }, { left: 0, top: 0, right: innerWidth, bottom: floor }, 1)
+  if (!page || pinned && (getComputedStyle(pinned).position === 'fixed' || top >= 0 && bottom <= room.bottom)) return
+  const section = element.closest(SECTION)?.getBoundingClientRect(), fits = !pinned && section && section.height < room.bottom - room.top - 2 * MARGIN.y && section.top <= top + 1 && section.bottom >= bottom - 1
+  move(page, fits ? { left, right, top: section.top, bottom: section.bottom } : { left, top, right, bottom }, { left: 0, right: innerWidth, ...room }, 1)
 }

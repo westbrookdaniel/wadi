@@ -1,8 +1,9 @@
 import { closePanel, hasBehind, openPanel, placeOf } from '@/lib/back'
+import { pageZoom } from '@/lib/look'
 import { dismissToast, useToastStore } from '@/components/ui/toast-context'
 import { noteInput } from '@/features/media/detail/player/still-watching'
 import { buttonsOf, type Button, type Buttons, type Key } from './buttons'
-import { boxOf, choices, groupsOf, isShown, middle, nearest, neighbour, reveal, SECTION, sectionsOf, shapeOf, type Box, type Direction } from './geometry'
+import { between, boxOf, choices, groupsOf, isShown, middle, nearest, neighbour, reveal, SECTION, sectionsOf, shapeOf, type Box, type Direction } from './geometry'
 import { createPads, DIRECTIONS, familyOf, type Family } from './pads'
 import { saveButton } from './save'
 import { caretOf, erase, isField, moveCaret, setValue, type, type Field } from './typing'
@@ -15,7 +16,7 @@ const DRIFTS_AFTER = 6000
 export type Hint = { keys: Key[]; label: string }
 /** Drawn by the controller itself, over the page. The focus stays on the field, so that what needs it there keeps working. */
 export type Panel = { kind: 'keyboard'; field: Field; value: string; caret: number } | { kind: 'choices'; field: HTMLSelectElement }
-export type Shown = { awake: boolean; family: Family; hints: Hint[]; panel?: Panel; /** On a dark page of its own, such as the player, whatever the theme is. */ dark: boolean; /** Over a dialog or a menu, not the page. */ over: boolean; /** What has the focus is where the hints would be. */ aside: boolean }
+export type Shown = { awake: boolean; family: Family; hints: Hint[]; panel?: Panel; /** On a dark page of its own, such as the player, whatever the theme is. */ dark: boolean; /** Over a dialog or a menu, not the page. */ over: boolean; /** What has the focus could not be scrolled out from under the hints. They make room, on the other side if they have to. */ clear?: 'here' | 'aside'; /** Room for the bar of a phone, under them. */ lift: number }
 
 type Place = { element: HTMLElement; box: Box; group: Element | null }
 type Memory = { label: string; nth: number }
@@ -24,7 +25,7 @@ const labelOf = (element: Element) => (element.getAttribute('aria-label') ?? ele
 const isBack = (element: Element) => /^(← ?)?Back\b(?! to live)/.test(labelOf(element))
 const describe = (element: HTMLElement, all: HTMLElement[]): Memory => { const label = labelOf(element); return { label, nth: all.filter(other => labelOf(other) === label).indexOf(element) } }
 
-export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLElement | null, hintBox: () => HTMLElement | null, panelBox: () => HTMLElement | null) {
+export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLElement | null, panelBox: () => HTMLElement | null) {
   const pads = createPads(), root = document.documentElement
   let frame = 0, awake = false, sending = false, family: Family = 'xbox', panel: Panel | undefined, cell: HTMLElement | undefined
   let repeating: { key: Key; at: number } | undefined, pressedAt = 0, lookAt = 0, before = 0, scrolledAt = 0, looseView = false
@@ -44,12 +45,9 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
   const restIn = (scope: Element) => scope === document.body ? [...document.querySelectorAll('[data-rest]')].findLast(element => isShown(element) && !element.closest('[inert]')) : undefined
   const pageNow = () => `${(window.history.state as { __TSR_index?: number } | null)?.__TSR_index ?? 0} ${placeOf(window.location.href)}`
   const bar = () => parseFloat(getComputedStyle(root).getPropertyValue('--hint-bar')) * Number(root.style.zoom || 1) || 0
-  /** Above the hints, and on a phone above its bar as well. */
-  const floor = (element: Element) => {
-    const navigation = document.querySelector<HTMLElement>('.app-navigation')?.getBoundingClientRect()
-    const covered = navigation && navigation.top > 0 && navigation.width > innerWidth * .9 && !element.closest('.app-navigation, [role="dialog"], [role="menu"]')
-    return (covered ? navigation.top : innerHeight) - bar()
-  }
+  /** How much of the bottom of the window the navigation takes, on a phone. */
+  const lift = () => { const at = document.querySelector('.app-navigation')?.getBoundingClientRect(); return at && at.top > 0 && at.width > innerWidth * .9 ? innerHeight - at.top : 0 }
+  const roomFor = (element: Element, scope = scopeNow()) => between(element, scope, { top: 0, bottom: innerHeight - bar() - (scope === document.body && !element.closest('.app-navigation') ? lift() : 0) })
 
   // Moving
 
@@ -71,7 +69,7 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
     looseView = false
     const scope = scopeNow()
     note(element, scope)
-    reveal(element, floor(element), smooth)
+    reveal(element, roomFor(element, scope), smooth)
     scrolledAt = performance.now()
   }
   function note(element: HTMLElement, scope: Element) {
@@ -80,7 +78,10 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
   }
   /** A row, a list or a set of tabs is entered on the item last used in it, or the one it says is current. */
   function entered(target: HTMLElement, from: Element | undefined, scope: Element) {
-    if (target instanceof HTMLInputElement && target.type === 'radio') return choices(scope).find(element => element instanceof HTMLInputElement && element.type === 'radio' && element.name === target.name && element.checked) ?? target
+    if (target instanceof HTMLInputElement && target.type === 'radio') {
+      const set = choices(scope).filter(element => element instanceof HTMLInputElement && element.type === 'radio' && element.name === target.name)
+      return set.find(element => !set.includes(from as HTMLElement) && element.matches(':checked')) ?? target
+    }
     const group = groupsOf(target, scope).filter(element => !from || !element.contains(from)).at(-1)
     if (!group) return target
     const usual = choices(group), kept = rows.get(group), marked = '[aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-checked="true"]'
@@ -90,14 +91,15 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
     // The right stick may have taken it out of sight. It carries on from what is there now.
     if (looseView && !inView(from)) { const seen = choices(scope).find(element => inView(element) && !element.closest('.app-navigation')); if (seen) { focus(seen); return } }
     // Out of the navigation, back to where the page was left.
-    const left = from.closest('.app-navigation') && direction === 'right' ? lastOnPage : undefined
+    const navigation = from.closest('.app-navigation'), away = navigation && (navigation.clientWidth > navigation.clientHeight ? 'up' : 'right')
+    const left = direction === away ? lastOnPage : undefined
     const target = left?.isConnected && inView(left) ? left : neighbour(from, direction, scope)
     if (target) focus(target === left ? target : entered(target, from, scope), smooth)
   }
   let lastOnPage: HTMLElement | undefined
   const inView = (element: Element) => {
-    const { top, bottom, left, right } = boxOf(element), low = floor(element)
-    return bottom > 0 && top < low && right > 0 && left < innerWidth && (top >= -1 || bottom - top > low) && (bottom <= low + 1 || bottom - top > low)
+    const { top, bottom, left, right } = boxOf(element), room = roomFor(element), tall = bottom - top > room.bottom - room.top
+    return bottom > room.top && top < room.bottom && right > 0 && left < innerWidth && (tall || top >= room.top - 1 && bottom <= room.bottom + 1)
   }
 
   /** Finds the focus a place when it has none. A better one may still turn up while a page loads. */
@@ -260,10 +262,9 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
   function show(scope: Element, focused: HTMLElement | undefined, rest: Element | undefined) {
     if (panel?.kind === 'keyboard' && (panel.value !== panel.field.value || panel.caret !== caretOf(panel.field)[1])) panel = { ...panel, value: panel.field.value, caret: caretOf(panel.field)[1] }
     const hints = awake ? hintsNow(scope, focused, rest) : [], themed = (focused ?? rest ?? scope).closest('.dark')
-    const next: Shown = { awake, family, hints, panel, dark: Boolean(themed && themed !== root), over: scope !== document.body, aside: false }
-    const box = focused && !panel && hintBox()?.getBoundingClientRect(), at = focused && boxOf(focused)
-    // Only where nothing could be scrolled out of the way, such as a menu at the bottom of the window.
-    if (box && at) next.aside = at.bottom > box.top && at.right > (next.over && shown.includes('"aside":true') ? innerWidth - box.width - 2 * box.left : box.left) && at.left < innerWidth
+    const next: Shown = { awake, family, hints, panel, dark: Boolean(themed && themed !== root), over: scope !== document.body, lift: awake && scope === document.body && !themed?.matches('[data-rest]') ? Math.round(lift() / pageZoom()) : 0 }
+    const at = focused && !panel && !focused.closest('.app-navigation') && boxOf(focused)
+    if (at && at.bottom > innerHeight - bar() - lift() + 2) next.clear = middle(at).x > innerWidth / 2 ? 'aside' : 'here'
     const text = JSON.stringify({ ...next, panel: panel && [panel.kind, 'value' in panel && panel.value, 'caret' in panel && panel.caret] })
     if (text !== shown) { shown = text; draw(next) }
   }
@@ -292,7 +293,7 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
       note(focused, scope)
       if (scope === document.body && !focused.closest('.app-navigation')) lastOnPage = focused
       // Something above it may have loaded or gone since.
-      if (!panel && !looseView && now - scrolledAt > 400 && !inView(focused)) { reveal(focused, floor(focused), false); scrolledAt = now }
+      if (!panel && !looseView && now - scrolledAt > 400 && !inView(focused)) { reveal(focused, roomFor(focused), false); scrolledAt = now }
     }
     if (panel) {
       const cells = [...panelBox()?.querySelectorAll<HTMLElement>('button') ?? []]
