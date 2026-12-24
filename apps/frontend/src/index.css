@@ -328,7 +328,7 @@ select {
 .player-viewport { --player-controls-height: calc(var(--player-controls-room, 124px) - 12px); --player-above-controls: calc(var(--player-controls-room, 124px) - 28px); }
 .player-top-controls { background: linear-gradient(#0009, transparent); padding-bottom: 2rem; }
 .player-bottom-controls { background: linear-gradient(transparent, #000c); padding-top: 2rem; }
-.player-captions { left: 0; bottom: calc(var(--player-caption-bottom, max(6vh, 28px)) + var(--caption-offset, 0px) + env(safe-area-inset-bottom)); line-height: 1.35; font-weight: 500; transition: bottom 180ms ease; padding-inline: 4vw; }
+.player-captions { left: 0; bottom: calc(var(--player-caption-bottom, max(6vh, 28px)) + max(var(--player-caption-lowest, -100px), var(--caption-offset, 0px)) + env(safe-area-inset-bottom)); line-height: 1.35; font-weight: 500; transition: bottom 180ms ease; padding-inline: 4vw; }
 .player-menu { z-index: 50; min-width: 150px; max-height: var(--radix-dropdown-menu-content-available-height); padding: 6px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid #ffffff18; border-radius: 14px; background: #11141a; color: var(--foreground); font-size: 14px; box-shadow: 0 12px 48px #0008; scrollbar-width: thin; }
 .player-menu [role="menuitemradio"] { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 36px; padding-inline: .75rem; border-radius: 10px; font-variant-numeric: tabular-nums; outline: none; cursor: pointer; }
 .player-menu [role="menuitemradio"][data-highlighted] { background: var(--muted); }
@@ -417,7 +417,7 @@ select {
 @keyframes player-spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .player-waiting svg { animation-duration: 6s; } }
 
-.player-viewport:has(.player-chrome[data-visible="true"]), .player-viewport:has(:focus-visible) { --player-caption-bottom: var(--player-controls-height); }
+.player-viewport:has(.player-chrome[data-visible="true"]), .player-viewport:has(:focus-visible) { --player-caption-bottom: var(--player-controls-height); --player-caption-lowest: 0px; }
 /* On a phone they also clear a channel's own buttons. */
 @media (pointer: coarse) { .player-viewport:has(.channel-over[data-visible="true"]) { --player-caption-bottom: calc(var(--player-controls-height) + 52px); } }
 .player-chrome:has(:focus-visible) { opacity: 1; transform: none; }
@@ -667,7 +667,7 @@ section:not(:has(.source-fold)) + section > .source-fold { margin-top: 1.25rem; 
   .player-viewport[data-panel-open] .player-bottom-controls { padding-top: 0; }
   .player-viewport[data-panel-open] > :is(video, canvas) { height: calc(100dvh - var(--source-sheet)); margin-block: 0; }
   .player-viewport[data-panel-open] > :is(.player-chrome, .player-waiting) { bottom: var(--source-sheet); }
-  .player-viewport[data-panel-open] > .player-captions { bottom: calc(var(--source-sheet) + var(--player-caption-bottom, 12px) + clamp(-12px, var(--caption-offset, 0px), 40px)); }
+  .player-viewport[data-panel-open] > .player-captions { bottom: calc(var(--source-sheet) + var(--player-caption-bottom, 12px) + clamp(var(--player-caption-lowest, -12px), var(--caption-offset, 0px), 40px)); }
   .player-viewport[data-panel-open] > :not(video, canvas, .player-chrome, .player-captions, .player-waiting, .failed-screen) { margin-bottom: var(--source-sheet); }
   [data-over-sources] { width: calc(100vw - 1rem); }
 }
@@ -688,7 +688,9 @@ section:not(:has(.source-fold)) + section > .source-fold { margin-top: 1.25rem; 
 .track-group[data-open] > .track-row .track-main > svg { visibility: hidden; }
 .player-panel :is(.track-main, .track-count, .track-link, .track-sync button, .source-fixes a, [role="radio"]):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 @media (hover: hover) { .track-row:not([data-on]):hover { background: var(--muted); } }
-.track-link { min-height: 0 !important; margin-left: auto; font-size: 13px; font-weight: 500; color: var(--foreground); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.track-link { position: relative; min-height: 0 !important; margin-left: auto; font-size: 13px; font-weight: 500; color: var(--foreground); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+/* A finger needs more room than the word takes. */
+.track-link::after { content: ""; position: absolute; inset: -1rem -.75rem -.5rem; }
 .track-sync > div { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: .25rem; padding-inline: .75rem; }
 .track-sync > div > div { display: grid; grid-template-columns: repeat(2, 48px); gap: 2px; }
 .track-sync > div > div button { display: flex; align-items: center; justify-content: center; gap: 2px; height: 44px; background: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; }
