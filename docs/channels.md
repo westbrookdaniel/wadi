@@ -9,7 +9,12 @@ A channel is a timetable over things the profile's addons already offer. Nothing
 | `schedule.js` | Pure: a list of titles, an order, slots and a time in, a week of programmes out. |
 | `channel-titles.js` | Turns shows, films and watchlists into episodes and lengths, a few lookups at a time. |
 | `ready-channels.js` | Pure: which made-for-you channels a profile gets, from its taste. |
+| `mix.js` | Pure: what the rules of a mix let through, which titles it plays, and who makes room each week. |
+| `mix-catalogs.js` | Pure: which catalog pages to read for a mix. |
+| `mixes.js` | Fills mixes for one viewer, and says which words a rule can be made of. |
 | `channels.js` | The endpoints and the saved channels. |
+
+`apps/frontend/shared/mix.js` names rules and mixes for both the page and the server.
 
 The page is `apps/frontend/src/features/channels`, in its own file and loaded only under `/channels`. It is not one of the pages fetched ahead while the browser is idle.
 
@@ -24,9 +29,29 @@ The page is `apps/frontend/src/features/channels`, in its own file and loaded on
 - Editing or reshuffling rewrites what is ahead, never what is on now.
 - A channel that **waits for you** has its own clock, stopped where the viewer left it. It has no time slots.
 
+## What plays
+
+A channel plays any combination of whole watchlists, single titles and up to four **mixes**. A time slot takes lists and titles only.
+
+A mix is a set of rules and the up to 24 titles they found. Two rules of a kind mean either will do (Comedy, Horror). Rules of different kinds must all fit (Comedy, 1990s, From Japan). Two genres can also be one rule: "romcom" wants both at once. **Leave out** always wins. **Like** a title filters nothing. It puts what is close to that title first. A rule about length, year or rating leaves out titles that do not say.
+
+- **Anime** is animation whose first country is Japan, or whatever an addon calls anime itself. When a Western country is named too, someone in it must have a Japanese name, because some American films list Japan first.
+- **Country** is the first one named, where a title is mainly from.
+- "English" is not a country, because it is mostly said of the language.
+- A word becomes a rule only when it is a genre, country, person or title this account's addons have, or a year or decade. Otherwise the page says that nothing is called that.
+- A new channel's name is read the same way. If every word is understood and at least six titles fit, the editor offers to fill the channel. Nothing is added until that is pressed.
+
+Titles are ordered by the same ranking as For you picks (`ranking.js`): taste, quality and variety, and here also how well known they are and how much of them is the genre asked for. Dismissed titles stay out, and seen films too unless asked for.
+
+**Pinned** titles are always on, and **removed** ones never come back. Both survive every refresh. **Show me others** swaps the rest, and those that had their turn return only when nothing else fits. The titles found are saved with the channel, so opening the guide neither changes them nor asks an addon. With **Add new ones each week** on, up to six join after seven days, and those there longest make room. What is on now plays to its end.
+
+Titles come from the catalogs of the account's own addons, through `library.js`. Only pages that fit the rules are read (a genre, a year, a country, or a search for a person). Adult addons and catalogs are never read. One request reads at most six pages, two at a time, and answers `pending` when there are more to read. A mix stops at 60 titles to choose from, or 24 pages. For a person, up to 12 titles from each search are looked up to see who is in them, and about 36 for all the people in a mix. Pages are good for 20 hours and kept in `catalog_snapshots`, under the catalog's id and what was asked, the latest 80 for each account. Matching while typing uses only what is already known: the account's catalogs, and titles this profile watched or saved.
+
+**Older apps and servers.** In a channel's saved settings a mix also has the `list` and `name` of a watchlist. Wadi for desktop 0.2.0 shows it as one ("Everything on this list"), plays it, and saves it back whole. A server from before mixes finds an empty list. It goes on with the week it has. If a channel is edited there, its rules are lost: the tile stays but plays nothing, and has to be removed and made again.
+
 ## Made for you
 
-**For You** starts with the next episode of a show in progress, then the day's picks (see `for-you.md`), and waits for the viewer. A show removed from Continue Watching stays off it until another episode is seen. Three more come from the genres and lengths watched most, and there are always three as long as the catalogs can fill them: when one is kept, another takes its place and the rest stay as they are. After the usual kinds come any others the catalogs have, with news and talk shows last. A kept kind is not made again until the kept channel is deleted. When the catalogs cannot fill three, they are asked again after ten minutes, or at once when an addon changes. A new profile gets general ones. Once a week they get new titles, and one that can no longer be filled goes. **Made for you channels** under Settings → Home turns them all off. While they are off, a new channel can take the number of a hidden one. **Keep this channel** makes a normal, editable copy and leaves the name behind.
+**For You** starts with the next episode of a show in progress, then the day's picks (see `for-you.md`), and waits for the viewer. A show removed from Continue Watching stays off it until another episode is seen. Three more come from the genres and lengths watched most, and there are always three as long as the catalogs can fill them: when one is kept, another takes its place and the rest stay as they are. After the usual kinds come any others the catalogs have, with news and talk shows last. A kept kind is not made again until the kept channel is deleted. When the catalogs cannot fill three, they are asked again after ten minutes, or at once when an addon changes. A new profile gets general ones. Once a week they get new titles, and one that can no longer be filled goes. **Made for you channels** under Settings → Home turns them all off. While they are off, a new channel can take the number of a hidden one. **Keep this channel** makes a normal, editable channel. Its titles stay, as a mix with the rules that found them, so new ones go on joining. For You has no rules, so it keeps its titles one by one. Channels kept before there were mixes are as they were.
 
 ## Tuning in
 
@@ -54,4 +79,4 @@ Playing on a channel never writes a saved position or adds to Continue Watching.
 
 ## Limits
 
-30 channels for each profile, 50 titles in a channel (from a long watchlist, the ones added last), 20 slots, 10 titles in a slot. Everything belongs to one profile and goes with it when the profile or account is deleted. Channels are in the account export.
+30 channels for each profile, 50 titles playing in a channel (from a long watchlist, the ones added last; with a mix among them, the same number from each source), four mixes of 24 titles, 12 rules to include and 12 to leave out, 24 pinned and 300 removed titles in a mix, 20 slots, 10 titles in a slot. Everything belongs to one profile and goes with it when the profile or account is deleted. Channels are in the account export.

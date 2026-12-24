@@ -8,7 +8,7 @@ On the server, in `apps/frontend/server`:
 
 | File | Job |
 | --- | --- |
-| `title-facts.js` | Reads genres, people, rating, length and dates out of whatever shape an addon sends. |
+| `title-facts.js` | Reads genres, people, country, rating, popularity, length and dates out of whatever shape an addon sends. |
 | `ranking.js` | Pure: titles + history + day in, ordered picks with reasons out. All rules and weights are here. |
 | `library.js` | The only place that calls addons for this. Keeps catalog copies and facts, and bounds the work. |
 | `picks.js` | The endpoints and the saved list. |

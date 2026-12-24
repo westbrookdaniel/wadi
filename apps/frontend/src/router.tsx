@@ -140,12 +140,12 @@ function DiscoverRoute() {
 }
 
 // The page is rebuilt when the path changes, so moving between channels or into time slots only changes the search.
-type ChannelsSearch = { channel?: string; start?: true; slots?: true }
+type ChannelsSearch = { channel?: string; start?: true; slots?: true; add?: 'mix' | 'lists' | 'titles' }
 const channelsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/channels', component: () => <ChannelsRoute /> })
 const channelRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/channels/$',
-  validateSearch: (search: Record<string, unknown>): ChannelsSearch => ({ channel: typeof search.channel === 'string' ? search.channel : undefined, start: search.start === true || undefined, slots: search.slots === true || undefined }),
+  validateSearch: (search: Record<string, unknown>): ChannelsSearch => ({ channel: typeof search.channel === 'string' ? search.channel : undefined, start: search.start === true || undefined, slots: search.slots === true || undefined, add: search.add === 'mix' || search.add === 'lists' || search.add === 'titles' ? search.add : undefined }),
   component: () => <ChannelsRoute path={channelRoute.useParams()._splat} search={channelRoute.useSearch()} />,
 })
 function ChannelsRoute({ path = '', search = {} }: { path?: string; search?: ChannelsSearch }) {

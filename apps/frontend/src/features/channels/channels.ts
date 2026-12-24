@@ -7,10 +7,25 @@ import type { MediaPreview } from '@/api/types'
 import type { PlaybackTarget } from '@/features/media/detail/types'
 import type { Sources } from '@/features/media/detail/use-streams'
 
+import { mixName } from '../../../shared/mix.js'
+
 export type Order = 'shuffle' | 'inOrder' | 'upTo'
 export type Colour = 'amber' | 'green' | 'blue' | 'coral' | 'violet' | 'pink' | 'teal'
-export type ChannelTitle = { type: 'movie' | 'series'; id: string; name: string; poster?: string; background?: string; releaseInfo?: string; description?: string; seasons?: number[] }
-export type Source = ChannelTitle | { list: string; name: string }
+export type ChannelTitle = { type: 'movie' | 'series'; id: string; name: string; poster?: string; background?: string; releaseInfo?: string; description?: string; runtime?: number; seasons?: number[] }
+export type Rule = { kind: 'genre' | 'country' | 'person'; value: string } | { kind: 'anime' } | { kind: 'years'; from: number; to: number } | { kind: 'like'; type: ChannelTitle['type']; id: string; name: string }
+export type Mix = {
+  include: Rule[]; exclude: Rule[]; type: 'both' | 'movie' | 'series'; length: 'any' | 'short' | 'hour' | 'feature' | 'long'; years: { from: number; to: number } | null; rating: number; seen: 'leaveOut' | 'include'
+  /** New titles join each week. */ fresh: boolean
+  /** Always on. */ pinned: ChannelTitle[]
+  /** Keys of titles never to offer again. */ removed: string[]
+  /** Keys of titles that had their turn, oldest first. */ past: string[]
+}
+/** `list` is only its key. It is there for apps from before mixes, which take it for a watchlist. No `titles` means they are still to be found. */
+export type MixSource = { list: string; name: string; mix: Mix; titles?: ChannelTitle[]; at?: string }
+export type Source = ChannelTitle | { list: string; name: string } | MixSource
+/** What Wadi knows about this account's titles, to make rules from. */
+export type Words = { genres: string[]; countries: string[]; people: string[]; titles: Array<{ type: ChannelTitle['type']; id: string; name: string; releaseInfo?: string }> }
+export type Found = { titles: ChannelTitle[]; /** How many fit, shown or not. */ total: number; pending: number; failed: boolean }
 export type Slot = { id: string; sources: Source[]; days: number[]; start: string; count: number; order: Order }
 /** Times are seconds since 1970. */
 export type Programme = { id: number; video: string | null; start: number; end: number; label?: string; title?: string; art?: string; reason?: string; slot?: string; season?: number | null; media: ChannelTitle }
@@ -39,6 +54,18 @@ export const previewQuery = (config: ChannelConfig, seed: string, id?: string) =
   // Long lists learn their episodes a few at a time.
   refetchInterval: query => query.state.data?.pending && query.state.dataUpdateCount < 10 ? 400 : false,
   staleTime: 60_000,
+})
+
+export const wordsQuery = () => queryOptions({ queryKey: scopedKey(['channel-words']), queryFn: ({ signal }) => apiRequest<Words>('/api/channels/words', { signal }), staleTime: 60_000 })
+export type MixAsk = { mix: Mix; keep: ChannelTitle[] }
+/** Titles for a mix, after the ones to keep. Asked again while there are more pages to read. */
+export const mixQuery = (ask: MixAsk | null) => queryOptions({
+  queryKey: scopedKey(['channel-mix', ask]),
+  queryFn: ({ signal }) => apiRequest<Found>('/api/channels/mix', { method: 'POST', body: { ...ask, day: localDay() }, signal }),
+  enabled: Boolean(ask),
+  // Enough for the most a mix may read, from addons that take their time.
+  refetchInterval: query => query.state.data?.pending && query.state.dataUpdateCount < 20 ? 300 : false,
+  staleTime: Infinity, gcTime: 60_000, retry: false,
 })
 
 export const saveChannel = (input: ChannelInput, id?: string) => apiRequest<Channel>(id ? `/api/channels/${id}` : '/api/channels', { method: id ? 'PUT' : 'POST', body: input })
@@ -130,6 +157,11 @@ export function toTarget(item: Programme): PlaybackTarget {
   const [, season, episode] = /^S(\d+) E(\d+)$/.exec(item.label ?? '') ?? []
   return { mediaType: item.media.type, mediaId: item.media.id, videoId: item.video, channel: true, episodeContext: item.video ? { season: season ? Number(season) : null, episode: episode ? Number(episode) : null, title: item.title ?? '' } : null }
 }
+export const isMix = (source: Source): source is MixSource => 'mix' in source
+export const newMix = (more: Partial<Mix> = {}): Mix => ({ include: [], exclude: [], type: 'both', length: 'any', years: null, rating: 0, seen: 'leaveOut', fresh: true, pinned: [], removed: [], past: [], ...more })
+export const newMixSource = (mix: Partial<Mix> = {}, titles?: ChannelTitle[]): MixSource => { const rules = newMix(mix); return { list: `mix:${crypto.randomUUID()}`, name: mixName(rules), mix: rules, titles } }
+export const mixNote = ({ titles, mix }: MixSource) => !titles ? 'Finding titles…' : `${titles.length} title${titles.length === 1 ? '' : 's'}${mix.fresh ? ', new ones each week' : ''}`
+export const titleKey = ({ type, id }: Pick<ChannelTitle, 'type' | 'id'>) => `${type}:${id}`
 export const offline = 'You’re offline. Connect, then try again.'
 /** Why Wadi has nothing to play by itself. */
 export function noSource(streams: Sources, item?: Programme) {

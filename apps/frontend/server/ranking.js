@@ -4,10 +4,12 @@
 // candidates: [{ facts, position, size, rated }]  position in its catalog, catalog length,
 //             and whether that catalog normally supplies ratings
 // history:    [{ facts, signal, episodes, at }]   signal: finished | watched | saved | quit | dismissed
-//             | removed (from Continue Watching)
+//             | removed (from Continue Watching) | like (named in the rules of a mix)
 // exclude:    keys of titles that must not appear (see titleKeys)
+// chosen:     the candidates were already picked for what they are, so taste only orders them. Each may have a `fit`:
+//             0..1, how much it is what was asked for
 const DAY = 86400000;
-const WEIGHT = { finished: 1, watched: 1, saved: 0.5, quit: -0.35, dismissed: -0.25, removed: -0.15 };
+const WEIGHT = { like: 6, finished: 1, watched: 1, saved: 0.5, quit: -0.35, dismissed: -0.25, removed: -0.15 };
 const HALF_LIFE_DAYS = 60;
 const FIT = 0.42;
 // Shared by too many unlike titles to be why someone would enjoy one of them.
@@ -26,7 +28,7 @@ const plain = name => name.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}
 export function titleKeys(facts) {
   return [`${facts.type}:${facts.id}`, ...(facts.imdbId ? [`${facts.type}:${facts.imdbId}`] : []), ...(facts.year ? [`${facts.type}:${plain(facts.name)}:${facts.year}`] : [])];
 }
-const franchise = name => plain(name.split(/[:–—]| - /)[0]).replace(/\b(?:part|chapter|vol|volume|season)\b.*$/, '').replace(/\s+(?:\d+|i{1,3}|iv|v|vi)$/, '').trim();
+export const franchise = name => plain(name.split(/[:–—]| - /)[0]).replace(/\b(?:part|chapter|vol|volume|season)\b.*$/, '').replace(/\s+(?:\d+|i{1,3}|iv|v|vi)$/, '').trim();
 const people = facts => [...facts.directors ?? [], ...facts.cast ?? []];
 
 /** Watching one episode says a little, a whole season says as much as a film, and no show says more than that. */
@@ -36,20 +38,33 @@ export function signalWeight({ signal, episodes = 0, at }, now) {
   return base * 0.5 ** ((Number.isFinite(age) ? age : 365) / HALF_LIFE_DAYS);
 }
 
-export function rankTitles({ candidates, history = [], exclude = new Set(), seed = '', day, limit = 18 }) {
-  const now = Date.parse(`${day}T23:59:59Z`), dayNumber = Math.floor(now / DAY);
-  // One entry per title, best position wins.
+/** One candidate per title, with the best position and everything any copy said. `keys` are all the ids it goes by. */
+export function mergeTitles(candidates) {
   const pool = new Map();
-  for (const { facts, position = 0, size = 1, rated = false } of candidates) {
-    const keys = titleKeys(facts), known = keys.map(key => pool.get(key)).find(Boolean);
-    const popularity = 1 - position / Math.max(size, 20);
+  for (const { facts, position = 0, size = 1, rated = false, fit = 0, keys: ids = [], popularity = 1 - position / Math.max(size, 20) } of candidates) {
+    const keys = [...ids, ...titleKeys(facts)], known = keys.map(key => pool.get(key)).find(Boolean);
     if (known) {
       known.popularity = Math.max(known.popularity, popularity); known.rated ||= rated;
       for (const [name, value] of Object.entries(facts)) if (known.facts[name] === undefined || Array.isArray(value) && !known.facts[name].length) known.facts[name] = value;
-      for (const key of keys) pool.set(key, known);
-    } else { const entry = { facts: { ...facts }, popularity, rated }; for (const key of keys) pool.set(key, entry); }
+      for (const key of keys) { known.keys.add(key); pool.set(key, known); }
+    } else { const entry = { facts: { ...facts }, popularity, rated, fit, keys: new Set(keys) }; for (const key of keys) pool.set(key, entry); }
   }
-  const all = [...new Set(pool.values())];
+  return [...new Set(pool.values())];
+}
+/** Whether a title may be offered: not left out, already out in the world, and not badly rated. */
+function availability(exclude, day) {
+  const year = Number(day.slice(0, 4));
+  return ({ facts, rated, keys }) => ![...keys, ...titleKeys(facts)].some(key => exclude.has(key))
+    && !(facts.released > day) && !(facts.year > year)
+    && !/^(?:upcoming|planned|in production|post production|rumou?red|announced|canceled before release)$/i.test(facts.status ?? '')
+    // Missing a rating is only suspicious in a catalog that rates its other titles.
+    && !(rated && facts.rating === undefined) && !(facts.rating < 5);
+}
+export const availableTitles = ({ candidates, exclude = new Set(), day }) => mergeTitles(candidates).filter(availability(exclude, day)).map(item => item.facts);
+
+export function rankTitles({ candidates, history = [], exclude = new Set(), seed = '', day, limit = 18, chosen = false }) {
+  const now = Date.parse(`${day}T23:59:59Z`), dayNumber = Math.floor(now / DAY);
+  const all = mergeTitles(candidates), available = availability(exclude, day);
   const frequency = new Map();
   for (const { facts } of all) for (const genre of facts.genres ?? []) frequency.set(genre, (frequency.get(genre) ?? 0) + 1);
   const rarity = genre => Math.log(1 + (all.length + 1) / (frequency.get(genre) ?? 1));
@@ -79,7 +94,9 @@ export function rankTitles({ candidates, history = [], exclude = new Set(), seed
   const tasteSize = Math.hypot(...taste.values()) || 1;
   const topWeight = Math.max(0.01, ...liked.map(item => item.weight));
 
-  const score = ({ facts, popularity }) => {
+  // A title named in the rules says more than what is popular.
+  const near = chosen && history.some(item => item.signal === 'like');
+  const score = ({ facts, popularity, fit }) => {
     const genres = facts.genres ?? [];
     const overall = genres.reduce((sum, genre) => sum + (taste.get(genre) ?? 0) * rarity(genre), 0) / tasteSize / length(genres);
     // Someone who likes both horror and comedy wants titles near either, not between them.
@@ -89,23 +106,17 @@ export function rankTitles({ candidates, history = [], exclude = new Set(), seed
     // Above 7.5 a higher rating stops counting, or the same few famous titles win for everyone.
     const quality = facts.rating === undefined ? 0.35 : Math.max(0, Math.min(1, (facts.rating - 5.5) / 2));
     return { facts, affinity, cast, quality, popularity,
-      score: trust * (0.65 * affinity + 0.2 * cast) + (0.2 + 0.1 * (1 - trust)) * quality + (0.02 + 0.25 * (1 - trust)) * popularity
+      score: trust * ((near ? 1 : 0.65) * affinity + 0.2 * cast) + (0.2 + 0.1 * (1 - trust)) * quality + (near ? 0.1 : chosen ? 0.27 : 0.02 + 0.25 * (1 - trust)) * popularity + 0.35 * fit
         // Which of many equally good titles comes up is this viewer's own, and mostly the same tomorrow.
-        + (0.05 + 0.2 * trust) * hash(`${seed}:${facts.type}:${facts.id}`) + 0.05 * hash(`${seed}:${day}:${facts.type}:${facts.id}`) };
+        + (chosen ? 0.05 : 0.05 + 0.2 * trust) * hash(`${seed}:${facts.type}:${facts.id}`) + 0.05 * hash(`${seed}:${day}:${facts.type}:${facts.id}`) };
   };
-  const year = Number(day.slice(0, 4));
-  const available = ({ facts, rated }) => !titleKeys(facts).some(key => exclude.has(key))
-    && !(facts.released > day) && !(facts.year > year)
-    && !/^(?:upcoming|planned|in production|post production|rumou?red|announced|canceled before release)$/i.test(facts.status ?? '')
-    // Missing a rating is only suspicious in a catalog that rates its other titles.
-    && !(rated && facts.rating === undefined) && !(facts.rating < 5);
   const scored = all.filter(available).map(score).sort((a, b) => b.score - a.score || (a.facts.id < b.facts.id ? -1 : 1));
 
   const described = scored.filter(item => item.facts.genres?.length || item.cast > 0);
-  const fits = known && described.length ? scored.filter(item => item.affinity >= FIT || item.cast > 0) : scored;
+  const fits = known && !chosen && described.length ? scored.filter(item => item.affinity >= FIT || item.cast > 0) : scored;
   // Good titles well outside their taste, in an order private to this viewer. Stepping
   // through it by day means tomorrow's is never the same as today's.
-  const unusual = known && liked.length >= 2 ? scored.filter(item => item.facts.genres?.length && item.affinity > -0.05 && item.affinity < 0.26 && item.cast <= 0 && item.quality >= 0.5)
+  const unusual = known && !chosen && liked.length >= 2 ? scored.filter(item => item.facts.genres?.length && item.affinity > -0.05 && item.affinity < 0.26 && item.cast <= 0 && item.quality >= 0.5)
     .sort((a, b) => b.quality + 0.3 * b.popularity - a.quality - 0.3 * a.popularity || (a.facts.id < b.facts.id ? -1 : 1)).slice(0, 14)
     .sort((a, b) => hash(`${seed}:${a.facts.id}`) - hash(`${seed}:${b.facts.id}`)) : [];
   const wildcard = unusual.length > 1 ? unusual[dayNumber % unusual.length] : null;

@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ChevronRight, CirclePause, Clock, List, Plus, Shuffle } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowLeft, ChevronRight, CirclePause, Clock, Film, List, Plus, Shuffle, Sparkles } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 
 import { Artwork } from '@/components/artwork'
 import { ErrorState } from '@/components/status'
@@ -11,14 +11,26 @@ import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { cn } from '@/lib/utils'
 
 import { AddTitles } from './add-titles'
-import { channelKeys, channelQuery, clockTime, deleteChannel, guideQuery, localTimeZone, previewQuery, programmeLine, refreshGuide, saveChannel, sourceKey, tileColour, updateGuide, type ChannelConfig, type ChannelInput, type ChannelTitle, type Colour, type Guide, type Preview, type Source } from './channels'
+import { channelKeys, channelQuery, clockTime, deleteChannel, guideQuery, isMix, localTimeZone, mixNote, mixQuery, newMixSource, previewQuery, programmeLine, refreshGuide, saveChannel, sourceKey, tileColour, updateGuide, type ChannelConfig, type ChannelInput, type ChannelTitle, type Colour, type Guide, type MixSource, type Preview, type Source } from './channels'
+import { MixSuggestion } from './mix-suggestion'
+import { MixView } from './mix-view'
 import { orders } from './order-options'
 import { SlotsView } from './slots'
+import type { AddView } from './what-plays'
 
-const MAX_TITLES = 50
+const MAX_TITLES = 50, MAX_MIXES = 4
 const colours: Colour[] = ['amber', 'green', 'blue', 'coral', 'violet', 'pink', 'teal']
 
-type Props = { slots: boolean; onView: (slots: boolean) => void; onDone: () => void }
+/** Time slots and adding things are pages of their own over the same draft. */
+export type EditorView = { slots?: boolean; add?: AddView }
+type Props = EditorView & { onView: (view: EditorView, replace?: boolean) => void; onDone: () => void }
+const ways: Array<{ view: AddView; label: string; hint: string; icon: typeof List }> = [
+  { view: 'mix', label: 'Make a mix', hint: 'Say what you like and Wadi picks', icon: Sparkles },
+  { view: 'lists', label: 'Add a list', hint: 'Everything on one of your watchlists', icon: List },
+  { view: 'titles', label: 'Add titles', hint: 'Choose shows and films one by one', icon: Film },
+]
+/** Titles in a channel so far. What a watchlist holds is only known later. */
+const countTitles = (sources: Source[]) => sources.reduce((count, source) => count + (isMix(source) ? source.titles?.length ?? 0 : 1), 0)
 export function ChannelEditor({ id, ...props }: Props & { id?: string }) {
   const guide = useQuery(guideQuery())
   const channel = useQuery({ ...channelQuery(id ?? ''), enabled: Boolean(id) })
@@ -38,13 +50,18 @@ function blank(guide?: Guide): ChannelInput {
   return { name: '', number, colour: [...colours].sort((a, b) => used.filter(item => item === a).length - used.filter(item => item === b).length)[0], sources: [], order: 'shuffle', mode: 'going', timeZone: localTimeZone(), slots: [] }
 }
 
-function EditorForm({ id, initial, slots, onView, onDone }: Props & { id?: string; initial: ChannelInput }) {
+function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: string; initial: ChannelInput }) {
   const client = useQueryClient()
   const [draft, setDraft] = useState(initial)
   const [numberText, setNumberText] = useState(String(initial.number))
   const [seed, setSeed] = useState<string>(() => crypto.randomUUID())
   const [reshuffled, setReshuffled] = useState(!id)
-  const [adding, setAdding] = useState(false)
+  // The mix being made or changed. One that was not added yet is still there on the way back to it.
+  const [unfinished, setUnfinished] = useState(() => newMixSource())
+  // The one its page is about, until something else is opened: also just after it was added or removed.
+  const [editing, setEditing] = useState<string>()
+  // Where focus goes when a page over this one closes.
+  const [left, setLeft] = useState<string>()
   const [open, setOpen] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const change = (part: Partial<ChannelInput>) => setDraft(current => ({ ...current, ...part }))
@@ -60,9 +77,22 @@ function EditorForm({ id, initial, slots, onView, onDone }: Props & { id?: strin
     client.setQueryData<Guide>(channelKeys.guide, guide => guide && { ...guide, channels: guide.channels.filter(item => item.id !== id) }); void refreshGuide(client); onDone()
   } })
   const toggle = (source: Source) => setDraft(current => ({ ...current, sources: current.sources.some(item => sourceKey(item) === sourceKey(source)) ? current.sources.filter(item => sourceKey(item) !== sourceKey(source)) : [...current.sources, source].slice(0, MAX_TITLES) }))
+  const full = countTitles(draft.sources) >= MAX_TITLES
+  const changeMix = useCallback((list: string, next: (source: MixSource) => MixSource) => {
+    setDraft(current => ({ ...current, sources: current.sources.map(source => isMix(source) && source.list === list ? next(source) : source) })); setUnfinished(current => current.list === list ? next(current) : current)
+  }, [])
+  const visit = (view: EditorView, from: string, mix?: MixSource) => { if (editing === unfinished.list) setUnfinished(newMixSource()); setEditing(mix?.list); setLeft(from); onView(view) }
   const ready = draft.name.trim() && draft.sources.length && Number.isInteger(draft.number) && draft.number >= 1 && draft.number <= 999
 
-  if (slots) return <SlotsView draft={draft} preview={shown} onChange={next => change({ slots: next })} onBack={() => onView(false)} />
+  if (slots) return <SlotsView draft={draft} preview={shown} add={add} onAdd={(view, replace) => onView({ slots: true, add: view }, replace)} onChange={next => change({ slots: next })} onBack={() => onView({})} />
+  const mixes = draft.sources.filter(isMix), mix = mixes.find(source => source.list === editing), another = Boolean(mix) || mixes.length < MAX_MIXES
+  const frame = { tabs: another ? undefined : ['lists', 'titles'] satisfies AddView[], onTab: (view: AddView) => onView({ add: view }, true), onBack: () => onView({}) }
+  if (add === 'mix' && another) {
+    return <MixView key={mix?.list ?? unfinished.list} {...frame} tab="mix" source={mix ?? unfinished} added={Boolean(mix)}
+      onChange={changeMix}
+      onAdd={() => { toggle(unfinished); setEditing(unfinished.list); setLeft(sourceKey(unfinished)); onView({}) }} onRemove={() => { if (mix) { toggle(mix); setUnfinished(mix) } setLeft('add'); onView({}) }} />
+  }
+  if (add) return <AddTitles {...frame} tab={add === 'mix' ? 'titles' : add} chosen={draft.sources} onToggle={toggle} full={full} limit={MAX_TITLES} />
   const detail = draft.sources.find(source => sourceKey(source) === open)
   return <form className="grid min-h-svh grid-cols-[minmax(0,1fr)_minmax(320px,600px)] max-[1100px]:grid-cols-1" onSubmit={event => { event.preventDefault(); if (ready && !save.isPending) save.mutate() }}>
     <div className="px-[60px] py-[50px] max-[800px]:px-[22px] max-[800px]:py-[22px]"><div className="max-w-[800px]">
@@ -70,22 +100,27 @@ function EditorForm({ id, initial, slots, onView, onDone }: Props & { id?: strin
         <Button type="button" variant="ghost" size="icon-lg" aria-label="Back to the guide" onClick={onDone} className="mt-1 -ml-3 rounded-full"><ArrowLeft aria-hidden="true" /></Button>
         <span aria-hidden="true" className={cn('grid size-[94px] shrink-0 place-items-center overflow-hidden rounded-2xl text-5xl font-semibold text-black/80 tabular-nums max-[800px]:size-[68px] max-[800px]:text-3xl', numberText.length > 2 && 'text-3xl max-[800px]:text-2xl', tileColour[draft.colour])}>{numberText}</span>
         <div className="min-w-0 flex-1">
-          <input aria-label="Channel name" placeholder="Channel name" maxLength={40} autoFocus={!id} value={draft.name} onChange={event => change({ name: event.target.value })} className="w-full min-w-0 rounded-md bg-transparent !text-[44px] !leading-[1.15] !font-semibold !tracking-tight max-[800px]:!text-[28px] outline-none placeholder:text-muted-foreground/60 focus-visible:underline focus-visible:decoration-ring focus-visible:decoration-2 focus-visible:underline-offset-8" />
+          <input aria-label="Channel name" placeholder="Channel name" maxLength={40} autoFocus={!id && !left} value={draft.name} onChange={event => change({ name: event.target.value })} className="w-full min-w-0 rounded-md bg-transparent !text-[44px] !leading-[1.15] !font-semibold !tracking-tight max-[800px]:!text-[28px] outline-none placeholder:text-muted-foreground/60 focus-visible:underline focus-visible:decoration-ring focus-visible:decoration-2 focus-visible:underline-offset-8" />
           <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-muted-foreground">
             <label className="flex items-center gap-2">Channel <input inputMode="numeric" aria-label="Channel number" maxLength={3} value={numberText} onChange={event => { const value = event.target.value.replace(/\D/g, ''); setNumberText(value); change({ number: Number(value) }) }} className="h-8 w-14 rounded-md border border-input bg-background px-2 text-center text-foreground tabular-nums outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30" /></label>
-            <div role="radiogroup" aria-label="Colour" className="flex gap-0.5">{colours.map(colour => <label key={colour} className="grid size-8 cursor-pointer place-items-center rounded-full has-focus-visible:outline-2 has-focus-visible:outline-ring"><input type="radio" name="colour" className="sr-only" aria-label={colour} checked={draft.colour === colour} onChange={() => change({ colour })} /><span className={cn('size-4 rounded-full', tileColour[colour], draft.colour === colour && 'ring-2 ring-foreground ring-offset-2 ring-offset-background')} /></label>)}</div>
+            <div role="radiogroup" aria-label="Colour" className="flex gap-0.5 max-[800px]:grid max-[800px]:w-full max-[800px]:max-w-[210px] max-[800px]:grid-cols-7 max-[800px]:gap-0 max-[350px]:grid-cols-4">{colours.map(colour => <label key={colour} className="grid size-8 max-[800px]:w-auto cursor-pointer place-items-center rounded-full has-focus-visible:outline-2 has-focus-visible:outline-ring"><input type="radio" name="colour" className="sr-only" aria-label={colour} checked={draft.colour === colour} onChange={() => change({ colour })} /><span className={cn('size-4 rounded-full', tileColour[colour], draft.colour === colour && 'ring-2 ring-foreground ring-offset-2 ring-offset-background')} /></label>)}</div>
           </div>
         </div>
       </header>
 
       <h2 className="mt-11 mb-3 text-[17px] font-medium">What plays</h2>
-      <ul className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-4 max-[800px]:grid-cols-2">
-        {draft.sources.map(source => <li key={sourceKey(source)} className="min-w-0"><button type="button" onClick={() => setOpen(sourceKey(source))} className="group w-full rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
-          {'list' in source ? <span className="grid aspect-[7/4] place-items-center rounded-lg bg-foreground/5 text-muted-foreground group-hover:bg-foreground/10"><List className="size-7" aria-hidden="true" /></span> : <Artwork src={source.background} fallback={source.poster} className="aspect-[7/4] rounded-lg" />}
-          <span className="mt-2.5 block truncate text-[15px] font-medium">{source.name}</span><span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{sourceNote(source, shown)}</span>
-        </button></li>)}
-        {draft.sources.length < MAX_TITLES ? <li><button type="button" onClick={() => setAdding(true)} className="flex aspect-[7/4] w-full items-center justify-center gap-2 rounded-lg bg-foreground/5 text-[15px] font-medium hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"><Plus className="size-4" aria-hidden="true" /> Add</button></li> : null}
-      </ul>
+      {!draft.sources.length ? <>
+        <MixSuggestion name={draft.name} onUse={source => { toggle(source); setLeft(sourceKey(source)) }} />
+        <ul className="grid grid-cols-3 gap-3.5 max-[800px]:grid-cols-1 max-[800px]:gap-0">{ways.map(({ view, label, hint, icon: Icon }) => <li key={view}><button type="button" autoFocus={left === view || left === 'add' && view === 'mix'} onClick={() => visit({ add: view }, view)} className="h-full w-full rounded-2xl bg-foreground/5 p-5 text-left hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-[800px]:flex max-[800px]:min-h-12 max-[800px]:items-center max-[800px]:gap-3.5 max-[800px]:bg-transparent max-[800px]:px-1 max-[800px]:py-2">
+          <Icon className="mb-4 size-6 text-muted-foreground max-[800px]:mb-0 max-[800px]:size-5" aria-hidden="true" /><span className="block text-[15px] font-medium">{label}</span><span className="mt-0.5 block text-[13px] text-muted-foreground max-[800px]:hidden">{hint}</span></button></li>)}</ul>
+      </> : <ul className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-4 max-[800px]:grid-cols-2">
+        {draft.sources.map(source => { const key = sourceKey(source); return <li key={key} className="min-w-0"><button type="button" autoFocus={left === key} onClick={() => isMix(source) ? visit({ add: 'mix' }, key, source) : setOpen(key)} className="group w-full rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
+          {isMix(source) ? <span aria-hidden="true" className="grid aspect-[7/4] auto-cols-fr grid-flow-col overflow-hidden rounded-lg bg-foreground/5">{source.titles?.length ? source.titles.slice(0, 4).map(title => <Artwork key={sourceKey(title)} src={title.poster} fallback={title.background} />) : <span className="grid place-items-center text-muted-foreground"><Sparkles className="size-7" aria-hidden="true" /></span>}</span>
+            : 'list' in source ? <span className="grid aspect-[7/4] place-items-center rounded-lg bg-foreground/5 text-muted-foreground group-hover:bg-foreground/10"><List className="size-7" aria-hidden="true" /></span> : <Artwork src={source.background} fallback={source.poster} className="aspect-[7/4] rounded-lg" />}
+          <span className="mt-2.5 block truncate text-[15px] font-medium">{source.name}</span><span className="mt-0.5 block text-[13px] text-muted-foreground">{isMix(source) ? <MixNote source={source} onChange={changeMix} /> : sourceNote(source, shown)}</span>
+        </button></li> })}
+        {!full ? <li><button type="button" autoFocus={left === 'add'} onClick={() => visit({ add: draft.sources.some(isMix) ? 'titles' : 'mix' }, 'add')} className="flex aspect-[7/4] w-full items-center justify-center gap-2 rounded-lg bg-foreground/5 text-[15px] font-medium hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"><Plus className="size-4" aria-hidden="true" /> Add</button></li> : null}
+      </ul>}
 
       <fieldset className="mt-10"><legend className="mb-3 text-[17px] font-medium">Episode order</legend>
         <div className="grid grid-cols-3 gap-1 rounded-xl bg-foreground/5 p-1">{orders.map(({ value, label, icon: Icon }) => <label key={value} className={cn('flex h-12 cursor-pointer items-center justify-center gap-2.5 rounded-lg px-1 text-center text-[15px] has-focus-visible:outline-2 has-focus-visible:outline-ring max-[800px]:text-xs', draft.order === value ? 'bg-foreground font-medium text-background' : 'text-muted-foreground hover:text-foreground')}><input type="radio" name="order" className="sr-only" checked={draft.order === value} onChange={() => change({ order: value })} /><Icon className="size-[18px] shrink-0 max-[420px]:hidden" aria-hidden="true" />{label}</label>)}</div>
@@ -95,7 +130,7 @@ function EditorForm({ id, initial, slots, onView, onDone }: Props & { id?: strin
         <div className="grid grid-cols-2 gap-3 max-[600px]:grid-cols-1">{([{ value: 'going', label: 'Keeps going', hint: 'Like real TV. Join whatever is on.', icon: Clock }, { value: 'waits', label: 'Waits for you', hint: 'Picks up where you left it.', icon: CirclePause }] as const).map(({ value, label, hint, icon: Icon }) => <label key={value} className={cn('flex cursor-pointer gap-3.5 rounded-xl border-2 p-4 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring', draft.mode === value ? 'border-primary bg-foreground/10' : 'border-transparent bg-foreground/5 hover:bg-foreground/10')}><input type="radio" name="mode" className="sr-only" checked={draft.mode === value} onChange={() => change({ mode: value })} /><Icon className={cn('mt-0.5 size-5 shrink-0', draft.mode === value ? 'text-amber-600 dark:text-primary' : 'text-muted-foreground')} aria-hidden="true" /><span><span className="block text-[15px] font-medium">{label}</span><span className="mt-0.5 block text-[13px] text-muted-foreground">{hint}</span></span></label>)}</div>
       </fieldset>
 
-      <button type="button" disabled={draft.mode === 'waits'} onClick={() => onView(true)} className="mt-9 flex w-full items-center gap-4 border-t border-border py-6 text-left focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default">
+      <button type="button" disabled={draft.mode === 'waits'} onClick={() => { setLeft('slots'); onView({ slots: true }) }} className="mt-9 flex w-full items-center gap-4 border-t border-border py-6 text-left focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default">
         <span className="flex-1"><span className={cn('block text-[17px] font-medium', draft.mode === 'waits' && 'text-muted-foreground')}>Time slots</span><span className="mt-1 block text-[13px] text-muted-foreground">{draft.mode === 'waits' ? 'Only on channels that keep going' : 'Put certain shows on at certain times'}</span></span>
         {draft.mode === 'going' ? <><span className="text-[15px] text-muted-foreground">{draft.slots.length || 'None'}</span><ChevronRight className="size-5" aria-hidden="true" /></> : null}
       </button>
@@ -112,7 +147,7 @@ function EditorForm({ id, initial, slots, onView, onDone }: Props & { id?: strin
           <Artwork src={item.art} fallback={item.media.poster} className="h-16 w-[114px] shrink-0 rounded-lg max-[800px]:h-12 max-[800px]:w-[84px]" />
           <span className="min-w-0"><span className="block truncate text-[15px] font-medium">{item.media.name}</span><span className="mt-0.5 block truncate text-[13px] text-muted-foreground">{programmeLine(item)}</span></span>
         </li>)}</ol>
-          : !draft.sources.length ? <p className="text-sm leading-6 text-muted-foreground">Add a show or film to see what would be on.</p>
+          : !draft.sources.length ? <p className="text-sm leading-6 text-muted-foreground">What’s on will show here once you add something.</p>
             : preview.isFetching || shown?.pending ? <div role="status" aria-label="Working out the lineup" className="grid gap-4">{Array.from({ length: 5 }, (_, index) => <div key={index} className="flex items-center gap-5"><Skeleton className="h-4 w-[52px]" /><Skeleton className="h-16 w-[114px] rounded-lg" /><Skeleton className="h-4 flex-1" /></div>)}</div>
               : !preview.error ? <p className="text-sm leading-6 text-muted-foreground">None of your addons has episodes for these. Try another show or film.</p> : null}
         {shown?.pending ? <p role="status" className="mt-5 text-xs text-muted-foreground">Finding more episodes…</p> : null}
@@ -122,7 +157,6 @@ function EditorForm({ id, initial, slots, onView, onDone }: Props & { id?: strin
       {!ready && draft.sources.length ? <p className="mt-2 text-center text-xs text-muted-foreground">{draft.name.trim() ? 'Choose a number from 1 to 999.' : 'Give the channel a name to save it.'}</p> : null}
     </aside>
 
-    <AddTitles open={adding} onOpenChange={setAdding} chosen={draft.sources} onToggle={toggle} limit={MAX_TITLES} />
     <Dialog open={Boolean(detail)} onOpenChange={next => { if (!next) setOpen(null) }}><DialogContent>{detail ? <SourceDetail source={detail} seasons={shown?.titles.find(title => title.key === sourceKey(detail))?.seasons ?? []}
       onSeasons={seasons => change({ sources: draft.sources.map(source => source === detail && !('list' in source) ? { ...source, seasons } : source) })} onRemove={() => { toggle(detail); setOpen(null) }} /> : null}</DialogContent></Dialog>
     <Dialog open={deleting} onOpenChange={setDeleting}><DialogContent><div><DialogTitle>Delete {initial.name}?</DialogTitle><DialogDescription className="mt-2">Its lineup goes too. Your watch history and lists stay as they are.</DialogDescription></div>
@@ -131,6 +165,13 @@ function EditorForm({ id, initial, slots, onView, onDone }: Props & { id?: strin
   </form>
 }
 
+/** A mix whose page was left before its titles were in goes on looking for them here. */
+function MixNote({ source, onChange }: { source: MixSource; onChange: (list: string, change: (source: MixSource) => MixSource) => void }) {
+  const { data, error } = useQuery(mixQuery(source.titles ? null : { mix: source.mix, keep: [] })), { list } = source
+  const found = data && !data.pending ? data : undefined, failed = Boolean(!source.titles && (error || found?.failed && found.titles.length <= source.mix.pinned.length))
+  useEffect(() => { if (found && !failed) onChange(list, now => now.titles ? now : { ...now, titles: found.titles }) }, [found, failed, list, onChange])
+  return failed ? 'No titles yet' : mixNote(source)
+}
 function sourceNote(source: Source, preview?: Preview) {
   if ('list' in source) return 'Everything on this list'
   const title = preview?.titles.find(item => item.key === sourceKey(source))
