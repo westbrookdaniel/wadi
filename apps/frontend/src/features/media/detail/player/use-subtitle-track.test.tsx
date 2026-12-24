@@ -60,3 +60,14 @@ it('keeps reading subtitles that are still arriving from the video, without an e
   view.unmount()
   vi.useRealTimers()
 })
+it('takes the lines from a player that reads them itself, without asking the network, and lets go of them', () => {
+  vi.stubGlobal('fetch', vi.fn())
+  let show: (cues: Array<{ start: number; end: number; text: string }>) => void = () => {}
+  const stop = vi.fn(), watch = vi.fn((next: typeof show) => { show = next; return stop }), line = (text: string) => ({ start: 1, end: 2, text })
+  const view = renderHook(({ url }) => useSubtitleTrack({ url, growing: true, watch }), { initialProps: { url: 'in-file:1/2' as string | undefined } })
+  expect(view.result.current).toMatchObject({ cues: [], failed: false })
+  act(() => show([line('One')])); act(() => show([line('One'), line('Two')]))
+  expect(view.result.current.cues.map(cue => cue.text)).toEqual(['One', 'Two']); expect(watch).toHaveBeenCalledOnce()
+  view.rerender({ url: undefined }); expect(view.result.current.cues).toEqual([]); expect(stop).toHaveBeenCalledOnce(); expect(fetch).not.toHaveBeenCalled()
+  view.unmount()
+})

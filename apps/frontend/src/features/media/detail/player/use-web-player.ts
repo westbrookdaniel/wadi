@@ -4,7 +4,8 @@ import { desktopBridge } from '@/lib/desktop'
 import { languageName } from './subtitle-utils'
 import { useVideoPlayer, type Engine, type Playback } from './use-video-player'
 import { planAudio, repackage, videoType } from './web-remux'
-import { openFile, rankAudio, readProblem, SourceProblem, type OpenFile } from './web-source'
+import { clockShift, openFile, rankAudio, readProblem, SourceProblem, type OpenFile } from './web-source'
+import type { FileSubtitles } from './web-subtitles'
 
 const HLS_TYPE = 'application/vnd.apple.mpegurl'
 /** A video that plays nothing for this long has lost its connection. */
@@ -43,7 +44,7 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
   const provider = useRef(providerStream)
   useEffect(() => { provider.current = providerStream }, [providerStream])
   /** What earlier tries at this source learned, so that none of them has to be repeated. */
-  const learned = useRef<{ url?: string; readable?: boolean; played?: boolean }>({})
+  const learned = useRef<{ url?: string; readable?: boolean; played?: boolean; subtitles?: FileSubtitles }>({})
   /**
    * Films that failed over their sound. Whoever asks for one again would rather have it as it is: without a sound, since a browser
    * cannot tell one it left out from one that was never there, or in another language.
@@ -126,7 +127,7 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
         try {
           const live = video.duration === Infinity
           const { position } = playback.opened(known
-            ? { offset: 0, live: false, anywhere: true, duration: video.duration, hasVideo: Boolean(known.file.video), ...audioState(known.file, known.audioId) }
+            ? { offset: 0, live: false, anywhere: true, duration: video.duration, hasVideo: Boolean(known.file.video), subtitleTracks: known.file.subtitles?.tracks.filter(item => !item.text), ...audioState(known.file, known.audioId) }
             : { offset: 0, live, anywhere: !live, duration: live ? 0 : video.duration, hasVideo: true, hasAudio: true, audioTracks: [], selectedAudioTrackId: null })
           if (position && !live) video.currentTime = Math.min(position, Math.max(0, video.duration - 3))
           playback.ready()
@@ -208,25 +209,28 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
       if (/\.m3u8?$/i.test(url.split(/[?#]/)[0])) { playlist(); return }
       const opened = memory.readable === false ? 'closed' : await openFile(url, {
         reachable: Boolean(memory.readable), signal: stop.signal,
-        onReconnecting: reconnecting => playback.update({ reconnecting }),
+        onReconnecting: reconnecting => playback.update({ reconnecting }), subtitles: memory.subtitles,
       })
       if (typeof opened === 'object') file = opened
       if (playback.cancelled()) { file?.close(); return }
       if (opened === 'closed') { direct(); return }
       memory.readable = true
       if (opened === 'playlist') { playlist(); return }
-      const { video: track, audios, container, ranges } = opened
+      const { video: track, audios, container, ranges, subtitles } = opened
+      memory.subtitles = subtitles ?? undefined
       const wanted = rankAudio(audios, playback.audio, playback.audioLanguage)
       const names = [...(track ? [track] : []), ...audios.map(audio => audio.track)].map(item => item.getCodecParameterString())
       const codecs = (await Promise.all(names)).map(name => name ?? 'unknown')
-      // Browsers give no choice between sound tracks, and need byte ranges to start partway.
-      if (!playback.thorough && ranges && audios.length <= 1 && video.canPlayType(`${container}; codecs="${codecs.join(', ')}"`)) {
+      const picture = track && await videoType(track)
+      // Browsers give no choice between sound tracks, and need byte ranges to start partway. They also keep what they read to themselves,
+      // so subtitles in the file are a reason to repackage it, where that works.
+      const native = !playback.thorough && ranges && audios.length <= 1 && video.canPlayType(`${container}; codecs="${codecs.join(', ')}"`)
+      if (native && !(subtitles?.tracks.some(item => item.text) && (picture || !track) && (!wanted.length || await planAudio(wanted[0].track)))) {
         // One connection at a time: the browser opens its own.
         opened.close()
         if (!playback.cancelled()) direct({ file: opened, audioId: wanted[0]?.id ?? null })
         return
       }
-      const picture = track && await videoType(track)
       if (track && !picture) throw new SourceProblem(`This browser can't decode the picture in this video (${(await track.getCodec())?.toUpperCase() ?? 'unknown format'}).`)
       // The length can be at the far end of the file, so ask for it while the decoders load.
       const measured = opened.measure()
@@ -243,8 +247,9 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
       }
       const { start, duration } = await measured
       if (playback.cancelled()) return
+      if (subtitles) subtitles.shift = clockShift(start)
       let position: number
-      try { ({ position } = playback.opened({ offset: 0, live: false, anywhere: false, duration, hasVideo: Boolean(track), ...audioState(opened, heard?.id ?? null) })) }
+      try { ({ position } = playback.opened({ offset: 0, live: false, anywhere: false, duration, hasVideo: Boolean(track), subtitleTracks: subtitles?.tracks, ...audioState(opened, heard?.id ?? null) })) }
       catch (error) { fail((error as Error).message); return }
       if (others.includes(heard)) playback.update({ warning: "This browser can't play the usual sound of this video, so this is another language." })
       memory.played = true
@@ -257,10 +262,13 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
       if (playback.cancelled()) { media.close(); return }
       /** What is already loaded plays on, and often the connection is back before it runs out. */
       let hole = 0, stuck = 0
+      /** Someone just went elsewhere in the film, and subtitles from before that place may still be on. The picture comes first. */
+      let arrived = true
       watch = setInterval(() => {
         // Some files have a moment without sound or picture, and browsers wait at one forever.
         hole = video.readyState < 3 && media.resumesAt() ? hole + 1 : 0
         if (hole >= 3) { hole = 0; video.currentTime = media.resumesAt() }
+        if (arrived && subtitles?.watched && media.ahead() > 2) { arrived = false; void opened.recall(playback.currentPosition()).catch(() => { /* The next line comes anyway. */ }) }
         stuck = media.stuck() ? stuck + 1 : 0
         if (stuck >= 8) { clearInterval(watch); lost(UNDECODED); return }
         if (!failure || media.ahead() > .5 && playback.playing()) return
@@ -270,7 +278,7 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
       let choice = 0
       engine = {
         broken: () => { if (!playback.recover()) fail(UNDECODED) },
-        seek: seconds => { if (failure) return false; media.seek(seconds); return true },
+        seek: seconds => { if (failure) return false; arrived = true; media.seek(seconds); return true },
         setAudio: (id, language) => {
           if (failure) return false
           const request = ++choice, before = heard

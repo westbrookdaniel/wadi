@@ -39,7 +39,7 @@ beforeEach(() => {
   useAppStore.setState({ activeProfileId: 'web-tracks' })
   mocks.plan.mockImplementation(async (track: unknown) => ({ track, type: 'audio/mp4' }))
   mocks.open.mockImplementation(async (url: string): Promise<OpenFile> => ({
-    container: 'video/x-matroska', audios: inside[/(one|two)/.exec(url)![1]], ranges: true, leave: () => {}, close: () => {}, measure: async () => ({ duration: 1000, start: 0 }),
+    container: 'video/x-matroska', audios: inside[/(one|two)/.exec(url)![1]], subtitles: null, recall: async () => {}, ranges: true, leave: () => {}, close: () => {}, measure: async () => ({ duration: 1000, start: 0 }),
     video: { getCodecParameterString: async () => 'avc1.640028', getCodec: async () => 'avc' } as unknown as OpenFile['video'],
   }))
   mocks.request.mockImplementation(async (path: string) => {

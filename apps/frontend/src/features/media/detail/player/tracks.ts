@@ -1,6 +1,6 @@
 import type { SubtitleInfo } from '@/api/types'
 import type { PlayableStream } from '../types'
-import type { PlayerState } from './state'
+import type { PlayerState, WatchLines } from './state'
 import { languageCloseness, languageName, normalizeLanguage } from './subtitle-utils'
 
 export type SubtitleKind = 'full' | 'signs' | 'hearing' | 'commentary'
@@ -15,6 +15,8 @@ export type SubtitleTrack = {
   from: string | null
   /** Still being read out of the video while it plays, so it gains lines over time. */
   growing?: boolean
+  /** Where its lines come from when the player has them. The link is only a name then. */
+  watch?: WatchLines
 }
 /** What someone asked for. The id only means something for the file it came from. */
 export type SubtitleChoice = { id: string | null; language: string | null; kind?: SubtitleKind }
@@ -54,7 +56,7 @@ export function sourceKey({ url, behaviorHints: hints }: PlayableStream) {
 /** Every subtitle track that can be shown, the video file's own first because they always fit its timing. */
 export function subtitleTracks(inFile: PlayerState['subtitleTracks'], withSource: SubtitleInfo[] | undefined, fromAddons: SubtitleInfo[] | undefined, addonName: (id: string) => string | undefined): SubtitleTrack[] {
   const tracks: SubtitleTrack[] = (inFile ?? []).flatMap(track => track.url
-    ? [{ id: `file-${track.id}`, language: track.language || 'und', kind: track.hearing && !track.forced ? 'hearing' : subtitleKind(track.label, track.forced), url: track.url, from: null, growing: true }] : [])
+    ? [{ id: `file-${track.id}`, language: track.language || 'und', kind: track.hearing && !track.forced ? 'hearing' : subtitleKind(track.label, track.forced), url: track.url, from: null, growing: true, ...track.watch && { watch: track.watch } }] : [])
   const urls = new Set<string>(), ids = new Set(tracks.map(track => track.id))
   const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
   const add = (info: SubtitleInfo, from: string) => {

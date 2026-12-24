@@ -75,6 +75,23 @@ async function open(options, file, { position = 0, alternatives = false, name = 
       const loudest = bins.indexOf(Math.max(...bins));
       return bins[loudest] > -70 ? Math.round(loudest * context.sampleRate / analyser.fftSize) : 0;
     }).then(hz => Math.abs(hz - expected) < 12 ? expected : hz), { timeout: 10000, intervals: [200] }).toBe(expected),
+    /** What the subtitles say, with the time they say it at. */
+    said: () => page.evaluate(() => ({ time: document.querySelector('.player-viewport > video')?.currentTime ?? 0, text: document.querySelector('.player-captions')?.textContent ?? '' })),
+    /** The line for the moment is on screen, a few lines in a row, and never another one. */
+    async reads(word = 'LINE', lines = 2) {
+      const right = new Set(), wrong = [];
+      await expect.poll(async () => {
+        const { time, text } = await this.said(), here = time % 2, line = Math.floor(time / 2);
+        const spoken = text.split('\n').filter(row => /\d/.test(row));
+        // Away from the edges, because the words follow the clock a moment later.
+        if (here > .6 && here < 1.5 && spoken.length === 1 && spoken[0] === `${word} ${line}`) right.add(line);
+        else if (spoken.some(row => !row.startsWith(`${word} `) || Math.abs(Number(row.split(' ')[1]) - line) > 1)) wrong.push(`${time} ${text}`);
+        return right.size;
+      }, { timeout: 15000, intervals: [100] }).toBeGreaterThanOrEqual(lines);
+      expect(wrong).toEqual([]);
+    },
+    tracks: page.getByRole('dialog', { name: 'Audio & subtitles', exact: true }),
+    async openTracks() { await this.reveal(); await this.button(/^Audio & subtitles/).click(); },
     failure: text => page.locator('.failed-screen').filter({ hasText: text }).waitFor(),
     close: async () => { await context.close(); media.close(); fixture.close(); fixture.closeAllConnections(); },
   };
@@ -174,6 +191,66 @@ scenarios['Commentary is left for last and sound switches in place'] = async use
   await checked(/^Japanese/);
   expect(await player.video()).toMatchObject({ rate: 1.5, volume: before.volume, muted: false });
   return { extraRequests: player.media.state.requests - requests };
+};
+// Every one of these is repackaged, because a browser that plays the file itself keeps the subtitles in it to itself.
+for (const [name, file] of [['Subtitles in an MKV', 'srt.mkv'], ['Compressed subtitles', 'squeezed.mkv']]) scenarios[`${name} follow the film through jumps`] = async use => {
+  const player = await use('cors', file);
+  const firstFrame = await player.shown(); expect((await player.plays(0)).made).toBe(true);
+  await player.reads();
+  await player.seekTo(.75); await player.settled(); await player.reads();
+  await player.seekTo(.1); await player.settled(); await player.reads();
+  await player.reveal(); await player.button(/^Playback speed/).click(); await player.page.getByRole('menuitemradio', { name: '1.5×' }).click();
+  await player.reads('LINE', 3);
+  expect(player.media.state.peak).toBeLessThanOrEqual(2);
+  return { firstFrame, requests: player.media.state.requests };
+};
+scenarios['A subtitle that began before the place to resume from is on'] = async use => {
+  const player = await use('cors', 'srt.mkv', { position: 58 });
+  await player.shown(); await player.plays(58);
+  await expect.poll(async () => (await player.said()).text, { timeout: 5000 }).toContain('LINE STAYS');
+  await player.reads(); expect(player.media.state.peak).toBeLessThanOrEqual(2);
+  return { requests: player.media.state.requests };
+};
+scenarios['Full subtitles rather than signs, through another sound and other languages'] = async use => {
+  const player = await use('cors', 'signs.mkv', { position: 20 });
+  await player.shown(); await player.plays(20); await player.reads();
+  await player.openTracks();
+  await expect(player.tracks.getByRole('button', { name: 'English, In this file', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await player.tracks.getByRole('button', { name: /tracks in English/ }).click();
+  await player.tracks.getByRole('button', { name: 'In this file, signs only' }).click();
+  await expect.poll(async () => (await player.said()).text).toBe('SIGN');
+  // Lines that went by while another track was on are there at once.
+  await player.tracks.getByRole('button', { name: /^Spanish/ }).click(); await player.reads('LINEA');
+  await player.tracks.getByRole('region', { name: 'Audio', exact: true }).getByRole('button', { name: /^English/ }).click();
+  await player.reads('LINEA'); await player.page.keyboard.press('Escape');
+  await player.seekTo(.8); await player.settled(); await player.reads('LINEA');
+  expect(player.media.state.peak).toBeLessThanOrEqual(2);
+};
+scenarios['Subtitles survive a dropped connection'] = async use => {
+  const player = await use('cors', 'p1080-srt.mkv', { position: 30 });
+  await player.shown(); await player.reads();
+  player.media.drop(true); await new Promise(done => setTimeout(done, 3000)); player.media.state.down = false;
+  await player.seekTo(.7); await player.settled(); await player.reads();
+};
+scenarios['A fullscreen of the system gets the lines as they come'] = async use => {
+  const player = await use('cors', 'srt.mkv', { position: 10 });
+  await player.shown(); await player.reads();
+  const lent = () => player.page.evaluate(() => { const [track] = document.querySelector('.player-viewport > video').textTracks; return track?.mode === 'showing' ? [...track.cues].map(cue => `${cue.startTime.toFixed(1)} ${cue.text}`) : []; });
+  await player.page.evaluate(() => document.querySelector('.player-viewport > video').dispatchEvent(new Event('webkitbeginfullscreen')));
+  await expect.poll(lent).toContain('12.2 LINE 6');
+  await player.seekTo(.9); await player.settled(); await expect.poll(lent, { timeout: 10000 }).toContain('112.2 LINE 56');
+  const cues = await lent(); expect(new Set(cues).size).toBe(cues.length); expect(cues).toContain('12.2 LINE 6');
+  await player.page.evaluate(() => document.querySelector('.player-viewport > video').dispatchEvent(new Event('webkitendfullscreen')));
+  await expect.poll(lent).toEqual([]);
+};
+scenarios['Subtitles from a provider without byte ranges'] = async use => {
+  const player = await use('cors-norange', 'srt.mkv');
+  await player.shown(); await player.reads(); expect(player.media.state.peak).toBe(1);
+};
+if (isChromium) scenarios['Subtitles nobody may read leave everything as it was'] = async use => {
+  const player = await use('closed', 'srt.mkv', { position: 10 });
+  await player.shown(); expect((await player.plays(10)).made).toBe(false);
+  await player.openTracks(); await expect(player.tracks.getByText('In this file')).toHaveCount(0);
 };
 scenarios['Sound the browser refuses leaves the other playing, and is not remembered'] = async use => {
   const player = await use('cors', 'one-refused.mkv', { position: 10 });

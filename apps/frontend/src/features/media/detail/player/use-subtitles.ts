@@ -47,7 +47,7 @@ export function useSubtitles({ target, stream, state, ready, audio, addons, pref
     }
   }, [stream.behaviorHints, target.videoId])
   const query = useQuery(subtitlesQuery(target.mediaType, requestId, { enabled: Boolean(target.mediaType && requestId), context }))
-  // The player finds these once it opens the file, and the web player can't read them yet.
+  // The player finds these once it opens the file.
   const inFile = !state.sourceUrl || state.sourceUrl === stream.url ? state.subtitleTracks : undefined
   const tracks = useMemo(() => subtitleTracks(inFile, stream.subtitles, query.data, id => streamAddon(addons, { addon_id: id }).name), [inFile, stream.subtitles, query.data, addons])
   const pictures = useMemo(() => [...new Set((inFile ?? []).filter(track => !track.url).map(track => languageName(track.language)))], [inFile])
