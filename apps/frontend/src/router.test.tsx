@@ -53,6 +53,15 @@ it('returns to a filter typed just before a title was opened', async () => {
   expect(await screen.findByRole('textbox', { name: 'Director' })).toHaveValue('Ann')
 })
 
+it('goes back from a title to the channel it was on, without starting the programme over', async () => {
+  await act(() => router.navigate({ to: '/channels/$', params: { _splat: 'watch' }, search: { channel: 'c1' } }))
+  await act(() => router.navigate({ to: '/media/$type/$id', params: { type: 'movie', id: 'film' }, search: { from: '/channels/watch?channel=c1&start=true' } }))
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: 'Back' }))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/channels/watch'))
+  expect(router.state.location.search).toEqual({ channel: 'c1' })
+})
+
 describe('a cold start', () => {
   const programme = { id: 7, video: null, start: 0, end: 9e9, media: { type: 'movie', id: 'ferry', name: 'Night Ferry' } }
   const guide = (ids: string[]) => { request.mockImplementation((path: string) => path in answers ? Promise.resolve(answers[path])

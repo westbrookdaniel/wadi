@@ -5,6 +5,7 @@ import { apiRequest } from '@/api/client'
 import { localDay, scopedKey } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 import type { PlaybackTarget } from '@/features/media/detail/types'
+import type { Sources } from '@/features/media/detail/use-streams'
 
 import { mixName } from '../../../shared/mix.js'
 
@@ -31,6 +32,8 @@ export type Programme = { id: number; video: string | null; start: number; end: 
 export type Channel = { id: string; kind: 'own' | 'ready'; forYou: boolean; number: number; name: string; colour: Colour; mode: 'going' | 'waits'; order: Order; /** Where a channel that waits was left. */ position: number | null; items: Programme[]; pending: number | null }
 export type ChannelConfig = { sources: Source[]; order: Order; mode: 'going' | 'waits'; timeZone: string; slots: Slot[] }
 export type ChannelInput = ChannelConfig & { name: string; number: number; colour: Colour; seed?: string }
+/** Opens the page of a title, on the episode it was chosen for. */
+export type OpenMedia = (media: MediaPreview, video?: string | null) => void
 export type Guide = { now: number; ready: boolean; pending: number; channels: Channel[] }
 export type Preview = {
   now: number; pending: number; items: Programme[]
@@ -158,6 +161,14 @@ export const newMix = (more: Partial<Mix> = {}): Mix => ({ include: [], exclude:
 export const newMixSource = (mix: Partial<Mix> = {}, titles?: ChannelTitle[]): MixSource => { const rules = newMix(mix); return { list: `mix:${crypto.randomUUID()}`, name: mixName(rules), mix: rules, titles } }
 export const mixNote = ({ titles, mix }: MixSource) => !titles ? 'Finding titles…' : `${titles.length} title${titles.length === 1 ? '' : 's'}${mix.fresh ? ', new ones each week' : ''}`
 export const titleKey = ({ type, id }: Pick<ChannelTitle, 'type' | 'id'>) => `${type}:${id}`
+export const offline = 'You’re offline. Connect, then try again.'
+/** Why Wadi has nothing to play by itself. */
+export function noSource(streams: Sources, item?: Programme) {
+  if (!navigator.onLine) return offline
+  if (streams.data.length) return 'There is nothing here for Wadi to pick. Choose a source yourself.'
+  if (streams.error || streams.addons.length && streams.addons.every(addon => addon.state === 'failed')) return 'None of your addons answered.'
+  return `None of your addons has a source for ${item?.video && item.label || item?.media.name}.`
+}
 export const sourceKey = (source: Source) => 'list' in source ? `list:${source.list}` : `${source.type}:${source.id}`
 
 export const numberColour: Record<Colour, string> = {
