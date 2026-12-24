@@ -65,8 +65,8 @@ function Cast({ people, media, onOpenMedia }: Props & { people: string[] }) {
 }
 
 function TheirTitles({ name, media, onOpenMedia }: Props & { name: string }) {
-  const { data, isPending, error, refetch } = useQuery(personQuery(name))
-  const titles = data?.items.filter(item => item.id !== media.id || item.type !== media.type) ?? [], looking = isPending || Boolean(data?.pending)
+  const { data, isFetching, error, refetch } = useQuery(personQuery(name))
+  const titles = data?.items.filter(item => item.id !== media.id || item.type !== media.type) ?? [], looking = isFetching && !titles.length || Boolean(data?.pending) && !error
   if (!looking && !titles.length) return error || data?.failed
     ? <div role="alert" className="grid min-h-40 place-content-center justify-items-center gap-3 text-center"><p>Could not load these.</p><Button variant="secondary" onClick={() => void refetch()}>Try again</Button></div>
     : <p className="grid min-h-40 place-content-center text-muted-foreground">Nothing else found.</p>

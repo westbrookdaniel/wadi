@@ -236,6 +236,20 @@ test('what someone is in: a few lookups at a time, seen ones too, and free the s
   assert.deepEqual(await ask('Nobody Here'), { items: [], pending: 0, failed: false });
   await request(`/api/people/${'x'.repeat(400)}/titles`, 'GET', undefined, 400);
 });
+test('looking people up keeps no episode lists, and forgets titles nobody here ever watched or saved', async t => {
+  const { db, state, request } = await harness(t), { user_id: user, id: profile } = await db.get('SELECT id,user_id FROM profiles LIMIT 1'), old = new Date(0).toISOString();
+  await db.run("INSERT INTO title_facts(user_id,media_type,media_id,facts_json,attempted_at) SELECT ?,'movie','passing-'||n,NULL,? FROM generate_series(1,1200) n", user, old);
+  await db.run("INSERT INTO watch_states(id,user_id,profile_id,media_type,media_id,watched,updated_at) VALUES('w1',?,?,'movie','passing-7',1,?)", user, profile, old);
+  await db.run("INSERT INTO pick_dismissals(profile_id,media_type,media_id,created_at) VALUES(?,'movie','passing-8',?)", profile, old);
+  // Another addon spells the name with a letter and an accent.
+  state.more = [{ ...meta('movie', 500), name: 'One Only', cast: ['Zoë Example'] }];
+  await db.run("INSERT INTO title_facts(user_id,media_type,media_id,facts_json,attempted_at) VALUES(?,'movie','movie-500',?,?)", user, JSON.stringify({ ...meta('movie', 500), name: 'One Only', imdbRating: undefined, cast: ['Zoë Example'.normalize('NFD')] }), new Date().toISOString());
+  assert.deepEqual(ids((await request(`/api/people/${encodeURIComponent('Zoë Example')}/titles`)).items), ['movie-500']);
+  await request('/api/people/Ana%20Example/titles');
+  const kept = ids(await db.all('SELECT media_id AS id FROM title_facts WHERE user_id=?', user));
+  assert.equal(kept.length, 1002); for (const id of ['passing-7', 'passing-8', 'movie-500']) assert.ok(kept.includes(id), id);
+  assert.equal((await db.all('SELECT 1 FROM episode_catalogs')).length, 0);
+});
 test('a title page asks only for whoever is signed in', async t => {
   const { app, db } = createApp({ database: await testDatabase(t) }), server = createServer(app), base = await listen(server);
   t.after(async () => { server.closeAllConnections(); server.close(); await db.close(); });

@@ -114,6 +114,7 @@ test('the same input gives the same answer, whatever order history arrives in', 
 });
 test('facts are read from the shapes addons really send', () => {
   assert.deepEqual([runtimeMinutes('120 min'), runtimeMinutes('1h 44min'), runtimeMinutes('2h'), runtimeMinutes('PT1H5M'), runtimeMinutes(45), runtimeMinutes('1:30:00'), runtimeMinutes('soon'), runtimeMinutes(0)], [120, 104, 120, 65, 45, 90, undefined, undefined]);
+  assert.deepEqual(['1h44', '1.5 h', '1 hour, 44 minutes', '1'.repeat(1e6)].map(runtimeMinutes), [104, 90, 104, undefined]);
   assert.deepEqual(normalizeGenres(['Science Fiction', 'Sci-Fi & Fantasy', 'Action and Adventure']), ['sci-fi', 'fantasy', 'action', 'adventure']);
   const facts = titleFacts({ id: 'tt1', type: 'movie', name: 'A', imdbRating: '', director: 'Bo', links: [{ name: 'Comedy', category: 'Genres' }, { name: 'Cy', category: 'Cast' }], poster: 'javascript:alert(1)' });
   assert.deepEqual([facts.rating, facts.genres, facts.cast, facts.directors, facts.poster], [undefined, ['comedy'], ['Cy'], ['Bo'], undefined]);

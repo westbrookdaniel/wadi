@@ -5,7 +5,7 @@ import type { WatchState } from '@/api/types'
 import { Artwork } from '@/components/artwork'
 import { useIsPhone } from '@/hooks/use-media-query'
 
-import { episodeName, episodeStatus } from './episodes'
+import { episodeName, episodeStatus, matchesEpisode } from './episodes'
 import type { Episode } from './types'
 import { useWatchToggle } from './use-watch-toggle'
 
@@ -21,8 +21,9 @@ export function EpisodeList({ mediaId, episodes, states, watchReady, usualLength
   startAt?: string
   onSelect: (episode: Episode) => void
 }) {
-  const phone = useIsPhone(), scroller = useRef<HTMLUListElement>(null), first = useRef(startAt)
-  const start = episodes.findIndex(episode => episode.id === startAt), [all, setAll] = useState(false)
+  const phone = useIsPhone(), scroller = useRef<HTMLUListElement>(null)
+  // By any of its ids: the joined list of several addons can arrive after the page opened, and may call it something else.
+  const start = episodes.findIndex(episode => matchesEpisode(episode, startAt)), first = useRef(episodes[start]?.id), [all, setAll] = useState(false)
   const before = phone && !all && start > 1 ? start : 0
   useLayoutEffect(() => {
     const list = scroller.current, row = first.current && list?.querySelector<HTMLElement>(`[data-episode="${CSS.escape(first.current)}"]`)
@@ -55,7 +56,7 @@ const EpisodeRow = memo(function EpisodeRow({ mediaId, episode, state, watchRead
     <li className="episode" data-episode={episode.id} data-watched={watched || undefined} data-soon={soon || undefined} data-current={current && !soon || undefined}>
       <button type="button" className="episode-main" aria-current={current && !soon || undefined} onClick={() => onSelect(episode)}>
         <span className="episode-picture" aria-hidden="true"><Artwork src={episode.thumbnail} className="size-full" />{partly ? <span className="episode-bar"><span style={{ width: `${Math.max(4, progress * 100)}%` }} /></span> : null}</span>
-        <span className="episode-words"><span className="episode-name">{name}</span>{line ? <>{' '}<span className="episode-line" data-left={partly || undefined}>{line}</span></> : null}</span>
+        <span className="episode-words"><span className="episode-name">{name}</span>{line ? <>{' '}<span className="episode-line" data-left={partly || undefined}>{soon ? <span className="sr-only">Out </span> : null}{line}</span></> : partly ? <span className="sr-only"> Partly watched</span> : null}</span>
       </button>
       <button type="button" className="episode-tick" aria-label={`Watched: ${name}`} aria-pressed={watched} disabled={!watchReady} aria-disabled={toggle.isPending || undefined} onClick={() => { if (!toggle.isPending) toggle.mutate(!watched) }}>
         {watched ? <Check aria-hidden="true" /> : <Circle aria-hidden="true" />}

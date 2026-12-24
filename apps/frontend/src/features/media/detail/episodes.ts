@@ -49,21 +49,27 @@ const started = (state?: WatchState) => Boolean(state && !state.watched && state
 const seasonOrder = (season: number | null) => season === 0 ? Infinity : season ?? Number.MAX_VALUE
 
 /**
- * Where this viewer is in a show: the episode they stopped in the middle of, or else the first one they have not
- * seen after the last one they did. Nothing for a show not begun yet, or seen to the end.
+ * Where this viewer is in a show, going by the last episode they had anything to do with: that one while it is
+ * unfinished, or else the first after it that they have not seen. When they have seen all of those they are watching
+ * again, and it is simply the next. Nothing for a show not begun yet, or seen to the end.
  */
 export function upToEpisode(episodes: Episode[], states: Map<string, WatchState>): Episode | undefined {
   const order = [...episodes].sort((a, b) => a.season === b.season ? byNumber(a, b) : seasonOrder(a.season) - seasonOrder(b.season))
-  const last = (wanted: (state?: WatchState) => boolean) => order.reduce<{ index: number; at: string } | undefined>((best, episode, index) => {
+  const latest = (list: Episode[]) => list.reduce<{ index: number; at: string } | undefined>((best, episode, index) => {
     const state = states.get(episode.id), at = state?.updated_at ?? ''
-    return wanted(state) && (!best || at >= best.at) ? { index, at } : best
+    return (state?.watched || started(state)) && (!best || at >= best.at) ? { index, at } : best
   }, undefined)
-  const paused = last(started), seen = last(state => Boolean(state?.watched))
-  // One left halfway, with later ones watched since, was given up on.
-  if (paused && !(seen && seen.index > paused.index && seen.at > paused.at)) return order[paused.index]
-  if (!seen) return undefined
-  const { season } = order[seen.index]
-  return order.slice(seen.index + 1).find(next => (season ? Boolean(next.season) : next.season === season) && !states.get(next.id)?.watched)
+  const after = (list: Episode[]) => {
+    const last = latest(list)
+    if (!last) return undefined
+    if (started(states.get(list[last.index].id))) return list[last.index]
+    const later = list.slice(last.index + 1)
+    return later.find(episode => !states.get(episode.id)?.watched) ?? later[0]
+  }
+  const last = latest(order), seasons = order.filter(episode => episode.season)
+  if (!last || order[last.index].season) return after(seasons)
+  // Specials and extras are not part of the story: after the last of them it goes on where the seasons were left.
+  return after(order.filter(episode => episode.season === order[last.index].season)) ?? after(seasons)
 }
 
 /** "1 h 52 min" */
@@ -72,18 +78,20 @@ export function formatMinutes(minutes: number) {
   return [hours && `${hours} h`, rest && `${rest} min`].filter(Boolean).join(' ')
 }
 
-/** How long an episode really is once it has played here, else what is usual for the show. In minutes. */
+/**
+ * How long an episode really is once it has played here, else what is usual for the show. In minutes. A length far from
+ * the usual one was a trailer, a sample, a page saying the source is gone, or a whole season in one file.
+ */
 export function episodeLength(state: WatchState | undefined, usual: number | undefined) {
   const known = (state?.duration_seconds ?? 0) / 60
-  // A few minutes in place of an episode was a trailer, or a page saying the source is gone.
-  return known >= 1 && !(known < 5 && usual && usual >= known * 4) ? known : usual
+  return known >= (usual ? usual / 3 : 5) && known <= Math.max(240, (usual ?? 0) * 3) ? known : usual
 }
 
 const DAY = 86400000
 const localDay = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())
 /** When an episode that isn't out yet will be: "Friday" within a week, else "12 Mar". Nothing for one that is out, or that nobody knows a date for. */
 export function comesOut({ released, releaseConflicting }: Episode, now = new Date()) {
-  const at = releaseConflicting || !released ? NaN : Date.parse(released)
+  const at = releaseConflicting || !released || !/^\d{4}-\d{2}-\d{2}/.test(released) ? NaN : Date.parse(released)
   if (!Number.isFinite(at)) return undefined
   // Only a day, which is the same day everywhere.
   const dayOnly = /^\d{4}-\d{2}-\d{2}(?:$|T00:00:00(?:\.0+)?Z$)/.test(released!), day = dayOnly ? at : localDay(new Date(at)), away = Math.round((day - localDay(now)) / DAY)
@@ -100,5 +108,5 @@ export function episodeStatus(episode: Episode, state: WatchState | undefined, u
   const whole = length && formatMinutes(length)
   if (!started(state) || !state) return { line: whole || undefined, watched, soon: false }
   const left = length && length - state.position_seconds / 60
-  return { line: left && left > 0 ? `${formatMinutes(Math.ceil(left))} left` : whole || undefined, progress: length ? Math.min(1, state.position_seconds / 60 / length) : 0, watched, soon: false }
+  return { line: left && left > 0 ? `${formatMinutes(Math.ceil(left - 0.01))} left` : whole || undefined, progress: length ? Math.min(1, state.position_seconds / 60 / length) : 0, watched, soon: false }
 }

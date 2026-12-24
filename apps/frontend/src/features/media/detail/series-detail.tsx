@@ -45,10 +45,10 @@ export function SeriesDetailPage({ media, detailsLoading, actions, below, prefer
 
   const linked = episodes.find(episode => matchesEpisode(episode, preferredVideoId))
   const asked = preferredSeason === undefined ? undefined : parseSeasonValue(preferredSeason)
-  // Not knowing what was watched, or not finding it among these episodes, may only mean that it is still on its way.
-  const watchPending = watchData.isPending && !watchData.failureCount && !watchData.isPaused
-  const listPending = Boolean(watchData.data?.items.length) && !upTo && !states.size && catalog.isLoading && !catalog.failureCount && !catalog.isPaused
-  const landing = useLanding(episodes.length > 0, !linked && (watchPending || listPending), () => {
+  // Not finding the link, or what was watched, among these episodes may only mean that the full list is still on its way.
+  const listPending = catalog.isLoading && !linked && Boolean(preferredVideoId || watchData.data?.items.length && !upTo)
+  const waiting = listPending || !linked && watchData.isPending
+  const landing = useLanding(episodes.length > 0, waiting, !waiting && (Boolean(linked) || !watchData.isFetching), () => {
     if (linked) return { season: linked.season, episodeId: linked.id }
     if (asked !== undefined && seasons.includes(asked)) return { season: asked, episodeId: upTo?.season === asked ? upTo.id : undefined }
     if (upTo) return { season: upTo.season, episodeId: upTo.id }
@@ -83,7 +83,7 @@ export function SeriesDetailPage({ media, detailsLoading, actions, below, prefer
         returnTo={list => last && list.querySelector<HTMLElement>(`[data-episode="${CSS.escape(last.episode.id)}"] .episode-main`)}
         under={landing && episodes.length ? (
           <SeasonTabs seasons={seasons} season={season} onSeason={next => choose({ season: next, episodeId: null })}>
-            <EpisodeList mediaId={media.id} episodes={shown} states={states} watchReady={Boolean(watchData.data)} usualLength={usualLength} upTo={upTo?.id} startAt={landing.episodeId} onSelect={openEpisode} />
+            <EpisodeList key={landing.episodeId} mediaId={media.id} episodes={shown} states={states} watchReady={Boolean(watchData.data)} usualLength={usualLength} upTo={upTo?.id} startAt={landing.episodeId} onSelect={openEpisode} />
           </SeasonTabs>
         ) : episodes.length || catalog.isLoading || detailsLoading ? <EpisodeListSkeleton />
           : catalog.error ? <div role="alert" className="title-side-message"><p>Could not load episodes. {catalog.error.message}</p><Button variant="secondary" onClick={() => void catalog.refetch()}>Retry</Button></div>

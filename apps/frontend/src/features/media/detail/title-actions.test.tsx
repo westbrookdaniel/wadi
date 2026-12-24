@@ -57,7 +57,8 @@ it('marks a film watched with a button that says so', async () => {
   serve(); show()
   await waitFor(() => expect(button('Watched')).toBeEnabled())
   await userEvent.click(button('Watched')); await waitFor(() => expect(button('Watched')).toHaveAttribute('aria-pressed', 'true'))
-  expect(await screen.findByRole('tooltip')).toHaveTextContent('Mark unwatched')
+  // Pressing closes it, so point at it again.
+  await userEvent.unhover(button('Watched')); await userEvent.hover(button('Watched')); expect(await screen.findByRole('tooltip', {}, { timeout: 3000 })).toHaveTextContent('Mark unwatched')
   cleanup(); show({ media: { ...film, type: 'series' } }); expect(screen.queryByRole('button', { name: 'Watched' })).toBeNull()
 })
 it('has the other lists behind the menu, ticked when it is in them', async () => {

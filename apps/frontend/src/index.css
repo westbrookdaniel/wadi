@@ -633,8 +633,8 @@ button.episode-main { cursor: pointer; }
 .episode-line { font-size: 14px; color: var(--muted-foreground); }
 .episode-line[data-left] { color: var(--primary-text); }
 .episode[data-watched] .episode-picture { opacity: .55; }
-.episode[data-watched] .episode-name { color: var(--muted-foreground); }
-.episode[data-soon] .episode-main { opacity: .5; }
+.episode:is([data-watched], [data-soon]) .episode-name { color: var(--muted-foreground); }
+.episode[data-soon] .episode-picture { opacity: .4; }
 .episode-tick { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; color: var(--muted-foreground); cursor: pointer; }
 .episode-tick:hover { color: var(--foreground); }
 .episode-tick svg { width: 20px; height: 20px; }

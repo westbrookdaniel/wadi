@@ -21,14 +21,15 @@ export function ratingOf(meta) {
   return rating > 0 && rating <= 10 ? rating : undefined
 }
 
-/** "44 min", "1h 44min", "1:44:00", "PT1H44M" or a bare number of minutes.
+/** "44 min", "1h 44min", "1h44", "1.5 h", "1:44:00", "PT1H44M" or a bare number of minutes.
  * @param {unknown} value @returns {number | undefined} */
 export function runtimeMinutes(value) {
   if (typeof value === 'number') return value > 0 && value <= 1000 ? Math.round(value) : undefined
   if (typeof value !== 'string') return undefined
-  const clock = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(value.trim())
-  const hours = clock ? clock[1] : /(\d+)\s*h/i.exec(value)?.[1]
-  const minutes = clock ? clock[2] : /(\d+)\s*m/i.exec(value)?.[1] ?? (hours ? 0 : /^\s*(\d+)\s*$/.exec(value)?.[1])
-  const total = Number(hours ?? 0) * 60 + Number(minutes ?? 0)
+  // Cut short, because looking for a unit after a very long row of digits takes forever.
+  const said = value.trim().slice(0, 40), clock = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(said)
+  const hours = clock ? clock[1] : /(\d+(?:[.,]\d+)?)\s*h/i.exec(said)?.[1].replace(',', '.')
+  const minutes = clock ? clock[2] : (/(\d+)\s*m/i.exec(said) ?? (hours ? /h\s*(\d+)$/i : /^(\d+)$/).exec(said))?.[1]
+  const total = Math.round(Number(hours ?? 0) * 60 + Number(minutes ?? 0))
   return total > 0 && total <= 1000 ? total : undefined
 }

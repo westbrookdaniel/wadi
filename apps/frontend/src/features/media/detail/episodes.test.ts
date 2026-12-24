@@ -33,6 +33,19 @@ describe('the episode someone is up to', () => {
     expect(upTo(paused('1:1', 2), state('1:2', 5))).toBe('1:1')
     expect(upTo(paused('1:1', 9), paused('2:1', 3))).toBe('2:1')
   })
+  it('starts over from the beginning with someone who does, whatever was looked at once', () => {
+    expect(upTo(paused('2:1', 9), state('1:1', 5))).toBe('1:2')
+    // Everything seen before, and now again.
+    const seen = ['1:1', '1:2', '1:3', '2:1', '2:2'].map((id, index) => state(id, 99 - index))
+    expect(upTo(...seen.slice(1), state('1:1', 1))).toBe('1:2')
+  })
+  it('is not held up by a special', () => {
+    const more = [...show, ep(0, 2)], place = (...items: WatchState[]) => upToEpisode(more, watchStates(more, items))?.id
+    expect(place(paused('0:1', 9), state('1:1', 5))).toBe('1:2')
+    expect(place(state('1:1', 9), paused('0:1', 5))).toBe('0:1')
+    expect(place(state('1:1', 9), state('0:1', 5))).toBe('0:2')
+    expect(place(paused('1:2', 9), state('0:1', 6), state('0:2', 5))).toBe('1:2')
+  })
   it('knows an episode by any of its ids, and believes the last word', () => {
     const merged = [ep(1, 1, { id: 'a', videoIds: ['a', 'b'] }), ep(1, 2, { id: 'c', videoIds: ['c'] })]
     expect(upToEpisode(merged, watchStates(merged, [paused('a', 9), state('b', 2)]))?.id).toBe('c')
@@ -62,11 +75,17 @@ describe('running times', () => {
     // A trailer played in place of it.
     expect(line(state('1:1', 1, { duration_seconds: 90 }), 47)).toBe('47 min')
     expect(line(state('1:1', 1, { duration_seconds: 240 }), 5)).toBe('4 min')
+    // A sample, a whole season in one file, and a clip of a show nobody gave a length for.
+    expect(line(state('1:1', 1, { duration_seconds: 600 }), 47)).toBe('47 min')
+    expect(line(state('1:1', 1, { duration_seconds: 28800 }), 47)).toBe('47 min')
+    expect(line(state('1:1', 1, { duration_seconds: 90 }))).toBeUndefined()
+    expect(line(state('1:1', 1, { duration_seconds: 5400 }), 22)).toBe('1 h 30 min')
   })
   it('counts down what is left', () => {
     const at = (position_seconds: number, duration_seconds: number | null = 2820) => state('1:1', 1, { watched: false, position_seconds, duration_seconds })
     expect(episodeStatus(ep(1, 1), at(1740), 47)).toMatchObject({ line: '18 min left', progress: 1740 / 2820, watched: false })
     expect(line(at(2819))).toBe('1 min left')
+    expect(line(at(1801, 2821))).toBe('17 min left')
     expect(line(at(600, null), 47)).toBe('37 min left')
     expect(episodeStatus(ep(1, 1), at(600, null), undefined)).toMatchObject({ line: undefined, progress: 0 })
   })
@@ -89,7 +108,7 @@ describe('when an episode comes out', () => {
     expect(out('2026-01-14')).toBe('Today'); expect(out(new Date(2026, 0, 14, 21).toISOString())).toBe('Today'); expect(out('2026-01-15')).toBe('Tomorrow')
   })
   it('is nothing once it is out, or when nobody knows', () => {
-    for (const released of ['2026-01-13', new Date(2026, 0, 14, 17).toISOString(), 'soon', undefined]) expect(out(released)).toBeUndefined()
+    for (const released of ['2026-01-13', new Date(2026, 0, 14, 17).toISOString(), 'soon', '2027', undefined]) expect(out(released)).toBeUndefined()
     expect(out('2026-03-12', { releaseConflicting: true })).toBeUndefined()
   })
   it('gives way to what was watched of it', () => {

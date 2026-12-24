@@ -59,6 +59,12 @@ it('stops asking after a few turns, and gives the focus back', async () => {
   expect(await screen.findByText('Nothing else found.')).toBeInTheDocument(); expect(request).toHaveBeenCalledTimes(5)
   await userEvent.keyboard('{Escape}'); await waitFor(() => expect(screen.getByRole('button', { name: 'Cher' })).toHaveFocus())
 })
+it('says so when it stops halfway, and keeps what it found', async () => {
+  request.mockResolvedValueOnce({ items: [], pending: 9, failed: false }).mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({ items: [title('kite')], pending: 9, failed: false }).mockRejectedValue(new Error('Offline')); show()
+  await userEvent.click(screen.getByRole('button', { name: 'Cher' })); await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(4))
+  const found = await screen.findByRole('button', { name: 'Open The kite' }); await waitFor(() => expect(found.closest('[aria-busy]')).toBeNull())
+})
 it('can try again when no addon answered', async () => {
   request.mockResolvedValueOnce({ items: [], pending: 0, failed: true }).mockResolvedValue({ items: [title('kite')], pending: 0, failed: false }); show()
   await userEvent.click(screen.getByRole('button', { name: 'Cher' })); await userEvent.click(await screen.findByRole('button', { name: 'Try again' }))

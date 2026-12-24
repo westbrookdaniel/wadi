@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -93,14 +93,36 @@ describe('where it opens', () => {
     const next = open(); expect(await tab('Season 2')).toHaveAttribute('aria-selected', 'true'); next.unmount()
     open({ media: { ...show(), id: 'another' } }); expect(await tab('Season 1')).toHaveAttribute('aria-selected', 'true')
   })
-  it('does not wait long for what was watched, and does not move once shown', async () => {
-    let arrive!: (value: unknown) => void
-    answer({ watch: new Promise(resolve => { arrive = resolve }) })
-    open()
-    expect(screen.getByRole('status', { name: 'Loading episodes' })).toBeInTheDocument()
-    expect(await screen.findByRole('tab', { name: 'Season 1' }, { timeout: 2000 })).toHaveAttribute('aria-selected', 'true')
-    await act(async () => arrive({ media_type: 'series', media_id: 'show', items: [watched('s2e1')] }))
-    expect(await tab('Season 1')).toHaveAttribute('aria-selected', 'true')
+  describe('when what was watched is slow to arrive', () => {
+    const slow = async (props: Props = {}) => {
+      let arrive!: (value: unknown) => void
+      answer({ watch: new Promise(resolve => { arrive = resolve }) })
+      open(props)
+      expect(screen.getByRole('status', { name: 'Loading episodes' })).toBeInTheDocument()
+      expect(await screen.findByRole('tab', { name: 'Season 1' }, { timeout: 2000 })).toHaveAttribute('aria-selected', 'true')
+      return (...items: WatchState[]) => act(async () => arrive({ media_type: 'series', media_id: 'show', items }))
+    }
+    it('opens on a guess after a moment, and puts it right for someone who only looked', async () => {
+      const arrive = await slow()
+      fireEvent.pointerMove(screen.getByRole('heading', { name: 'Paper Trail' }), { movementX: 4 })
+      await arrive(watched('s2e1'))
+      expect(await tab('Season 2')).toHaveAttribute('aria-selected', 'true'); expect(current()).toBe('2. Part 2')
+    })
+    it.each([
+      ['scrolling', () => fireEvent.wheel(document.body)], ['a key', () => fireEvent.keyDown(document.body, { key: 'Tab' })], ['a press', () => fireEvent.pointerDown(document.body)],
+      ['pointing at an episode', () => fireEvent.pointerMove(screen.getByText('1. Part 1'), { movementX: 4 })],
+    ])('leaves the page alone after %s', async (_, touch) => {
+      const arrive = await slow(); touch()
+      await arrive(watched('s2e1'))
+      expect(await tab('Season 1')).toHaveAttribute('aria-selected', 'true')
+    })
+    it('moves nobody a second time', async () => {
+      const arrive = await slow(); await arrive(watched('s2e1')); await waitFor(() => expect(current()).toBe('2. Part 2'))
+      // Such as from another device.
+      answer({ watch: [watched('s1e1', -1)] })
+      await userEvent.click(within(row('2. Part 2')).getByRole('button', { name: /^Watched/ }))
+      await waitFor(() => expect(current()).toBeUndefined()); expect(await tab('Season 2')).toHaveAttribute('aria-selected', 'true')
+    })
   })
   it('on a phone starts the list there, with the ones before a press away', async () => {
     phone(); answer({ watch: [watched('s2e3')] })
@@ -167,6 +189,15 @@ describe('an episode', () => {
     await userEvent.click(screen.getByRole('button', { name: /^2\. Part 2/ })); expect(scrollTo).toHaveBeenLastCalledWith({ top: 500, behavior: 'instant' })
     await userEvent.click(screen.getByRole('button', { name: 'Back to episodes' })); expect(scrollTo).toHaveBeenLastCalledWith({ top: 900, behavior: 'instant' })
     Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
+  })
+  it('on a phone keeps its place in the list when several addons’ episodes are joined', async () => {
+    phone()
+    let arrive!: (value: unknown) => void
+    answer({ watch: [watched('s1e2')], episodes: new Promise(resolve => { arrive = resolve }) })
+    open({ media: show([1, 2, 3, 4].map(number => episode(1, number))) })
+    expect(await screen.findByText('3. Part 3')).toBeInTheDocument(); expect(rows()).toHaveLength(3)
+    await act(async () => arrive({ media_type: 'series', media_id: 'show', stale: false, sources: [], items: [1, 2, 3, 4].map(number => ({ id: `a:${number}`, videoIds: [`a:${number}`, `s1e${number}`], addonIds: ['a', 'b'], title: `Joined ${number}`, season: 1, episode: number, releasePrecision: 'unknown', releaseState: 'unknown', releaseConflicting: false, watched: false, position_seconds: 0 })) }))
+    expect(await screen.findByText('3. Joined 3')).toBeInTheDocument(); expect(rows()).toEqual([undefined, '3. Joined 3', '4. Joined 4'])
   })
   it('keeps the id a link came with after several addons’ episodes were joined', async () => {
     answer({
