@@ -26,7 +26,11 @@ function Connect() {
       callback.searchParams.set('code', code)
       callback.searchParams.set('state', input.data.state)
       window.location.assign(callback.href)
-    } catch { setError('Couldn’t connect. Try again, or start again from the desktop app.'); setBusy(false) }
+    } catch {
+      // Signed out meanwhile: logging in again is the answer, not an error.
+      if (useAppStore.getState().token) setError('Couldn’t connect. Try again, or start again from the desktop app.')
+      setBusy(false)
+    }
   }
   return <AuthShell title="Connect the desktop app">
     <p className="auth-copy">Only continue if you started this in the Wadi desktop app.</p>

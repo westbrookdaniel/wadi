@@ -151,13 +151,13 @@ function Loading({ fields }: { fields: number }) {
 function Account({ mode, title, onModeChange, inviteCode, inviteRequired }: AuthPageProps & { title: string; inviteRequired?: boolean }) {
   const joining = mode === 'register', id = joining ? 'sign-up' : 'log-in'
   const [email, setEmail] = useEmail(), [password, setPassword] = useState(''), [invite, setInvite] = useState(''), [code, setCode] = useState('')
-  const [pending, setPending] = useState<{ challenge: string; email: string; at: number } | null>(null), [forgot, setForgot] = useState(false)
+  const [sent, setSent] = useState<{ challenge: string; email: string; at: number; typed: string } | null>(null), [entering, setEntering] = useState(false), [forgot, setForgot] = useState(false)
   // Also asked for when the server says so, in case the rules could not be read.
   const [refusedWithout, setRefusedWithout] = useState(false), askForInvite = joining && !inviteCode && (inviteRequired || refusedWithout)
   const { busy, problem, setProblem, send } = useSend(), signIn = useSignIn()
   if (forgot) return <ResetPassword onBack={() => setForgot(false)} />
 
-  const address = email.trim(), kept = pending !== null
+  const address = email.trim(), typed = JSON.stringify([address, password, invite.trim()]), pending = entering ? sent : null, kept = pending !== null
   const at = (field: FieldName) => problem?.field === field ? problem.text : undefined
   const edit = (set: (value: string) => void) => (value: string) => { set(value); setProblem(null) }
   const enter = async () => {
@@ -165,7 +165,9 @@ function Account({ mode, title, onModeChange, inviteCode, inviteRequired }: Auth
       if (error instanceof ApiError && error.code === 'INVITE_INVALID') setRefusedWithout(true)
       throw error
     })
-    if ('verification_required' in data) { setCode(''); setPending({ ...data, at: Date.now() }) } else signIn(data, address, password)
+    if (!('verification_required' in data)) return signIn(data, address, password)
+    // What was sent, in case it was edited meanwhile: this is the login a password manager saves.
+    setEmail(address); setPassword(password); setCode(''); setSent({ ...data, at: Date.now(), typed }); setEntering(true)
   }
   const submit = () => {
     if (pending) {
@@ -175,12 +177,14 @@ function Account({ mode, title, onModeChange, inviteCode, inviteRequired }: Auth
     const wrong: Problem | null = askForInvite && !invite.trim() ? { field: 'invite', text: 'Enter your invite code' } : emailProblem(address)
       // No account has a shorter one.
       ?? (password.length >= 8 ? null : { field: 'password', text: joining ? SHORT_PASSWORD : password ? WRONG_LOGIN : 'Enter your password' })
-    if (wrong) setProblem(wrong); else void send(enter)
+    if (wrong) setProblem(wrong)
+    else if (sent?.typed === typed && justSent(sent.at)) { setProblem(null); setEntering(true) }
+    else void send(enter)
   }
 
   return <AuthForm id={id} title={pending ? 'Check your email' : title} action={!joining ? 'Log in' : pending ? 'Join Wadi' : 'Create account'} legal={joining ? 'agree' : 'links'}
     busy={busy === 'form'} problem={problem} fields={pending ? ['code'] : askForInvite ? ['invite', 'email', 'password'] : ['email', 'password']} onSubmit={submit}
-    sent={pending ? { email: pending.email, at: pending.at, onChange: () => { setPending(null); setProblem(null) } } : undefined}
+    sent={pending ? { email: pending.email, at: pending.at, onChange: () => { setEntering(false); setProblem(null) } } : undefined}
     after={pending ? <Resend sentAt={pending.at} busy={busy !== null} onResend={() => void send(enter, 'resend')} />
       : <button type="button" className="auth-link" onClick={() => onModeChange(joining ? 'login' : 'register')}>{joining ? 'I have an account' : 'Create account'}</button>}>
     {askForInvite && !pending ? <Field {...notALogin} id="invite" name="invite" label="Invite code" autoCapitalize="characters" spellCheck={false} value={invite} onChange={edit(setInvite)} problem={at('invite')} /> : null}
@@ -195,16 +199,21 @@ function Account({ mode, title, onModeChange, inviteCode, inviteRequired }: Auth
 function ResetPassword({ onBack }: { onBack: () => void }) {
   const [email, setEmail] = useEmail(), [password, setPassword] = useState(''), [code, setCode] = useState('')
   // The page keeps one challenge, so sending again replaces its own code.
-  const [sent, setSent] = useState<{ challenge: string; at: number } | null>(null), [entering, setEntering] = useState(false)
+  const [sent, setSent] = useState<{ challenge: string; email: string; at: number } | null>(null), [entering, setEntering] = useState(false)
   const { busy, problem, setProblem, send } = useSend(), signIn = useSignIn()
   const address = email.trim(), at = (field: FieldName) => problem?.field === field ? problem.text : undefined
   const edit = (set: (value: string) => void) => (value: string) => { set(value); setProblem(null) }
   const sendCode = async () => {
     const { challenge } = await requestPasswordReset(address, sent?.challenge)
-    setSent({ challenge, at: Date.now() }); setCode(''); setEntering(true)
+    setEmail(address); setSent({ challenge, email: address, at: Date.now() }); setCode(''); setEntering(true)
   }
   const submit = () => {
-    if (!sent || !entering) { const wrong = emailProblem(address); if (wrong) setProblem(wrong); else void send(sendCode) }
+    if (!sent || !entering) {
+      const wrong = emailProblem(address)
+      if (wrong) setProblem(wrong)
+      else if (sent?.email === address && justSent(sent.at)) { setProblem(null); setEntering(true) }
+      else void send(sendCode)
+    }
     else if (code.length < 8) setProblem({ field: 'code', text: 'Enter the code' })
     else if (password.length < 8) setProblem({ field: 'password', text: SHORT_PASSWORD })
     else void send(async () => signIn(await resetPassword({ email: address, challenge: sent.challenge, code, password }), address, password), { code })
@@ -222,14 +231,17 @@ function ResetPassword({ onBack }: { onBack: () => void }) {
   </AuthForm>
 }
 
-/** Another code can be asked for a minute after the last one. */
+/** Another code can be asked for a minute after the last one. Until then the same details lead back to the code already sent. */
+const RESEND_AFTER = 60_000, justSent = (at: number) => Date.now() - at < RESEND_AFTER
+
 function Resend({ sentAt, busy, onResend }: { sentAt: number; busy: boolean; onResend: () => void }) {
   const [now, setNow] = useState(sentAt), [first] = useState(sentAt)
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer) }, [])
-  const left = Math.min(60, Math.ceil((sentAt + 60_000 - now) / 1000))
+  const left = Math.min(60, Math.ceil((sentAt + RESEND_AFTER - now) / 1000))
   return <>
     {left > 0 ? <p className="auth-wait">New code in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</p>
-      : <button type="button" className="auth-link" disabled={busy} onClick={onResend}>Send a new code</button>}
+      // Not disabled while it sends, which would drop the focus.
+      : <button type="button" className="auth-link" aria-disabled={busy || undefined} onClick={onResend}>Send a new code</button>}
     <span role="status" className="sr-only">{sentAt === first ? '' : 'New code sent'}</span>
   </>
 }

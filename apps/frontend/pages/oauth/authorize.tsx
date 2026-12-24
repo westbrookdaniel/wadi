@@ -18,7 +18,7 @@ function Consent() {
   const token = useAppStore((state) => state.token);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [profile, setProfile] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"allow" | "cancel" | null>(null);
   const [error, setError] = useState("");
   const details = useQuery({
     queryKey: ["oauth-request", router.query],
@@ -50,7 +50,7 @@ function Consent() {
     );
   if (!token) return <AuthPage mode={mode} onModeChange={setMode} />;
   const authorize = async (approve: boolean) => {
-    setBusy(true);
+    setBusy(approve ? "allow" : "cancel");
     setError("");
     try {
       const result = await apiRequest<{ redirect_uri: string }>(
@@ -66,10 +66,12 @@ function Consent() {
       );
       window.location.assign(result.redirect_uri);
     } catch (e) {
-      setError(
-        e instanceof Error ? e.message : "Could not connect. Try again.",
-      );
-      setBusy(false);
+      // Signed out meanwhile: logging in again is the answer, not an error.
+      if (useAppStore.getState().token)
+        setError(
+          e instanceof Error ? e.message : "Could not connect. Try again.",
+        );
+      setBusy(null);
     }
   };
   return (
@@ -117,8 +119,10 @@ function Consent() {
         </p>
       )}
       <AuthButton
-        busy={busy}
-        disabled={!profiles.data?.some((p) => p.id === profile)}
+        busy={busy === "allow"}
+        disabled={
+          busy === "cancel" || !profiles.data?.some((p) => p.id === profile)
+        }
         onClick={() => void authorize(true)}
       >
         Allow access
@@ -126,7 +130,7 @@ function Consent() {
       <button
         type="button"
         className="auth-link"
-        disabled={busy}
+        disabled={busy !== null}
         onClick={() => void authorize(false)}
       >
         Cancel
