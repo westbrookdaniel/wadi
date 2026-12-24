@@ -30,3 +30,23 @@ it('offers several languages when the source does not name them, unless this fil
   expect(names('audio', [dual])).toEqual(['Several languages']); expect(names('subtitles', [dual])).toEqual(['Several languages'])
   expect(names('audio', [dual], { has: ['eng', 'jpn'] })).toEqual([])
 })
+it('still offers subtitles when the sound has no name', () => {
+  expect(names('subtitles', [source('1080p.WEB-DL.Japanese.French.Subs-BRAVO')], { heard: 'und' })).toEqual(['French'])
+})
+it('goes by what the source says when the sound in this file has no name', () => {
+  expect(names('audio', [source('1080p.WEB-DL.English.French-BRAVO')], { has: ['und'], heard: 'und' })).toEqual(['French'])
+})
+it('does not offer French subtitles as French sound', () => {
+  const original = source('1080p.WEB-DL.VOSTFR-BRAVO')
+  expect(names('audio', [original])).toEqual([]); expect(names('subtitles', [original])).toEqual(['French'])
+})
+it('leaves a camera copy for last, and says so', () => {
+  const camera = source('1080p.HDCAM.French.Italian-BRAVO\n9 GB'), web = source('720p.WEB-DL.French-CHARLIE\n1 GB')
+  const rows = elsewhere('audio', rankStreams([playing, camera, web], { ...defaultAutoPlayback, enabled: true, excludeCam: false }), { playing, has: ['eng'], heard: 'eng', wanted: [], failed: [], tried: [] })
+  expect(rows.map(row => [row.name, row.becomes])).toEqual([['French', '720p, 1.0 GB'], ['Italian', '1080p, Camera copy, 9.0 GB']])
+})
+it('offers one kind of a language only when no kind of it is here', () => {
+  const both = source('720p.WEB-DL-CHARLIE', { subtitles: ['pt-BR', 'zh-TW', 'es-419'].map(lang => ({ id: lang, lang, url: `https://example.invalid/${lang}.srt` })) })
+  expect(names('subtitles', [both], { has: ['por', 'zh-CN', 'spa'] })).toEqual(['Traditional Chinese'])
+  expect(names('subtitles', [both], { has: [], wanted: ['pt'] })).toEqual(['Brazilian Portuguese', 'Latin American Spanish', 'Traditional Chinese'])
+})
