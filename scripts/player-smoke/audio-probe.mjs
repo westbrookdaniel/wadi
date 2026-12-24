@@ -1,28 +1,7 @@
 // Test-only observation. No player handlers, sinks or selection state are replaced.
-export function observeWebAudio() {
-  const probes = [];
-  const connect = AudioNode.prototype.connect;
-  AudioNode.prototype.connect = function (destination, ...rest) {
-    const result = connect.call(this, destination, ...rest);
-    if (destination === this.context.destination) {
-      const analyser = this.context.createAnalyser();
-      analyser.fftSize = 4096;
-      const silent = this.context.createGain();
-      silent.gain.value = 0;
-      // Observe post-volume samples without duplicating the audible output.
-      connect.call(this, analyser);
-      connect.call(analyser, silent);
-      connect.call(silent, destination);
-      analyser.__wadiOutputNode = this;
-      probes.push(analyser);
-    }
-    return result;
-  };
-  globalThis.__wadiAudioProbe = { probes };
-}
-export async function observeNativeAudio() {
+export async function observeAudio() {
   const video = document.querySelector('video');
-  if (!video) throw new Error('Native smoke requires the real HTML video');
+  if (!video) throw new Error('The smoke requires the real HTML video');
   const context = new AudioContext();
   const source = context.createMediaElementSource(video);
   const analyser = context.createAnalyser();

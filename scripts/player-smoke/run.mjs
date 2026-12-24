@@ -7,7 +7,7 @@ import { appendFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
-import { observeWebAudio, observeNativeAudio, readFrequency } from './audio-probe.mjs';
+import { observeAudio, readFrequency } from './audio-probe.mjs';
 import { classifyNativeErrors } from './native-errors.mjs';
 
 const [engine, bundleArgument, executable] = process.argv.slice(2);
@@ -92,7 +92,6 @@ try {
   } else {
     browser=await chromium.launch();
     context=await browser.newContext({viewport:{width:1280,height:800},permissions:['clipboard-read','clipboard-write']});
-    await context.addInitScript(observeWebAudio);
     page=await context.newPage();
   }
   page.setDefaultTimeout(15000);
@@ -116,11 +115,13 @@ try {
   const reveal=async()=>{await page.mouse.move(300,250);await page.mouse.move(310,250);};
   const button=name=>page.getByRole('button',{name,exact:true});
   const seek=page.getByRole('slider',{name:'Seek Synthetic QA film',exact:true});
-  const mediaProperties=()=>passive(()=>{const video=document.querySelector('video');if(video)return {volume:video.volume,muted:video.muted,speed:video.playbackRate};const analyser=globalThis.__wadiAudioProbe?.probes.find(a=>a.context.state!=='closed');return {gain:analyser?.__wadiOutputNode?.gain?.value};});
+  const mediaProperties=()=>passive(()=>{const video=document.querySelector('video');return {volume:video.volume,muted:video.muted,speed:video.playbackRate};});
   const position=async()=>Number(await seek.getAttribute('aria-valuenow'));
-  const attachNative=async()=>{await expect(page.getByRole('status',{name:'Loading stream',exact:true})).toBeHidden();await reveal();if(await button('Pause').count())await button('Pause').click();await passive(observeNativeAudio);await button('Play').click();await expect(button('Pause')).toBeEnabled();await expect(page.getByRole('status',{name:'Loading stream',exact:true})).toBeHidden();};
+  /** Each new video element has to be listened to again, and only a real press may start the sound graph. */
+  const listen=async()=>{if(await passive(()=>Boolean(document.querySelector('video'))&&globalThis.__wadiAudioProbe?.video===document.querySelector('video')))return;await expect(page.getByRole('status',{name:'Loading stream',exact:true})).toBeHidden();await reveal();if(await button('Pause').count())await button('Pause').click();await passive(observeAudio);await button('Play').click();await expect(button('Pause')).toBeEnabled();await expect(page.getByRole('status',{name:'Loading stream',exact:true})).toBeHidden();};
   const startPlaying=async()=>{await reveal();if(await button('Play').count())await button('Play').click();await expect(button('Pause')).toBeEnabled();await expect(page.getByRole('status',{name:'Loading stream',exact:true})).toBeHidden();};
   async function frequency(expected) {
+    await listen();
     let consecutive=0;
     await expect.poll(async()=>{
       const sample=await passive(readFrequency);evidence.samples.push({at:Date.now(),expected,...sample});
@@ -149,7 +150,6 @@ try {
     if(engine==='web')await page.goto(origin+'/qa/bootstrap?tracks=1');
     // The first launch of a freshly built app is a cold start: the system checks it and its media tools.
     await expect(seek).toHaveAttribute('aria-disabled','false',{timeout:engine==='native'?20000:5000});await startPlaying();
-    if(engine==='native')await attachNative();
     await frequency(440);expect(await position()).toBeGreaterThanOrEqual(59);expect(await position()).toBeLessThan(75);
   });
   await phase('repeated pointer choices update menu AND decoded output',async()=>{
@@ -166,12 +166,12 @@ try {
     const volume=page.getByRole('slider',{name:'Volume',exact:true});
     await volume.focus();await page.keyboard.press('Home');await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');
     const selectedVolume=await mediaProperties();
-    expect(engine==='native'?selectedVolume.volume:selectedVolume.gain).toBeGreaterThan(0);
+    expect(selectedVolume.volume).toBeGreaterThan(0);
     await button('Playback speed').click();await button('1.25x').click();
     await button('Mute').click();
     await audio(/^Japanese/,880,false);
-    await expect(button('Play')).toBeEnabled();await expect(button('Unmute')).toBeVisible();await expect.poll(position).toBe(65);await expect(button('Playback speed')).toContainText('1.25x');if(engine==='native')expect(await mediaProperties()).toMatchObject({muted:true,speed:1.25});
-    await button('Unmute').click();await expect.poll(mediaProperties).toMatchObject(engine==='native'?{volume:selectedVolume.volume,muted:false,speed:1.25}:{gain:selectedVolume.gain});await startPlaying();
+    await expect(button('Play')).toBeEnabled();await expect(button('Unmute')).toBeVisible();await expect.poll(position).toBe(65);await expect(button('Playback speed')).toContainText('1.25x');expect(await mediaProperties()).toMatchObject({muted:true,speed:1.25});
+    await button('Unmute').click();await expect.poll(mediaProperties).toMatchObject({volume:selectedVolume.volume,muted:false,speed:1.25});await startPlaying();
     // Preservation is proved above. Restore normal volume and speed through
     // the UI before measuring decoded output at the fixed amplitude floor.
     await volume.focus();await page.keyboard.press('End');
@@ -214,11 +214,10 @@ try {
     await audio(/^Japanese/,880);
     const reloadWindow={started:Date.now()};(evidence.navigationWindows??=[]).push(reloadWindow);
     await page.reload();await expect(seek).toHaveAttribute('aria-disabled','false');await startPlaying();
-    if(engine==='native')await attachNative();
     await frequency(880);reloadWindow.finished=Date.now();await reveal();await button('Audio track').click();await expect(option('Audio tracks',/^Japanese/)).toHaveAttribute('aria-checked','true');await page.keyboard.press('Escape');
     const sourceWindow={started:Date.now()};evidence.navigationWindows.push(sourceWindow);
     await page.goto(engine==='native'?'wadi://app/media/movie/qa-film?playback=qa-session-b':origin+'/media/movie/qa-film?playback=qa-session-b');
-    await expect(seek).toHaveAttribute('aria-disabled','false');await startPlaying();if(engine==='native')await attachNative();await frequency(880);sourceWindow.finished=Date.now();
+    await expect(seek).toHaveAttribute('aria-disabled','false');await startPlaying();await frequency(880);sourceWindow.finished=Date.now();
     await reveal();await button('Copy link').focus();await page.keyboard.press('Enter');await expect(page.getByRole('status').filter({hasText:'Link copied.'})).toBeVisible();expect(await clipboard()).toBe(source(2));
     evidence.clipboard={pointer:source(1),keyboard:source(2),real:true};
     if(engine==='native') {
@@ -236,7 +235,7 @@ try {
     await expect.poll(async()=> (await state()).writes.some(write=>write.media_type==='movie'&&write.media_id==='qa-film'&&write.video_id===null&&write.position>=64&&write.position<=66)).toBe(true);
 
     await page.getByRole('button').filter({has:page.getByText('QA 2',{exact:true})}).click();
-    await expect(seek).toHaveAttribute('aria-disabled','false');await startPlaying();if(engine==='native')await attachNative();await frequency(880);
+    await expect(seek).toHaveAttribute('aria-disabled','false');await startPlaying();await frequency(880);
     expect(await position()).toBeGreaterThanOrEqual(64);expect(await position()).toBeLessThan(75);
     await reveal();await button('Audio track').click();await expect(option('Audio tracks',/^Japanese/)).toHaveAttribute('aria-checked','true');await page.keyboard.press('Escape');
     await button('Copy link').click();await expect(page.getByRole('status').filter({hasText:'Link copied.'})).toBeVisible();expect(await clipboard()).toBe(source(2));
