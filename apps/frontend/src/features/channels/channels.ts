@@ -5,6 +5,7 @@ import { apiRequest } from '@/api/client'
 import { localDay, scopedKey } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 import type { PlaybackTarget } from '@/features/media/detail/types'
+import type { Sources } from '@/features/media/detail/use-streams'
 
 export type Order = 'shuffle' | 'inOrder' | 'upTo'
 export type Colour = 'amber' | 'green' | 'blue' | 'coral' | 'violet' | 'pink' | 'teal'
@@ -128,6 +129,14 @@ export const toMedia = ({ type, id, name, poster, background, releaseInfo, descr
 export function toTarget(item: Programme): PlaybackTarget {
   const [, season, episode] = /^S(\d+) E(\d+)$/.exec(item.label ?? '') ?? []
   return { mediaType: item.media.type, mediaId: item.media.id, videoId: item.video, channel: true, episodeContext: item.video ? { season: season ? Number(season) : null, episode: episode ? Number(episode) : null, title: item.title ?? '' } : null }
+}
+export const offline = 'You’re offline. Connect, then try again.'
+/** Why Wadi has nothing to play by itself. */
+export function noSource(streams: Sources, item?: Programme) {
+  if (!navigator.onLine) return offline
+  if (streams.data.length) return 'There is nothing here for Wadi to pick. Choose a source yourself.'
+  if (streams.error || streams.addons.length && streams.addons.every(addon => addon.state === 'failed')) return 'None of your addons answered.'
+  return `None of your addons has a source for ${item?.video && item.label || item?.media.name}.`
 }
 export const sourceKey = (source: Source) => 'list' in source ? `list:${source.list}` : `${source.type}:${source.id}`
 

@@ -22,7 +22,7 @@ import { isShortcutBlocked } from '@/lib/keyboard'
 import { cn } from '@/lib/utils'
 import { usePlaybackDefaults } from '@/store/use-playback-defaults'
 
-import { clockTime, joinAt, lineup, moveOn, numberColour, onNow, programmeLine, toMedia, toTarget, useGuide, useNow, type Channel, type OpenMedia, type Programme } from './channels'
+import { clockTime, joinAt, lineup, moveOn, noSource, numberColour, offline, onNow, programmeLine, toMedia, toTarget, useGuide, useNow, type Channel, type OpenMedia, type Programme } from './channels'
 import { forgetRemembered, readOpened, readRemembered, saveOpened, type Opened, type Showing } from './opened-channel'
 import { useChannelSurfing } from './use-channel-surfing'
 import { markWatched } from './use-programme-reports'
@@ -293,12 +293,5 @@ const RoundButton = ({ label, onClick, children }: { label: string; onClick: () 
 const Choice = ({ icon, label, disabled, onClick }: { icon: ReactNode; label: string; disabled?: boolean; onClick: () => void }) =>
   <Button type="button" variant="secondary" aria-disabled={disabled || undefined} className="aria-disabled:opacity-50" onClick={disabled ? undefined : onClick}>{icon}<span className="truncate">{label}</span></Button>
 
-const offline = 'You’re offline. Connect, then try again.'
 const sentence = (text: string) => text[0].toUpperCase() + text.slice(1)
 const nextName = (next: Programme, item: Programme) => next.video && next.label && next.media.id === item.media.id ? next.label : next.media.name
-function noSource(streams: ReturnType<typeof useStreams>, item?: Programme) {
-  if (!navigator.onLine) return offline
-  if (streams.data.length) return 'There is nothing here for Wadi to pick. Choose a source yourself.'
-  if (streams.error || streams.addons.length && streams.addons.every(addon => addon.state === 'failed')) return 'None of your addons answered.'
-  return `None of your addons has a source for ${item?.video && item.label || item?.media.name}.`
-}

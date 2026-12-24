@@ -46,7 +46,7 @@ export function SourceDrawer(props: Props) {
 }
 
 function Contents({ sources, ranked, playing, silent, status, failures, language, quality, onQuality, keepRelease, onKeepRelease, target, onSelect, onSmaller, onTryAnother }: Props) {
-  const fixes = useMemo(() => quickFixes(ranked, playing, language, failures.map(failure => failure.url)), [ranked, playing, language, failures])
+  const fixes = useMemo(() => quickFixes(ranked, playing, language, failures.map(failure => failure.url), silent), [ranked, playing, language, failures, silent])
   const resolutions = useMemo(() => [...new Set([...ranked.filter(row => row.eligible).map(row => row.stream), playing].flatMap(stream => parseStreamMetadata(stream).resolution.value ?? []))].sort((a, b) => b - a), [ranked, playing])
   const addonOf = (stream: PlayableStream) => sources.addons.find(item => item.addon.id === stream.addon_id)?.addon
   const current = parseStreamMetadata(playing).resolution.value

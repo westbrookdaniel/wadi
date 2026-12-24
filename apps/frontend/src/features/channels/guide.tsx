@@ -161,6 +161,7 @@ function Cell({ programme, channel, from, now, selected, onSelect, onWatch }: { 
 function OnNow({ channels, note, onWatch, onEdit, onOpenMedia }: Handlers & { channels: Channel[]; note: ReactNode }) {
   const now = useNow(10)
   const { keep, swap } = useChannelActions()
+  const swapping = swap.isPending ? swap.variables.id : undefined
   return <div className="p-[22px]">
     <header className="mb-7 flex items-center justify-between"><h1 className="text-3xl font-semibold tracking-tight">On now</h1><Button variant="secondary" size="icon-lg" className="size-11 rounded-full" aria-label="New channel" onClick={() => onEdit()}><Plus aria-hidden="true" /></Button></header>
     {note ? <div className="-mt-3 mb-5">{note}</div> : null}
@@ -168,7 +169,7 @@ function OnNow({ channels, note, onWatch, onEdit, onOpenMedia }: Handlers & { ch
       {channels.map(channel => {
         const item = onNow(channel, now), next = nextAfter(channel, item, now)
         const progress = item ? Math.min(100, (now - item.start) / (item.end - item.start) * 100) : 0
-        const status = !item ? channel.pending ? 'Finding episodes…' : 'Nothing to play yet'
+        const status = channel.id === swapping ? 'Finding something else…' : !item ? channel.pending ? 'Finding episodes…' : 'Nothing to play yet'
           : channel.mode === 'waits' ? [item.label, channel.position ? `${Math.max(1, Math.round((item.end - now) / 60))} min left` : 'ready when you are'].filter(Boolean).join(', ')
             : `Until ${clockTime(item.end)}${next ? `, then ${next.media.name}` : ''}`
         return <li key={channel.id} className="flex items-center gap-1">
