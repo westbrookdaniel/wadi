@@ -65,6 +65,24 @@ afterEach(() => { vi.restoreAllMocks(); cleanup(); video.restore(); localStorage
 
 const openShow = async () => { await start('/discover?type=series'); await press(/^Open Paper Trail/); await settled('/media/series/show') }
 
+it('goes to the login page once when signed out', async () => {
+  await start('/home'); await screen.findByRole('button', { name: /Profile and settings/ })
+  const go = vi.spyOn(router, 'navigate')
+  await act(async () => useAppStore.getState().setToken(null)); await settled('/login')
+  expect(go).toHaveBeenCalledTimes(1)
+})
+
+it('still reaches the login page when another move overtakes it, and again the next time', async () => {
+  await start('/settings/account'); await screen.findByRole('button', { name: 'Sign out' })
+  const overtake = vi.fn(() => void router.navigate({ to: '/settings/playback' }))
+  const stop = router.subscribe('onBeforeLoad', ({ toLocation }) => { if (toLocation.pathname === '/login') { stop(); queueMicrotask(overtake) } })
+  await act(async () => useAppStore.getState().setToken(null)); await settled('/login')
+  expect(overtake).toHaveBeenCalledTimes(1)
+  await act(async () => useAppStore.getState().setToken('session')); await settled('/home')
+  await act(async () => useAppStore.getState().setToken(null)); await settled('/login')
+  await screen.findByRole('button', { name: 'Log in' })
+})
+
 it('closes an episode’s sources with Back or the arrow, and leaves the show only after that', async () => {
   await openShow()
   // Another season is not a step.
