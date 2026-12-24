@@ -23,11 +23,14 @@ export function Shortcuts({ activePath, onNavigate, onOpenMedia }: { activePath:
   useEffect(() => {
     if (!open) return
     menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+    // Covered for the eyes, so nothing to read there either.
+    const page = document.querySelector('main')
+    page?.setAttribute('inert', '')
     // Before the page hears it, which may use Escape too.
     const key = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close() } }
     const press = (event: globalThis.PointerEvent) => { if (![button, menu].some(part => part.current?.contains(event.target as Node))) close() }
     document.addEventListener('keydown', key, true); document.addEventListener('pointerdown', press, true)
-    return () => { document.removeEventListener('keydown', key, true); document.removeEventListener('pointerdown', press, true) }
+    return () => { page?.removeAttribute('inert'); document.removeEventListener('keydown', key, true); document.removeEventListener('pointerdown', press, true) }
   }, [open])
 
   const move = (event: KeyboardEvent) => {
@@ -39,7 +42,7 @@ export function Shortcuts({ activePath, onNavigate, onOpenMedia }: { activePath:
     setKeys(true)
     items.at(to % items.length)?.focus()
   }
-  // One press can open it, slide to a choice and let go there.
+  // One press can open it, slide to a choice and let go there. A second finger has no say.
   const under = (event: PointerEvent) => document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[role="menuitem"]') ?? null
   const held = {
     onPointerDown: (event: PointerEvent<HTMLElement>) => {
@@ -49,10 +52,10 @@ export function Shortcuts({ activePath, onNavigate, onOpenMedia }: { activePath:
       event.currentTarget.setPointerCapture?.(event.pointerId)
       setKeys(false); setOpen(true)
     },
-    onPointerMove: (event: PointerEvent) => { if (open && opening.current && event.buttons) setOver(choices().indexOf(under(event)!)) },
-    onPointerUp: (event: PointerEvent) => { if (open && opening.current) { setOver(-1); under(event)?.click() } },
+    onPointerMove: (event: PointerEvent) => { if (event.isPrimary && open && opening.current && event.buttons) setOver(choices().indexOf(under(event)!)) },
+    onPointerUp: (event: PointerEvent) => { if (event.isPrimary && open && opening.current) { setOver(-1); under(event)?.click() } },
     // The phone took the finger for a gesture of its own.
-    onPointerCancel: () => { if (opening.current) close() },
+    onPointerCancel: (event: PointerEvent) => { if (event.isPrimary && opening.current) close() },
     // The focus belongs to the first choice.
     onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault(),
     // A key has no `detail`. A press that opened it has done its work already.

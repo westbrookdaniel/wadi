@@ -108,6 +108,17 @@ it('takes a choice in one press that slides to it, and stays open when let go be
   fireEvent.pointerDown(middle(), finger); fireEvent.pointerCancel(middle(), finger)
   expect(menu().dataset.state).toBe('closed')
 })
+it('listens to one finger, and leaves only the bar and the choices to read', () => {
+  open()
+  const discover = screen.getByRole('menuitem', { name: 'Discover', hidden: true }), page = () => screen.queryByRole('main')?.hasAttribute('inert'), second = { ...finger, pointerId: 2, isPrimary: false }
+  expect(page()).toBe(false)
+  fireEvent.pointerDown(middle(), finger); expect(page()).toBe(true)
+  Object.assign(document, { elementFromPoint: () => discover })
+  fireEvent.pointerDown(middle(), second); fireEvent.pointerMove(middle(), second); expect(discover).not.toHaveAttribute('data-over')
+  fireEvent.pointerUp(middle(), second); fireEvent.pointerCancel(middle(), second)
+  expect(onNavigate).not.toHaveBeenCalled(); expect(menu().dataset.state).toBe('open')
+  fireEvent.pointerUp(middle(), finger); expect(onNavigate).toHaveBeenCalledExactlyOnceWith('/discover'); expect(page()).toBe(false)
+})
 it.each([['/channels', true], ['/discover', true], ['/home', false], ['/watchlists', false]])('shows as the current one on %s: %s', (path, current) => {
   open(path)
   expect(middle().hasAttribute('aria-current')).toBe(current)
