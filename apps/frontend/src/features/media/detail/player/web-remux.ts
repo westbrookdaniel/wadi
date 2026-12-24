@@ -219,6 +219,13 @@ export async function repackage({ video, track: pictureTrack, start: fileStart, 
   go(position)
   return {
     ahead,
+    /** Seconds until the video carries on, when it stands at a short hole and what follows is here already. */
+    gap() {
+      const now = video.currentTime
+      if (ahead() > .1) return 0
+      for (let i = 0; i < video.buffered.length; i++) { const next = video.buffered.start(i) - now; if (next > 0) return next < 5 ? next + .01 : 0 }
+      return 0
+    },
     seek: go,
     setAudio(next: AudioPlan) {
       if (!sounds) return false

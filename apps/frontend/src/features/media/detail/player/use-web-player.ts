@@ -213,7 +213,11 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
       cleanups.push(media.close)
       if (playback.cancelled()) { media.close(); return }
       /** What is already loaded plays on, and often the connection is back before it runs out. */
+      let hole = 0
       watch = setInterval(() => {
+        // Some files have a moment without sound or picture, and browsers wait at one forever.
+        hole = video.readyState < 3 && media.gap() ? hole + 1 : 0
+        if (hole >= 3) { hole = 0; video.currentTime += media.gap() }
         if (!failure || media.ahead() > .5 && playback.playing()) return
         clearInterval(watch)
         lost(failure.message)

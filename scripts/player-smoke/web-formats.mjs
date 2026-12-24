@@ -112,6 +112,7 @@ plays('AV1 Opus MKV', 'cors', 'av1-opus.mkv', { made: !isChromium, position: 20 
 plays('HEVC Dolby Digital Plus MKV', 'cors', 'hevc-eac3.mkv', { made: true, position: 30 });
 plays('HEVC MP4 with the other tag', 'cors', 'hevc-hev1.mp4', { made: !isChromium, position: 30 });
 plays('HLS', 'cors', 'hls.m3u8', { made: isChromium, position: 30 });
+plays('Sound that begins after the picture', 'cors', 'late-sound.mkv', { made: true });
 fails('TrueHD alone', 'cors', 'h264-truehd.mkv', "This device can't play its sound");
 fails('AVI', 'cors', 'old.avi', "can't play its format");
 fails('A web page', 'cors-page', 'h264-aac.mp4', 'Sent a web page');
