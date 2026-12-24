@@ -377,12 +377,24 @@ describe('Account', () => {
     // jsdom has no layout: six to a row.
     pictures.forEach((picture, index) => Object.defineProperty(picture, 'offsetTop', { value: Math.floor(index / 6) * 100 }))
     act(() => pictures[1].focus())
-    for (const [key, index] of [['ArrowDown', 7], ['ArrowRight', 8], ['ArrowUp', 2], ['ArrowUp', 20], ['ArrowLeft', 19]] as const) {
+    for (const [key, index] of [['ArrowDown', 7], ['ArrowRight', 8], ['ArrowUp', 2], ['ArrowUp', 19], ['ArrowDown', 2], ['ArrowLeft', 1], ['ArrowUp', 18], ['ArrowRight', 19]] as const) {
       await userEvent.keyboard(`{${key}}`)
       expect(pictures[index]).toBeChecked(); expect(pictures[index]).toHaveFocus()
     }
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Guest{Enter}')
     await waitFor(() => expect(app.writes('/api/profiles')).toMatchObject([{ body: { name: 'Guest', avatar_key: 'avatar-mummy' } }]))
+  })
+  it('moves through every colour with up and down when the last row is short', async () => {
+    const app = createSettingsApp(request)
+    app.api.state.profiles[1].avatar_key = 'avatar-1'
+    await app.open('/settings/account')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Ash' }))
+    const colours = within(screen.getByRole('radiogroup', { name: 'Colour' })).getAllByRole('radio')
+    // Four to a row on a phone, so two in the second.
+    colours.forEach((colour, index) => Object.defineProperty(colour, 'offsetTop', { value: Math.floor(index / 4) * 100 }))
+    act(() => colours[0].focus())
+    const visit = async (key: string) => { const seen = []; for (let press = 0; press < 6; press++) { await userEvent.keyboard(`{${key}}`); seen.push(colours.indexOf(document.activeElement as HTMLElement)) } return seen }
+    expect(await visit('ArrowDown')).toEqual([4, 1, 5, 2, 3, 0]); expect(await visit('ArrowUp')).toEqual([3, 2, 5, 1, 4, 0])
   })
   it('opens on a linked image, asks for a real link, and goes back to a picture when it is emptied', async () => {
     const app = createSettingsApp(request), url = 'https://example.invalid/me.png'

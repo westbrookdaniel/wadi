@@ -134,13 +134,14 @@ export function Choices<T extends string>({ label, value, onChange, options, cla
   const current = Math.max(0, options.findIndex(option => option.value === value))
   return <div role="radiogroup" aria-label={label} className={className} onKeyDown={event => {
     const radios = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')]
-    // With several rows, up and down move between them.
-    const columns = radios.filter(radio => radio.offsetTop === radios[0].offsetTop).length, row = columns < radios.length ? columns : 1
-    const step = { ArrowRight: 1, ArrowDown: row, ArrowLeft: -1, ArrowUp: -row }[event.key]
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
     if (!step) return
     event.preventDefault()
     const from = event.target instanceof HTMLElement ? radios.indexOf(event.target) : current
-    const next = (from + step + options.length) % options.length
+    const order = options.map((_, index) => index)
+    // Up and down go through one column after another, which in a single row is the same as left and right.
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { const columns = radios.filter(radio => radio.offsetTop === radios[0].offsetTop).length; order.sort((a, b) => a % columns - b % columns || a - b) }
+    const next = order[(order.indexOf(from) + step + order.length) % order.length]
     radios[next]?.focus(); onChange(options[next].value)
   }}>
     {options.map((option, index) => <button key={option.value} type="button" role="radio" aria-label={option.label} aria-checked={option.value === value} tabIndex={index === current ? 0 : -1} className={itemClassName} onClick={() => onChange(option.value)}>{option.content ?? option.label}</button>)}
