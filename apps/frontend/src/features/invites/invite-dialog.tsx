@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { desktopBridge } from '@/lib/desktop'
+import { notALogin } from '@/lib/passwords'
 import { cn } from '@/lib/utils'
 import { inviteDetails, inviteTitle, linkSummary, parseEntries } from './invite-text'
 
@@ -87,7 +88,7 @@ function NewInviteForm({ onCreated }: { onCreated: (invite: Invite) => void }) {
           <span className="min-w-0 truncate" title={entry}>{entry}</span>
           <button type="button" aria-label={`Remove ${entry}`} className="grid size-8 shrink-0 place-items-center rounded-[10px] text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring" onClick={() => { setEntries(entries.filter(item => item !== entry)); entryInput.current?.focus() }}><X className="size-3.5" aria-hidden="true" /></button>
         </li>)}</ul>
-        <input ref={entryInput} id="invite-people" type="text" inputMode="email" autoComplete="off" autoCapitalize="none" spellCheck={false} value={text} placeholder={entries.length ? 'Add another' : 'Add an email'}
+        <input {...notALogin} ref={entryInput} id="invite-people" type="text" inputMode="email" autoCapitalize="none" spellCheck={false} value={text} placeholder={entries.length ? 'Add another' : 'Add an email'}
           aria-invalid={entryProblem ? true : undefined} aria-describedby="invite-people-note" className="h-8 min-w-32 flex-1 bg-transparent px-1.5 text-base outline-none placeholder:text-muted-foreground sm:text-[15px]"
           onChange={event => { const { value } = event.target; if (/[\s,;]/.test(value)) add(value); else { setText(value); setEntryProblem('') } }}
           onPaste={event => {

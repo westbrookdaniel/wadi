@@ -11,6 +11,7 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Ret
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast-context'
 import { useAutosave } from '@/lib/autosave'
+import { notALogin } from '@/lib/passwords'
 import { ActionButton, LoadError, PageHeader, Section, Setting, SettingsLoading } from './controls'
 import { OptionsMenu } from './options-menu'
 import { SortableList, SortableRow, moveOptions } from './sortable'
@@ -64,7 +65,7 @@ function AddAddon() {
       setInvalid(!valid); setPreview(null); look.reset(); install.reset()
       if (valid) look.mutate(url.trim())
     }}>
-      <Input type="url" aria-label="Addon link" placeholder="Paste an addon link" value={url} aria-invalid={error ? true : undefined} aria-describedby="addon-help" onChange={event => { setUrl(event.target.value); setInvalid(false); setPreview(null) }} className="h-12 flex-1 rounded-[13px] border-transparent bg-muted px-4 md:text-[15px]" />
+      <Input {...notALogin} type="url" aria-label="Addon link" placeholder="Paste an addon link" value={url} aria-invalid={error ? true : undefined} aria-describedby="addon-help" onChange={event => { setUrl(event.target.value); setInvalid(false); setPreview(null) }} className="h-12 flex-1 rounded-[13px] border-transparent bg-muted px-4 md:text-[15px]" />
       <Button type="submit" className="h-12 rounded-[13px] px-5" disabled={look.isPending}>{look.isPending ? 'Checking…' : 'Add'}</Button>
     </form>
     <p id="addon-help" className="pt-2.5 text-sm text-muted-foreground">Works with Stremio addons. Everyone on this account shares them. What you get depends on the addon.</p>
@@ -108,7 +109,7 @@ function InstalledAddons({ addons }: { addons: AddonRecord[] }) {
 
   if (!addons.length) return <Setting id="installed-addons" aria-label="Your addons" className="rounded-2xl bg-muted/60 px-6 py-10 text-center"><p className="font-medium">No addons yet</p><p className="mx-auto max-w-sm pt-1 text-sm text-muted-foreground">Addons bring in catalogs, details, sources and subtitles. Paste a link above to add your first one.</p></Setting>
   return <Section id="installed-addons">
-    {addons.length > 5 ? <div data-setting="search-addons" className="pb-3"><Input type="search" aria-label="Search your addons" placeholder="Search your addons" value={search} onChange={event => setSearch(event.target.value)} className="h-11 rounded-xl border-transparent bg-muted px-4" /></div> : null}
+    {addons.length > 5 ? <div data-setting="search-addons" className="pb-3"><Input {...notALogin} type="search" aria-label="Search your addons" placeholder="Search your addons" value={search} onChange={event => setSearch(event.target.value)} className="h-11 rounded-xl border-transparent bg-muted px-4" /></div> : null}
     <div className="border-y border-border">
       <SortableList label="Your addons" ids={ids} onReorder={reorder}>
         {shown.map(addon => <AddonRow key={addon.id} addon={addon} ids={ids} reorder={reorder} locked={Boolean(needle)} ask={kind => { remove.reset(); setAsking({ kind, addon }) }} />)}

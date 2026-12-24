@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, ReturnFocusDialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { notALogin } from '@/lib/passwords'
 import { cn } from '@/lib/utils'
 import { PROFILE_AVATAR_OPTIONS, ProfileAvatar, isAvatarImageUrl } from '../app-shell/profile-avatar'
 
@@ -42,13 +43,13 @@ export function ProfileDialog({ profile, onClose }: { profile: Profile | null; o
       if (parsed.success) save.mutate(parsed.data)
     }}>
       <DialogHeader><DialogTitle>{profile ? 'Edit profile' : 'Add profile'}</DialogTitle><DialogDescription>{profile ? 'Change the name or picture.' : 'A profile has its own history, lists and settings.'}</DialogDescription></DialogHeader>
-      <div className="grid gap-2"><Label htmlFor="profile-name">Name</Label><Input id="profile-name" maxLength={32} autoComplete="off" value={name} aria-invalid={problems.name ? true : undefined} aria-describedby="profile-name-error" onChange={event => setName(event.target.value)} />{problems.name ? <p id="profile-name-error" role="alert" className="text-sm text-destructive">{problems.name[0]}</p> : null}</div>
+      <div className="grid gap-2"><Label htmlFor="profile-name">Name</Label><Input {...notALogin} id="profile-name" maxLength={32} value={name} aria-invalid={problems.name ? true : undefined} aria-describedby="profile-name-error" onChange={event => setName(event.target.value)} />{problems.name ? <p id="profile-name-error" role="alert" className="text-sm text-destructive">{problems.name[0]}</p> : null}</div>
       <div className="grid gap-3">
         <div className="flex items-center gap-4"><ProfileAvatar name={name || 'You'} avatarKey={avatarKey} themeColor={null} className="size-16 text-2xl shadow-none" /><div><p className="text-sm font-medium">Picture</p><p className="text-xs text-muted-foreground">Choose a colour or use your own image.</p></div></div>
         <div className="grid grid-cols-3 gap-2 min-[480px]:grid-cols-6">{PROFILE_AVATAR_OPTIONS.map(option => <button key={option.key} type="button" aria-label={`Use ${option.name} avatar`} aria-pressed={avatarKey === option.key} onClick={() => setAvatarKey(option.key)} className={cn('grid justify-items-center gap-1 rounded-xl p-1.5 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring', avatarKey === option.key && 'ring-2 ring-primary')}>
           <ProfileAvatar name={name || 'P'} avatarKey={option.key} themeColor={null} className="size-9 text-sm shadow-none" /><span className="text-xs text-muted-foreground">{option.name}</span></button>)}</div>
         <Label htmlFor="avatar-url" className="mt-1">Image URL</Label>
-        <Input id="avatar-url" type="url" placeholder="https://example.com/photo.jpg" maxLength={2048} value={avatarKey.startsWith('avatar-') ? '' : avatarKey} aria-invalid={problems.avatarKey ? true : undefined} onChange={event => setAvatarKey(event.target.value || PROFILE_AVATAR_OPTIONS[0].key)} />
+        <Input {...notALogin} id="avatar-url" type="url" placeholder="https://example.com/photo.jpg" maxLength={2048} value={avatarKey.startsWith('avatar-') ? '' : avatarKey} aria-invalid={problems.avatarKey ? true : undefined} onChange={event => setAvatarKey(event.target.value || PROFILE_AVATAR_OPTIONS[0].key)} />
         <p className="text-xs text-muted-foreground">Paste a direct link to an image. It will be cropped to a circle.</p>
         {problems.avatarKey ? <p role="alert" className="text-sm text-destructive">{problems.avatarKey[0]}</p> : null}
       </div>

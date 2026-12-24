@@ -299,6 +299,9 @@ export function register(email: string, password: string, invite?: string) {
   })
 }
 
+export const verifyEmail = (challenge: string, code: string) =>
+  apiRequest<AuthResponse>('/api/auth/verify-email', { method: 'POST', body: { challenge, code }, token: null })
+
 /** Answers the same whether or not the account exists. Pass the challenge back to replace this page's own code. */
 export const requestPasswordReset = (email: string, challenge?: string) =>
   apiRequest<{ challenge: string }>('/api/auth/password-reset', { method: 'POST', body: { email, challenge }, token: null })

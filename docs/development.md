@@ -199,11 +199,17 @@ On Vercel, the limiter uses a valid `x-vercel-forwarded-for` address; elsewhere 
 
 ## Password reset and change
 
-`server/password.js` holds both. **Forgot password?** on the login page emails an 8-digit code that lasts 15 minutes and allows five tries. The answer is always the same: the limits, the saved row and the wording do not depend on whether the account exists, and the email is sent after the answer (`waitUntil` on Vercel), so its time and any failure only reach the logs.
+`server/password.js` holds both. **Forgot?** on the login page emails an 8-digit code that lasts 15 minutes and allows five tries. The answer is always the same: the limits, the saved row and the wording do not depend on whether the account exists, and the email is sent after the answer (`waitUntil` on Vercel), so its time and any failure only reach the logs.
 
 A code belongs to the page that asked (its `challenge`). Sending again from that page replaces it. A request from anywhere else makes its own code, so a stranger can neither cancel nor use up the owner's. Limits use the shared limiter with `reset:` keys and their own 10,000 capacity, so reset traffic never counts against signing in. Requests per hour: 5 per email from one network, 15 per email overall and 20 per network, one a minute for the same email and network. Attempts per 15 minutes: 15 per email from one network and 30 per network.
 
 Resetting or changing a password ends every other session (web and desktop), unused desktop sign-in codes, all API keys and OAuth connections with their tokens, unfinished email verification and other reset codes. A change keeps the session that made it. Anything that grants access locks the account row first and checks again, so nothing asked for with the old password can finish after the change.
+
+## Signing-in forms and password managers
+
+`src/features/auth` holds every page before the app. Each flow (`log-in`, `sign-up`, `reset-password`) is one real `<form method="post">` from start to finish. The email (`username`) and password stay in it, hidden from people and screen readers, while the emailed code is asked for: sending the code is what makes the account, so that is when a password manager has to see them. The form leaves the page only once it has worked. Passwords are held in component state alone, never in a mutation, storage or an address. Fields that are not a login use `notALogin` from `src/lib/passwords.ts`.
+
+`/.well-known/change-password` redirects to Settings → Account. Any other unknown address under `/.well-known/` must stay a 404, or browsers ignore that redirect.
 
 ## Clean-environment verification
 
