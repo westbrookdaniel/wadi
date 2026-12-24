@@ -4,6 +4,7 @@ import { playbackPreferencesQuery } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
+import { useShownTitle } from '../spoilers'
 import { OpeningScreen, type OpeningState } from './opening-screen'
 import { usePlayerFullscreen } from '@/lib/keyboard'
 import { getStreamUrl } from './stream-playback'
@@ -15,11 +16,11 @@ function ExternalPlaybackPage({ media, stream, target, onBack }: {
   onBack: () => void;
 }) {
   const url = getStreamUrl(stream)
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useState(''), title = useShownTitle(target)
   return <Dialog open onOpenChange={open => { if (!open) onBack() }}>
     <DialogContent className="sm:max-w-lg">
       <DialogTitle>{media.name}</DialogTitle>
-      <DialogDescription>{target.episodeContext?.title ?? 'Copy the link to this source'}</DialogDescription>
+      <DialogDescription>{title || (target.episodeContext?.episode ? `Episode ${target.episodeContext.episode}` : 'Copy the link to this source')}</DialogDescription>
       <textarea aria-label="Link" readOnly value={url ?? ''} rows={3} className="w-full resize-none rounded-lg border border-border p-3 text-sm [overflow-wrap:anywhere]" onFocus={event => event.currentTarget.select()} />
       <p role="status" className="text-sm text-muted-foreground">{status || (!url ? 'This source has no link to copy.' : '')}</p>
       <div className="flex justify-end gap-2"><Button variant="ghost" onClick={onBack}>Back</Button><Button disabled={!url} onClick={() => {

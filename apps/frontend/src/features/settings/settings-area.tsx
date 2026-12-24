@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/api/queries'
 import { AccountSettings } from './account-settings'
 import { AddonSettings } from './addon-settings'
+import { AppearanceSettings } from './appearance-settings'
 import { DeviceSettings } from './device-settings'
 import { FineTuning } from './fine-tuning'
 import { HomeSettings } from './home-settings'
@@ -13,7 +14,7 @@ import { SubtitleExactValues, SubtitleSettings } from './subtitle-settings'
 
 const pages: Record<SettingsPageId, ComponentType> = {
   home: HomeSettings, playback: PlaybackSettings, 'playback/fine-tuning': FineTuning, subtitles: SubtitleSettings, 'subtitles/exact': SubtitleExactValues,
-  addons: AddonSettings, account: AccountSettings, device: DeviceSettings,
+  addons: AddonSettings, account: AccountSettings, appearance: AppearanceSettings, device: DeviceSettings,
 }
 
 /** Every settings page, in one file that loads after Home. `page` is what follows /settings/ in the address. */

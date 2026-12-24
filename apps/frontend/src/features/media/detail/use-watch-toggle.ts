@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
-import { queryKeys, setWatchState } from '@/api/queries'
+import { queryKeys, refreshWatched, setWatchState } from '@/api/queries'
 import type { WatchState } from '@/api/types'
 
 export function useWatchToggle(mediaType: string, mediaId: string, videoId: string | null) {
@@ -26,10 +26,7 @@ export function useWatchToggle(mediaType: string, mediaId: string, videoId: stri
           items: index >= 0 ? items.map((item, itemIndex) => (itemIndex === index ? state : item)) : [...items, state],
         }
       })
-      queryClient.invalidateQueries({ queryKey: ["episodes", mediaId] })
-      queryClient.invalidateQueries({ queryKey: queryKeys.watchData(mediaType, mediaId) })
-      queryClient.invalidateQueries({ queryKey: queryKeys.continueWatching(20) })
-      queryClient.invalidateQueries({ queryKey: queryKeys.continueWatching(12) })
+      refreshWatched(queryClient, mediaType, mediaId)
     },
   })
 }

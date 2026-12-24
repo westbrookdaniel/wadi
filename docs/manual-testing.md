@@ -45,6 +45,15 @@ The desktop development build and sign-in window were opened, and the web login 
 - Save custom settings, reload, and verify they are shared with desktop through Postgres.
 - Use the **Copy link** button during playback; verify the exact current URL and query parameters. Change sources, copy again, and test the selectable-link fallback when clipboard access is denied.
 
+## Appearance
+
+- In Settings → Appearance, choose each theme and look at Home, a show, the guide, a dialog and the player. Reload in each: no other colour may appear first. Check the colour of the browser's bar on a phone, and that Match system follows the system while Wadi is open.
+- Drag the size slider with a mouse, with a finger and with the arrow keys. Nothing changes until it is let go, and it stays under the pointer where the page can scroll. At 80% and 150%, open menus, reorder Home's rows, use the source panel, the guide, time slots and the player. The video and its subtitles keep their size.
+- On an iPhone and an Android phone, only 100%, 110% and 125% are offered. Rotate it, pinch, and open the keyboard: the size stays.
+- On desktop, use View → Zoom In, Zoom Out and Actual Size and check that the slider follows. Restart: the window opens in the chosen size and colour. Check the space around the macOS window buttons at 80% and 150%.
+- Hide pictures and titles, then look at a show you have partly watched, the player's episodes, the next-episode card, New episodes, the guide and a playing channel. Tick an episode as watched and it appears at once. No title may be left in a tooltip or for a screen reader.
+- Try sizes and themes in Firefox as well.
+
 ## Packaging
 
 - Build/install Windows, macOS and Linux packages on their target architectures.

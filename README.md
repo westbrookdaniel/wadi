@@ -25,7 +25,7 @@ Wadi is a media browser and player for the web and desktop. Browse catalogs from
 - **Skip segments:** skip intros, recaps and outros in the built-in player using [IntroDB](https://introdb.app) timestamps when available. Turn it on or off for each profile under Settings → Playback.
 - **Playback defaults:** profile-specific source rules, quality selection, automatic recovery and next-episode preparation. See [playback experience](docs/playback-experience.md).
 - **Desktop compatibility:** convert unsupported audio and video locally while watching. Conversion is optional and enabled by default.
-- **Make it yours:** light, dark and system themes, keyboard shortcuts, and device-specific preferences.
+- **Make it yours:** eight themes, the size of everything, hidden spoilers for episodes you have not watched, and keyboard shortcuts.
 
 ## Web and desktop
 

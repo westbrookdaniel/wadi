@@ -8,7 +8,8 @@ export function captionStyle(value: SubtitleAppearance): CSSProperties {
   const diagonal = width * 2 / 3
   return {
     lineHeight: 1.35, fontWeight: 500,
-    fontSize: `calc(clamp(20px, 2.65vw, 36px) * ${value.subtitleSize})`,
+    // Beside index.css, which undoes the size: the desktop window's own zoom has already left `vw` as it was.
+    fontSize: `calc(clamp(20px, 2.65vw * var(--size) / var(--zoom), 36px) * ${value.subtitleSize})`,
     color: value.subtitleTextColor, fontFamily: value.subtitleFontFamily,
     textShadow: width === 0 ? 'none' : value.subtitleOutlineStyle === 'shadow'
       ? `0 0 ${width * 16 / 3}px ${color}`

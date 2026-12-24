@@ -1,9 +1,12 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
+import { themeScript } from '../frontend/src/lib/look.ts';
+// Puts the theme on the page before it is painted. A file, because the app allows no scripts inside its page.
+const look = { name: 'look', generateBundle() { this.emitFile({ type: 'asset', fileName: 'look.js', source: themeScript }); } };
 export default defineConfig({
   root: 'renderer',
-  plugins: [react()],
+  plugins: [react(), look],
   publicDir: '../../frontend/public',
   resolve: { alias: { '@': fileURLToPath(new URL('../frontend/src', import.meta.url)) } },
   define: {

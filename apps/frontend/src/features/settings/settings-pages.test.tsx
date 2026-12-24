@@ -1,6 +1,7 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LookSync } from '@/components/look-sync'
 import { captionStyle } from '@/features/media/detail/player/caption-style'
 import { initialLocalPlaybackState } from '@/features/media/detail/player/state'
 import { defaultAutoPlayback, useAutoPlayback } from '@/store/auto-playback'
@@ -153,6 +154,69 @@ describe('Skip intros', () => {
   })
 })
 
+describe('Appearance', () => {
+  const noSystemTheme = () => vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+  it('offers eight themes and puts the chosen one on the page at once, with Undo', async () => {
+    noSystemTheme(); render(<LookSync />)
+    await createSettingsApp(request).open('/settings/appearance')
+    const themes = await screen.findByRole('radiogroup', { name: 'Theme' })
+    expect(within(themes).getAllByRole('radio').map(option => option.textContent)).toEqual(['Match system', 'Light', 'Dark', 'Black', 'Dusk', 'Oasis', 'Midnight', 'Sand'])
+    expect(within(themes).getByRole('radio', { name: 'Match system' })).toBeChecked()
+    await userEvent.click(within(themes).getByRole('radio', { name: 'Dusk' }))
+    expect(document.documentElement).toHaveAttribute('data-theme', 'dusk')
+    expect(document.documentElement).toHaveClass('dark')
+    expect(JSON.parse(localStorage.getItem('wadi.device')!).state.theme).toBe('dusk')
+    await undo()
+    expect(useDeviceStore.getState().theme).toBe('system')
+  })
+  it('changes the size on letting go of the slider, not while it is held', async () => {
+    await createSettingsApp(request).open('/settings/appearance')
+    const slider = await screen.findByRole('slider', { name: 'Size' })
+    expect(slider).toHaveAttribute('aria-valuetext', '100%')
+    fireEvent.input(slider, { target: { value: '4' } })
+    expect(slider).toHaveAttribute('aria-valuetext', '125%')
+    expect(useDeviceStore.getState().size).toBe(100)
+    fireEvent(slider, new Event('change', { bubbles: true }))
+    expect(useDeviceStore.getState().size).toBe(125)
+    await undo()
+    expect(slider).toHaveAttribute('aria-valuetext', '100%')
+  })
+  it('offers a phone only the sizes that suit it', async () => {
+    vi.stubGlobal('screen', { width: 390, height: 844 })
+    act(() => useDeviceStore.setState({ size: 150 }))
+    await createSettingsApp(request).open('/settings/appearance')
+    const slider = await screen.findByRole('slider', { name: 'Size' })
+    expect(slider).toHaveAttribute('max', '2'); expect(slider).toHaveAttribute('aria-valuetext', '125%')
+  })
+  it('leaves out the size where only one fits', async () => {
+    vi.stubGlobal('screen', { width: 320, height: 568 })
+    await createSettingsApp(request).open('/settings/appearance')
+    expect(await screen.findByRole('radiogroup', { name: 'Hide spoilers' })).toBeInTheDocument()
+    expect(screen.queryByRole('slider')).toBeNull()
+  })
+  it('saves what to hide of episodes', async () => {
+    await createSettingsApp(request).open('/settings/appearance')
+    const choices = await screen.findByRole('radiogroup', { name: 'Hide spoilers' })
+    expect(within(choices).getByRole('radio', { name: 'Off' })).toBeChecked()
+    await userEvent.click(within(choices).getByRole('radio', { name: 'Pictures and titles' }))
+    expect(useDeviceStore.getState().spoilers).toBe('titles')
+  })
+  it('is where the old address of the theme leads', async () => {
+    await createSettingsApp(request).open('/settings/device#appearance')
+    expect(screen.getByRole('heading', { level: 1, name: 'Appearance' })).toBeInTheDocument()
+  })
+  it('gives the desktop window the size and the colour, and takes steps from its View menu', async () => {
+    const setLook = vi.fn(async () => {}); let step: (by: -1 | 0 | 1) => void = () => {}
+    installDesktop({ setLook, onSizeStep: callback => { step = callback; return () => {} } })
+    act(() => useDeviceStore.setState({ theme: 'oasis', size: 125 }))
+    noSystemTheme(); render(<LookSync />)
+    expect(setLook).toHaveBeenCalledWith({ background: '#0a1716' }); expect(setLook).toHaveBeenCalledWith({ size: 125 })
+    expect(document.documentElement.style.zoom).toBe('')
+    act(() => { step(1); step(1) }); expect(useDeviceStore.getState().size).toBe(150)
+    act(() => step(0)); expect(useDeviceStore.getState().size).toBe(100)
+    act(() => step(-1)); expect(setLook).toHaveBeenLastCalledWith({ size: 90 })
+  })
+})
 describe('App and player', () => {
   it('can stop skipping short provider notices', async () => {
     await createSettingsApp(request).open('/settings/device')
@@ -524,10 +588,6 @@ describe('App and player', () => {
   })
   it('saves device switches at once, with Undo', async () => {
     await createSettingsApp(request).open('/settings/device')
-    await userEvent.click(await screen.findByRole('radio', { name: 'Light' }))
-    expect(useDeviceStore.getState().theme).toBe('light')
-    await undo()
-    expect(useDeviceStore.getState().theme).toBe('system')
     await userEvent.click(await toggle('Ask who’s watching'))
     expect(useDeviceStore.getState().askForProfile).toBe(true)
     fireEvent.keyDown(document.body, { key: 'z', metaKey: true })

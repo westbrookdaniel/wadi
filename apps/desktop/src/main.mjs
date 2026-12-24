@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { createApiRequests } from './api-requests.mjs';
 import { createMediaService } from './media.mjs';
+import { lookSchema, openDesktopSettings } from './desktop-settings.mjs';
 import { createUpdates } from './updates.mjs';
 import { assertTrustedMainFrame, registerCopyStreamLink } from './clipboard.mjs';
 import { openPlayerLink } from './player-link.mjs';
@@ -22,24 +23,18 @@ if (process.platform === 'linux') {
 }
 if (existsSync(legacyUserData)) app.setPath('userData', legacyUserData);
 protocol.registerSchemesAsPrivileged([{ scheme: 'wadi', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
-const desktopSettingsFile = join(app.getPath('userData'), 'desktop-settings.json');
-let startFullscreen = false;
-try { startFullscreen = JSON.parse(await readFile(desktopSettingsFile, 'utf8')).startFullscreen === true; } catch { /* First launch. */ }
-let settingsWrite = Promise.resolve();
-function saveStartFullscreen(value) {
-  const save = settingsWrite.then(async () => {
-    await mkdir(app.getPath('userData'), { recursive: true });
-    await writeFile(desktopSettingsFile, JSON.stringify({ startFullscreen: value }));
-    startFullscreen = value;
-    const item = Menu.getApplicationMenu()?.getMenuItemById('start-fullscreen');
-    if (item) item.checked = value;
-    if (window && !window.isDestroyed()) window.webContents.send('start-fullscreen-changed', value);
-    return value;
-  });
-  settingsWrite = save.catch(() => {});
-  return save;
+const desktopSettings = await openDesktopSettings(join(app.getPath('userData'), 'desktop-settings.json'));
+async function saveStartFullscreen(value) {
+  await desktopSettings.save({ startFullscreen: value });
+  const item = Menu.getApplicationMenu()?.getMenuItemById('start-fullscreen');
+  if (item) item.checked = value;
+  if (window && !window.isDestroyed()) window.webContents.send('start-fullscreen-changed', value);
+  return value;
 }
-const fullscreenPreference = () => ({ id: 'start-fullscreen', label: 'Start in Fullscreen', type: 'checkbox', checked: startFullscreen, click: item => { void saveStartFullscreen(item.checked).catch(error => { item.checked = startFullscreen; dialog.showErrorBox('Could not save desktop settings', error.message); }); } });
+const fullscreenPreference = () => ({ id: 'start-fullscreen', label: 'Start in Fullscreen', type: 'checkbox', checked: desktopSettings.values.startFullscreen, click: item => { void saveStartFullscreen(item.checked).catch(error => { item.checked = desktopSettings.values.startFullscreen; dialog.showErrorBox('Could not save desktop settings', error.message); }); } });
+// The page keeps the size, so the menu asks it for another. The last item is Plus without Shift.
+const sizeItem = (label, accelerator, step, hidden) => ({ label, accelerator, visible: !hidden, acceleratorWorksWhenHidden: true, click: () => window?.webContents.send('size-step', step) });
+const sizeItems = () => [sizeItem('Actual Size', 'CommandOrControl+0', 0), sizeItem('Zoom In', 'CommandOrControl+Plus', 1), sizeItem('Zoom Out', 'CommandOrControl+-', -1), sizeItem('Zoom In', 'CommandOrControl+=', 1, true)];
 let updates;
 let window, media, token = null, authServer = null, cancelSignIn = null;
 const tokenFile = () => join(app.getPath('userData'), 'session.enc');
@@ -112,7 +107,7 @@ async function signIn() {
 async function startDesktop() {
 if (process.platform === 'darwin') {
   app.dock?.setIcon(join(here, '../resources/icon-mac.png'));
-  Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Wadi', submenu: [{ role: 'about' }, { label: 'Check for Updates…', click: () => void updates?.check(true) }, { label: 'Settings…', accelerator: 'Command+,', click: () => { window?.show(); window?.focus(); window?.webContents.send('open-settings'); } }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }, { role: 'editMenu' }, { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }, fullscreenPreference()] }, { role: 'windowMenu' }]));
+  Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Wadi', submenu: [{ role: 'about' }, { label: 'Check for Updates…', click: () => void updates?.check(true) }, { label: 'Settings…', accelerator: 'Command+,', click: () => { window?.show(); window?.focus(); window?.webContents.send('open-settings'); } }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }, { role: 'editMenu' }, { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, ...sizeItems(), { type: 'separator' }, { role: 'togglefullscreen' }, fullscreenPreference()] }, { role: 'windowMenu' }]));
 }
 
 try { if (safeStorage.isEncryptionAvailable()) token = safeStorage.decryptString(await readFile(tokenFile())); } catch { /* First launch or unavailable keyring. */ }
@@ -137,8 +132,14 @@ registerCopyStreamLink({ ipcMain, clipboard, trusted });
 for (const [name, handler] of Object.entries({
   'open-page': path => shell.openExternal(new URL(z.enum(['/terms','/privacy']).parse(path), origin).href),
   'app-version': () => app.getVersion(),
-  'start-fullscreen-get': () => startFullscreen,
+  'start-fullscreen-get': () => desktopSettings.values.startFullscreen,
   'start-fullscreen-set': value => saveStartFullscreen(z.boolean().parse(value)),
+  'look-set': value => {
+    const look = lookSchema.parse(value);
+    if (look.size) window.webContents.setZoomFactor(look.size / 100);
+    if (look.background) window.setBackgroundColor(look.background);
+    return desktopSettings.save(look);
+  },
   'update-state': () => updates?.state() ?? { kind: 'idle' },
   'update-check': () => updates.check(true),
   'update-download': () => updates.download(),
@@ -152,7 +153,7 @@ for (const [name, handler] of Object.entries({
   media: (action, payload) => media.command(action, payload),
   external: openExternal,
 })) ipcMain.handle(name, (event, ...args) => { trusted(event); return handler(...args); });
-window = new BrowserWindow({ fullscreen: process.argv.includes('--fullscreen') || startFullscreen, icon: join(here, '../resources/icon.png'), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 }, width: 1440, height: 900, minWidth: 760, minHeight: 520, backgroundColor:'#090909', autoHideMenuBar:true, webPreferences: { backgroundThrottling:false, preload: join(here,'preload.cjs'), nodeIntegration:false, contextIsolation:true, sandbox:true } });
+window = new BrowserWindow({ fullscreen: process.argv.includes('--fullscreen') || desktopSettings.values.startFullscreen, icon: join(here, '../resources/icon.png'), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 }, width: 1440, height: 900, minWidth: 760, minHeight: 520, backgroundColor: desktopSettings.values.background, autoHideMenuBar:true, webPreferences: { zoomFactor: desktopSettings.values.size / 100, backgroundThrottling:false, preload: join(here,'preload.cjs'), nodeIntegration:false, contextIsolation:true, sandbox:true } });
 window.webContents.on('will-navigate', (event, url) => { if (!url.startsWith('wadi://app/')) event.preventDefault(); });
 window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 // A page that reloads or crashes cannot stop its own playback session.
@@ -174,7 +175,7 @@ updates = createUpdates({
   notify: state => { if (!window?.isDestroyed()) window.webContents.send('update-state', state); },
   feedback: message => dialog.showMessageBox(window, { type: 'info', title: 'Wadi updates', message, buttons: ['OK'] }),
 });
-if (process.platform !== 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Wadi', submenu: [{ label: 'Check for Updates…', click: () => void updates.check(true) }, { type: 'separator' }, { role: 'quit' }] }, { role: 'editMenu' }, { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }, fullscreenPreference()] }]));
+if (process.platform !== 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Wadi', submenu: [{ label: 'Check for Updates…', click: () => void updates.check(true) }, { type: 'separator' }, { role: 'quit' }] }, { role: 'editMenu' }, { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, ...sizeItems(), { type: 'separator' }, { role: 'togglefullscreen' }, fullscreenPreference()] }]));
 app.on('window-all-closed', () => app.quit());
 let quitting = false;
 app.on('before-quit', event => { if (quitting) return; event.preventDefault(); updates?.dispose(); quitting = true; authServer?.close(); void Promise.allSettled([apiRequests.dispose(), media.close()]).finally(() => app.exit(0)); });

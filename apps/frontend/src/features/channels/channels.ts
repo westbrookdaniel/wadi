@@ -28,7 +28,7 @@ export type Words = { genres: string[]; countries: string[]; people: string[]; t
 export type Found = { titles: ChannelTitle[]; /** How many fit, shown or not. */ total: number; pending: number; failed: boolean }
 export type Slot = { id: string; sources: Source[]; days: number[]; start: string; count: number; order: Order }
 /** Times are seconds since 1970. */
-export type Programme = { id: number; video: string | null; start: number; end: number; label?: string; title?: string; art?: string; reason?: string; slot?: string; season?: number | null; media: ChannelTitle }
+export type Programme = { id: number; video: string | null; start: number; end: number; label?: string; title?: string; art?: string; reason?: string; slot?: string; season?: number | null; /** An episode this profile has watched or begun. */ seen?: true; media: ChannelTitle }
 export type Channel = { id: string; kind: 'own' | 'ready'; forYou: boolean; number: number; name: string; colour: Colour; mode: 'going' | 'waits'; order: Order; /** Where a channel that waits was left. */ position: number | null; items: Programme[]; pending: number | null }
 export type ChannelConfig = { sources: Source[]; order: Order; mode: 'going' | 'waits'; timeZone: string; slots: Slot[] }
 export type ChannelInput = ChannelConfig & { name: string; number: number; colour: Colour; seed?: string }
@@ -173,7 +173,7 @@ export function noSource(streams: Sources, item?: Programme) {
 export const sourceKey = (source: Source) => 'list' in source ? `list:${source.list}` : `${source.type}:${source.id}`
 
 export const numberColour: Record<Colour, string> = {
-  amber: 'text-amber-600 dark:text-[#eabf48]', green: 'text-emerald-700 dark:text-[#5fa777]', blue: 'text-blue-600 dark:text-[#5b8def]', coral: 'text-red-600 dark:text-[#e4715c]',
-  violet: 'text-violet-600 dark:text-[#8f7fe3]', pink: 'text-pink-600 dark:text-[#d667a5]', teal: 'text-teal-700 dark:text-[#4fb3b3]',
+  amber: 'text-amber-800 dark:text-[#eabf48]', green: 'text-emerald-800 dark:text-[#6cb585]', blue: 'text-blue-700 dark:text-[#7aa5f7]', coral: 'text-red-700 dark:text-[#ec8875]',
+  violet: 'text-violet-700 dark:text-[#a294ec]', pink: 'text-pink-700 dark:text-[#df7fb3]', teal: 'text-teal-800 dark:text-[#4fb3b3]',
 }
 export const tileColour: Record<Colour, string> = { amber: 'bg-[#eabf48]', green: 'bg-[#5fa777]', blue: 'bg-[#6f9bf2]', coral: 'bg-[#e4715c]', violet: 'bg-[#a294ec]', pink: 'bg-[#df7fb3]', teal: 'bg-[#4fb3b3]' }
