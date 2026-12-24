@@ -58,8 +58,7 @@ function Tracks({ subtitles, audio, preferences, title, onForget, onStyle, fromS
       {folded && all ? rows(rest) : null}
       {loading ? <p role="status" className="source-problem">Looking for {tracks.length ? 'more' : 'subtitles'}…</p>
         : onRetry ? <p role="status" className="source-problem">Your addons didn't answer. <button type="button" className="track-link" onClick={onRetry}>Try again</button></p>
-          : !tracks.length ? <p className="source-problem">{pictures.length ? null : 'No subtitles found.'}{pictures.length ? pictureNote(pictures, false) : null}</p> : null}
-      {tracks.length && pictures.length ? <p className="source-problem">{pictureNote(pictures, true)}</p> : null}
+          : !tracks.length ? <p className="source-problem">{pictures.length ? pictureNote(pictures) : 'No subtitles found.'}</p> : null}
     </section>
     {selected ? <SyncControl value={subtitles.sync} usual={preferences.subtitleDelay} onChange={subtitles.move} /> : null}
     {audio?.tracks.length ? <AudioTracks {...audio} /> : null}
@@ -75,9 +74,9 @@ function styleSummary(preferences: LocalPlaybackState) {
   return `${sizeLabel(style)}, ${look ? subtitleLooks[look].label.toLowerCase() : 'your own look'}`
 }
 
-function pictureNote(languages: string[], also: boolean) {
+function pictureNote(languages: string[]) {
   const names = languages.length > 3 ? `${languages.slice(0, 3).join(', ')} and ${languages.length - 3} more` : languages.join(', ')
-  return `This file ${also ? 'also ' : ''}has ${names} as pictures, which can't be shown here.`
+  return `This file has ${names} as pictures, which can't be shown here.`
 }
 
 /** One language. Any other tracks for it open underneath. */
@@ -129,6 +128,5 @@ function SyncControl({ value, usual, onChange }: { value: number; usual: number;
       <p role="status">{value ? `${seconds(value)} ${value < 0 ? 'earlier' : 'later'}` : 'No change'}</p>
       <div role="group" aria-label="Later">{step(0.1, <ChevronRight aria-hidden="true" />)}{step(0.5, <ChevronsRight aria-hidden="true" />)}<small aria-hidden="true">Later</small></div>
     </div>
-    <p className="source-problem">If the words come before the voices, press Later.</p>
   </section>
 }
