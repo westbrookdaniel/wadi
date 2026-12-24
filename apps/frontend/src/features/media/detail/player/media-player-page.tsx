@@ -48,7 +48,7 @@ import { usePlaybackResume } from './use-playback-resume'
 import { usePlayerKeyboardShortcuts } from './use-player-keyboard-shortcuts'
 import { usePlayerPreferences } from './use-player-preferences'
 import { usePlayerSources } from './use-player-sources'
-import { useProgressCheckpoints, useSavedProgress } from './use-saved-progress'
+import { useAccountCheckpoints, useDeviceCheckpoints, useSavedProgress } from './use-saved-progress'
 import { useSubtitles } from './use-subtitles'
 import { useSystemSubtitles } from './use-system-subtitles'
 import { useWebPlayer } from './use-web-player'
@@ -156,8 +156,8 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
   const offerNext = useNextEpisode({ target, next: nextEpisode, settings, enabled: defaultsReady && playsHere, state: player.state, speed: playbackState.playbackSpeed, onPrompt: promptNext })
   useEffect(() => { endedRef.current = channel?.onEnded ?? offerNext }, [channel, offerNext])
 
-  // Before an episode change, whose own save has to be the last word on this one.
-  useProgressCheckpoints(progress, target, streamUrl, state)
+  // An episode change saves the exact place. The whole second kept on this device goes before that, and the regular account save after it, no longer due.
+  useDeviceCheckpoints(target, streamUrl, state)
   useEffect(() => { if (asking && player.state.playing) pause() }, [asking, player.state.playing, pause])
   useEffect(() => { setPlaybackSpeed(playbackState.playbackSpeed) }, [setPlaybackSpeed, playbackState.playbackSpeed])
   const episodeChange = useEpisodeChange({
@@ -169,6 +169,7 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
       setUpNext(null)
     },
   })
+  useAccountCheckpoints(progress, state)
 
   const controls = useControlsVisible()
   const onTogglePlay = () => { setUpNext(null); player.toggle() }

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { addonsQuery } from '@/api/queries'
 import { useAppStore } from '@/store/app-store'
@@ -48,11 +48,11 @@ export function usePlayerSources({ stream, target, state, settings, enabled, ope
   // Two addons can give the same link under different names.
   const described = list.data.includes(stream) ? stream : list.data.find(candidate => candidate.url === url) ?? stream
 
-  const switchTo = useCallback((next: PlayableStream, position: number, playing: boolean) => {
+  const switchTo = (next: PlayableStream, position: number, playing: boolean) => {
     if (!next.url || next.url === url) return
     if (keepFamily) rememberFamily(profileId, target, next)
     onSwitch(next, position, playing)
-  }, [url, keepFamily, rememberFamily, profileId, target, onSwitch])
+  }
   const onFailure = useSourceLearning({ profileId, stream, target, state, settings, keepFamily })
   const episodeKey = `${profileId}:${target.mediaType}:${target.mediaId}:${target.videoId}`
   const another = candidates.some(candidate => candidate.url && candidate.url !== url)

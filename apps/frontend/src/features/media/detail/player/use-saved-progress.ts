@@ -55,12 +55,17 @@ export function useSavedProgress(target: PlaybackTarget, settings: AutoPlaybackS
   return { save, lastSaved }
 }
 
-/** Keeps the place while a video plays: every second on this device, and every 15 of the video in the account. */
-export function useProgressCheckpoints({ save, lastSaved }: ReturnType<typeof useSavedProgress>, target: PlaybackTarget, url: string | undefined, { status, sourceUrl, currentTime, duration }: PlayerState) {
+/** Keeps the place on this device, every second. */
+export function useDeviceCheckpoints(target: PlaybackTarget, url: string | undefined, { status, sourceUrl, currentTime }: PlayerState) {
   const ready = status === 'ready', second = Math.floor(currentTime)
   useEffect(() => {
     if (ready && (!sourceUrl || sourceUrl === url)) savePlaybackPosition(target, second)
   }, [target, second, ready, sourceUrl, url])
+}
+
+/** Keeps the place in the account, every 15 seconds of the video. */
+export function useAccountCheckpoints({ save, lastSaved }: ReturnType<typeof useSavedProgress>, { status, currentTime, duration }: PlayerState) {
+  const ready = status === 'ready'
   useEffect(() => {
     if (ready && Math.abs(currentTime - lastSaved.current) >= 15) save(currentTime, duration)
   }, [ready, currentTime, duration, save, lastSaved])

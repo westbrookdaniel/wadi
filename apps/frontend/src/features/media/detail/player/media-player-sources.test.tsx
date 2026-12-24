@@ -126,11 +126,16 @@ it('starts the next episode with one source, without waiting for every addon', a
   await waitFor(() => expect(requested('/streams/series/two')).toBe(3))
   await act(() => new Promise(resolve => setTimeout(resolve, 50)))
   expect(view.change).not.toHaveBeenCalled()
+  // The regular save falls due in the same moment. One is enough, and it is for the episode being left.
+  mocks.time = 980
   // Everything that was asked for, so the third addon has no say.
   await act(async () => slow.resolve({ responses: [{ addon_id: 'slow', response: { streams: [hd] } }] }))
   await waitFor(() => expect(view.change).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ url: hd.url }), expect.objectContaining({ videoId: 'two' })))
   await act(async () => late.resolve({ responses: [{ addon_id: 'late', response: { streams: [{ ...hd, url: 'https://example.test/two-late' }] } }] }))
   expect(view.change).toHaveBeenCalledOnce()
+  const saved = () => mocks.request.mock.calls.filter(([path]) => path === '/api/watch-progress').map(([, options]) => [options.body.video_id, options.body.position_seconds])
+  await waitFor(() => expect(view.client.isMutating()).toBe(0))
+  expect(saved()).toEqual([['one', 1000], ['one', 980]])
   view.unmount(); view.client.clear()
 })
 
