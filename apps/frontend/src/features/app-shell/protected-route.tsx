@@ -1,8 +1,8 @@
 import { rememberedProfile, rememberProfile } from './remembered-profile';
 import { useDeviceStore } from '@/store/device-store';
-import { Navigate } from "@tanstack/react-router";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 
 import type { User } from "@/api/types";
 import {
@@ -27,8 +27,12 @@ const rememberChoice = (token: string) => {
   try { window.sessionStorage.setItem(CHOSEN_KEY, token) } catch { /* Kept for this page only. */ }
 };
 
-// One element for good: a new one on every render would navigate again, and navigating renders this again.
-const toLogin = <Navigate to="/login" replace />;
+/** Goes once for each place, not on every render as <Navigate> does: going renders this again. Another move may still overtake it. */
+function ToLogin() {
+  const location = useLocation(), navigate = useNavigate();
+  useLayoutEffect(() => { if (location.pathname !== "/login") void navigate({ to: "/login", replace: true }) }, [location, navigate]);
+  return null;
+}
 
 /**
  * Opens the app as soon as the profile is known and confirms the session behind it.
@@ -82,7 +86,7 @@ export function ProtectedRoute({
   };
 
   if (!token) {
-    return toLogin;
+    return <ToLogin />;
   }
 
   // A known profile is enough to stay open: a failed account request alone must not close a page or a film.
