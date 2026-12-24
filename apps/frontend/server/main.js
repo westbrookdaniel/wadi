@@ -9,6 +9,8 @@ import { library } from './library.js';
 import { addChannelRoutes } from './channels.js';
 import { addPickRoutes } from './picks.js';
 import { addImportRoutes } from './import.js';
+import { addRestoreRoutes } from './restore.js';
+import { MAX_PROFILES } from '../shared/profiles.js';
 import { madeForYouSchema } from './made-for-you.js';
 import { emailVerification } from './email-verification.js';
 import { passwordReset } from './password.js';
@@ -173,7 +175,7 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     app.get('/api/profiles', async (req, res) => res.json({ items: (await all('SELECT * FROM profiles WHERE user_id=? ORDER BY created_at', req.user.id)) }));
     app.post('/api/profiles', async (req, res) => {
         const b = profileInput.parse(req.body);
-        if ((await get('SELECT count(*) AS count FROM profiles WHERE user_id=?', req.user.id)).count >= 5)
+        if ((await get('SELECT count(*) AS count FROM profiles WHERE user_id=?', req.user.id)).count >= MAX_PROFILES)
             fail(400, 'Profile limit reached');
         const id = randomUUID();
         (await run('INSERT INTO profiles(id,user_id,name,avatar_key,theme_color) VALUES(?,?,?,?,?)', id, req.user.id, b.name, b.avatar_key, b.theme_color ?? null));
@@ -278,12 +280,13 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         res.sendStatus(204);
     });
     app.get('/api/continue-watching', async (req, res) => res.json({ items: (await all('SELECT * FROM watch_states WHERE user_id=? AND profile_id=? AND watched=0 AND position_seconds>0 AND dismissed_at IS NULL ORDER BY updated_at DESC LIMIT ?', req.user.id, req.user.profile_id, Math.max(1, Math.min(100, Math.floor(Number(req.query.limit)) || 20)))).map(watchView) }));
-    const emptyPage = () => ({ order: [], hidden: [] });
+    const emptyPage = () => ({ order: [], hidden: [] }), settingSchemas = {};
     const defaults = { subtitles_enabled: true, subtitle_language: null, subtitle_delay_seconds: 0, subtitle_size: 1.15, subtitle_position: 0, subtitle_text_color: '#FFFFFF', subtitle_background_color: '#000000', subtitle_background_opacity: 0, subtitle_outline_width: 1.5, subtitle_outline_color: '#000000', subtitle_outline_style: 'outline', subtitle_font_family: 'sans-serif', subtitle_offset_x: 0, subtitle_offset_y: 0, playback_speed: 1, preferred_audio_language: null, preferred_audio_track_id: null };
     for (const [route, column, fallback, schema] of [
         ['browse-layout', 'browse_layout_json', { pages: { home: emptyPage() } }, z.object({ newEpisodes: z.object({ showBadges: z.boolean(), showCalendar: z.boolean(), days: z.number().int().min(1).max(90), includeSpecials: z.boolean(), listId: z.string().max(512) }).optional(), hero: z.object({ hidden: z.boolean(), source: z.string().max(512), rotate: z.boolean() }).optional(), madeForYou: madeForYouSchema.optional(), pages: z.object(Object.fromEntries(['home'].map(key => [key, z.object({ order: z.array(identity).default([]), hidden: z.array(identity).default([]), catalogModes: z.record(z.string(), z.enum(["combined", "movie", "series"])).optional() }).default(emptyPage())]))).default({}) })],
         ['playback', 'playback_prefs_json', { stream_action: 'internal', external_player_preset: 'vlc', external_player_template: 'vlc://{url}' }, z.object({ stream_action: z.enum(['internal', 'copy', 'external']), external_player_preset: z.enum(['choose','vlc','mpv','iina','mxplayer','justplayer','outplayer','moonplayer','cineultra','infuse','vidhub','m3u','custom']).optional(), external_player_template: z.string().refine(v => /^[a-z][a-z\d+.-]*:/i.test(v) && v.includes('{url}') && !/^(javascript|data|vbscript|file|shell|powershell|cmd|ms-settings):/i.test(v)) })],
     ]) {
+        settingSchemas[route] = schema;
         app.get(`/api/settings/${route}`, async (req, res) => {
             const row = (await get(`SELECT ${column} AS value FROM user_settings WHERE user_id=? AND profile_id=?`, req.user.id, req.user.profile_id));
             const saved = row ? JSON.parse(row.value) : {};
@@ -301,7 +304,8 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
             res.json(value);
         });
     }
-    const prefsSchema = z.object(Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, (value === null ? z.string().nullable() : typeof value === 'number' ? z.number().finite() : typeof value === 'boolean' ? z.boolean() : z.string().max(100)).optional()])));
+    const prefsSchema = z.object(Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, (value === null ? z.string().nullable() : typeof value === 'number' ? z.number().finite() : typeof value === 'boolean' ? z.boolean() : z.string().max(100)).optional()])))
+        .refine(({ subtitle_outline_width: width = 0 }) => width >= 0 && width <= 6, 'Outline width must be between 0 and 6').refine(({ playback_speed: speed = 1 }) => speed >= 0.25 && speed <= 4, 'Playback speed must be between 0.25 and 4');
     for (const route of ['/api/settings/player-defaults', '/api/settings/player-override/:type/:id']) {
         app.get(route, async (req, res) => {
             const row = (await get('SELECT value FROM player_settings WHERE profile_id=? AND media_type=? AND media_id=?', req.user.profile_id, req.params.type ?? '', req.params.id ?? ''));
@@ -309,9 +313,6 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         });
         app.put(route, async (req, res) => {
             const value = prefsSchema.parse(req.body);
-            if (value.subtitle_outline_width !== undefined && (value.subtitle_outline_width < 0 || value.subtitle_outline_width > 6)) fail(400, 'Outline width must be between 0 and 6');
-            if (value.playback_speed !== undefined && (value.playback_speed < 0.25 || value.playback_speed > 4))
-                fail(400, 'Playback speed must be between 0.25 and 4');
             const prior = (await get('SELECT value FROM player_settings WHERE profile_id=? AND media_type=? AND media_id=?', req.user.profile_id, req.params.type ?? '', req.params.id ?? ''));
             const merged = { ...(prior ? JSON.parse(prior.value) : {}), ...value };
             (await run('INSERT INTO player_settings(profile_id,media_type,media_id,value) VALUES(?,?,?,?) ON CONFLICT(profile_id,media_type,media_id) DO UPDATE SET value=excluded.value', req.user.profile_id, req.params.type ?? '', req.params.id ?? '', JSON.stringify(merged)));
@@ -424,7 +425,8 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     const picks = addPickRoutes(app, { db, titles });
     addChannelRoutes(app, { db, titles, picks, userAddons });
     const savedList = async (user, profile) => { await ensureList(user, profile); return (await get("SELECT id FROM lists WHERE user_id=? AND profile_id=? AND lower(name)='saved'", user, profile)).id; };
-    addImportRoutes(app, { db, titles, userAddons, savedList, readManifest, transport: transportOf });
+    const { admit } = addImportRoutes(app, { db, titles, userAddons, savedList, readManifest, transport: transportOf });
+    addRestoreRoutes(app, { db, admit, allowPrivate: allowPrivateAddons, schemas: { profile: profileInput, layout: settingSchemas['browse-layout'], playback: settingSchemas.playback, automatic: autoPlaybackSchema, subtitles: subtitleStyleSchema, player: prefsSchema } });
     for (const [route, kind] of [['catalog', 'catalog'], ['meta', 'meta'], ['streams', 'stream'], ['subtitles', 'subtitles']])
         app.get(`/api/${route}/:type/:id`, async (req, res) => {
             const { type, id } = req.params;

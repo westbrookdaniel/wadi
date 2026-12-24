@@ -459,11 +459,18 @@ describe('Leaving and learning', () => {
   it('downloads the account’s data, says it is private, and reports a failure', async () => {
     const app = createSettingsApp(request), create = vi.fn<(data: Blob) => string>(() => 'blob:synthetic'), clicked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: create, revokeObjectURL: () => {} }))
-    let failed = false
-    app.before(call => { if (call.path === '/api/account/export' && !failed) { failed = true; throw new Error('offline') } })
+    let tries = 0
+    app.before(call => { if (call.path === '/api/account/export' && !tries++) throw new Error('offline') })
+    // An answer that stops half way is no JSON, and comes as the text it is.
+    const handle = app.api.handle
+    app.api.handle = call => call.path === '/api/account/export' && tries === 2 ? { status: 200, body: '{"version":1,"profiles":[{"id":' } : handle(call)
     await app.open('/settings/account')
-    await userEvent.click(await screen.findByRole('button', { name: 'Download your data' }))
-    expect(await screen.findByText('Couldn’t prepare your data. Please try again.')).toBeInTheDocument()
+    for (const wanted of [1, 2]) {
+      await userEvent.click(await screen.findByRole('button', { name: 'Download your data' }))
+      await waitFor(() => expect(tries).toBe(wanted))
+      expect(await screen.findByText('Couldn’t prepare your data. Please try again.')).toBeInTheDocument()
+      expect(clicked).not.toHaveBeenCalled()
+    }
     await userEvent.click(screen.getByRole('button', { name: 'Download your data' }))
     expect(await screen.findByText(/it includes addon links, which can hold private keys/)).toBeInTheDocument()
     expect(create.mock.calls[0][0].type).toBe('application/json')

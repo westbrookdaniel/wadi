@@ -252,6 +252,30 @@ The file never leaves the browser. Only the chosen addons, titles and places are
 - Stremio packs watched episodes into bits that only make sense beside the show's episode list. The list comes from the installed details addon and is kept in `episode_catalogs`. Without one, only the current episode and the last seen one come over, and the result says "N of M".
 - Limits: a 64 MB file, 100 addons and 10,000 titles from it, the latest 5,000 seen episodes of a show, 200 addons and 2,000 import requests an hour per account.
 
+## Restore from Wadi
+
+**Settings → Account → Download your data** saves everything of an account as `wadi-account.json` (`/api/account/export`, `version: 1`). **Restore** beside it, or **Settings → Addons → Import from → Wadi**, puts such a file back, into the same account or another one. It shares its dialog, progress and retries with the Stremio import (`src/features/settings/import/transfer.tsx`).
+
+`wadi-export.ts` reads the file in the browser, `send-restore.ts` sends it in parts of at most 500 to `/api/restore/*` (`server/restore.js`), and addons go to `/api/import/addons`. The server checks everything again. A file can come from anyone, so an id in it is only used to find something this profile already owns. Anything new gets a new id.
+
+| | Comes back | Rules |
+| --- | --- | --- |
+| Profiles | Name, picture and colour | Matched by id, then by name. Others are made while there is room (5). The `Main` of a new account becomes the first one while it is unused and has its first look |
+| Lists | Lists and their titles, with their dates | Matched by id, then by name, and never two as one: a second `Films` becomes `Films 2`. Titles are only added |
+| Watch history | Watched, places to continue, and what was put away or turned down | Whatever changed last wins, cleared places included |
+| Channels | Your own and kept ones, and where "In order" had got to | Matched by id, ready-made key, then name. A taken number becomes the next free one |
+| Addons | Link and setup | Those already here stay as they are. New ones have to answer. After **Try again** the settings are sent once more, because Home and the source rules name addons |
+| Settings | Home, playback, source rules, subtitles, skipping | Replaced, so the switch starts off when the account has settings |
+
+- Email, password, sessions, connected apps, API keys, invites and the admin role are never read from the file. Settings that belong to a device (theme, player, conversion) are not in it.
+- Restoring twice changes nothing, and a restore that was stopped can be run again. Titles taken off a list since the download do come back.
+- Without **Profiles**, only profiles that are already here are filled in.
+- Dates later than `exported_at` count as that moment. A part of Home that is not known here is left out, without the rest of it.
+- Requests for one profile wait for each other, so two restores at once end as one would.
+- A file with another `version` is refused. Tables that are not known are ignored, and older files may lack some, so adding to the export needs no new version.
+- The export is sent in pieces, and leaves out the episode lists inside saved shows. `channel_places` holds where channels that play in order have got to. The rest of a timetable is made again.
+- Limits: a 64 MB file, 30 channels in a profile, 200 addons, and the 2,000 requests an hour shared with the Stremio import.
+
 ## Stream addon refresh and failures
 
 Detail pages, the player source chooser and episode selection use independent React Query cache entries per content type, video ID and addon ID. `/api/streams/:type/:id?addon_id=...` filters the authenticated user's installed addons before fetching; omitting the filter retains the aggregate API for existing clients. Each upstream request has a ten-second deadline. Next-episode preparation fills the same per-addon cache without starting playback. Fast results can be selected while other addons are still loading.
