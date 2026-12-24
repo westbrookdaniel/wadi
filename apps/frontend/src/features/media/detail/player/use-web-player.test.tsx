@@ -6,22 +6,22 @@ import { useWebPlayer } from './use-web-player'
 import { SourceProblem, type FileAudio, type OpenFile } from './web-source'
 
 // Reading a file and feeding MediaSource belong to a real browser: scripts/player-smoke/web-formats.mjs covers them. This is what is decided around them.
-const mocks = vi.hoisted(() => ({ open: vi.fn(), repackage: vi.fn(), plan: vi.fn(), seek: vi.fn(), setAudio: vi.fn(), close: vi.fn(), fail: (() => {}) as (problem: unknown) => void, picture: 'video/mp4' as string | null }))
+const mocks = vi.hoisted(() => ({ open: vi.fn(), repackage: vi.fn(), plan: vi.fn(), seek: vi.fn(), setAudio: vi.fn(), close: vi.fn(), fail: (() => {}) as (problem: unknown) => void, picture: 'video/mp4' as string | null, stuck: false }))
 vi.mock('./web-source', async original => ({ ...await original<object>(), openFile: mocks.open }))
 vi.mock('./web-remux', () => ({ videoType: async () => mocks.picture, planAudio: mocks.plan, repackage: mocks.repackage }))
 
 const sound = (id: string, language: string, more: Partial<FileAudio> = {}): FileAudio => ({ id, language, label: language, default: false, commentary: false, track: { id, getCodecParameterString: async () => 'ec-3', getCodec: async () => 'eac3' } as unknown as FileAudio['track'], ...more })
 const file = (audios: FileAudio[], more: Partial<OpenFile> = {}): OpenFile => ({
-  container: 'video/x-matroska', audios, ranges: true, close: mocks.close, measure: async () => ({ duration: 1000, start: 0 }),
+  container: 'video/x-matroska', audios, ranges: true, leave: () => {}, close: mocks.close, measure: async () => ({ duration: 1000, start: 0 }),
   video: { getCodecParameterString: async () => 'avc1.640028', getCodec: async () => 'avc' } as unknown as OpenFile['video'], ...more,
 })
 let video: ReturnType<typeof fakeVideo>
 beforeEach(() => {
   video = fakeVideo()
-  mocks.picture = 'video/mp4'; mocks.plan.mockImplementation(async (track: unknown) => ({ track, type: 'audio/mp4' }))
+  mocks.picture = 'video/mp4'; mocks.stuck = false; mocks.plan.mockImplementation(async (track: unknown) => ({ track, type: 'audio/mp4' }))
   mocks.repackage.mockImplementation(async (options: { video: HTMLVideoElement; position: number; onFailed: (problem: unknown) => void }) => {
     options.video.src = 'blob:here'; options.video.currentTime = options.position; mocks.fail = options.onFailed
-    return { ahead: () => 0, gap: () => 0, seek: mocks.seek, setAudio: mocks.setAudio, close: () => {} }
+    return { ahead: () => 0, gap: () => 0, stuck: () => mocks.stuck, seek: mocks.seek, setAudio: mocks.setAudio, close: () => {} }
   })
 })
 afterEach(() => { video.restore(); vi.useRealTimers(); vi.clearAllMocks(); useDeviceStore.setState({ detectPlaceholderClips: true }) })
@@ -53,13 +53,18 @@ it('gives the link to the browser unread when the provider keeps web pages out',
   player.unmount()
 })
 
-it('counts a film as not playing when the browser leaves its sound out', async () => {
+it('counts a film as not playing when the browser leaves its sound out, and plays it anyway when asked again', async () => {
   mocks.open.mockResolvedValue('closed')
   const player = open(); await player.ready()
   Object.defineProperty(player.element, 'webkitAudioDecodedByteCount', { value: 0 })
-  act(() => { player.element.currentTime = 62 }); expect(player.state().status).toBe('ready')
-  act(() => { player.element.currentTime = 65 })
-  expect(player.state()).toMatchObject({ status: 'error', error: "This browser can't decode the sound in this video." })
+  // Jumping ahead is not listening.
+  act(() => { player.element.currentTime = 600 }); expect(player.state().status).toBe('ready')
+  video.played(player.element, 3); act(() => { player.element.currentTime = 603 }); expect(player.state().status).toBe('ready')
+  video.played(player.element, 5); act(() => { player.element.currentTime = 605 })
+  expect(player.state()).toMatchObject({ status: 'error', error: 'This video has no sound this browser can play.' })
+  act(() => player.result.current.retry()); await player.ready()
+  video.played(player.element, 5); act(() => { player.element.currentTime = 610 })
+  expect(player.state()).toMatchObject({ status: 'ready', playing: true, warning: 'This video has no sound this browser can play.' })
   player.unmount()
 })
 
@@ -109,6 +114,15 @@ it('picks up at the same place after losing the connection, and gives up when th
   await waitFor(() => expect(player.state()).toMatchObject({ status: 'error', error: 'The network connection to the provider failed.', currentTime: 200 }))
   act(() => player.result.current.retry())
   await waitFor(() => expect(mocks.repackage).toHaveBeenCalledTimes(4)); expect(mocks.repackage).toHaveBeenLastCalledWith(expect.objectContaining({ position: 200 }))
+  player.unmount()
+})
+
+it('opens the source again when a browser has emptied its buffer', async () => {
+  mocks.open.mockResolvedValue(file([sound('1', 'eng')]))
+  const player = open(); await player.ready()
+  act(() => { player.element.currentTime = 200 }); mocks.stuck = true
+  await waitFor(() => expect(mocks.repackage).toHaveBeenCalledTimes(2), { timeout: 4000 }); mocks.stuck = false
+  await player.ready(); expect(mocks.repackage).toHaveBeenLastCalledWith(expect.objectContaining({ position: 200 }))
   player.unmount()
 })
 

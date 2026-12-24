@@ -33,4 +33,8 @@ $F -i v264.mp4 -i a440.wav -t 10 -c:v mpeg4 -c:a mp3 old.avi
 $F -stream_loop 29 -i p1080-eac3.mkv -map 0 -c copy -t 3600 long.mkv
 # Sound that begins two seconds after the picture.
 $F -i v264.mp4 -itsoffset 2 -i a440.wav -map 0:v -map 1:a -c:v copy -c:a eac3 late-sound.mkv
+# Six channels with a voice in the centre only, a picture with silence, and one without a sound track.
+$F -i v264.mp4 -i a440.wav -filter_complex "[1:a]pan=5.1|FC=c0[a]" -map 0:v -map "[a]" -t 60 -c:v copy -c:a eac3 surround.mkv
+$F -i v264.mp4 -f lavfi -i anullsrc=r=48000:cl=stereo -map 0:v -map 1:a -t 60 -c:v copy -c:a aac -movflags +faststart quiet.mp4
+$F -i v264.mp4 -map 0:v -t 60 -c:v copy -movflags +faststart no-sound.mp4
 rm -f a440.wav a660.wav a880.wav s.srt v264.mp4 v1080.mp4 vhevc.mp4 vav1.mp4

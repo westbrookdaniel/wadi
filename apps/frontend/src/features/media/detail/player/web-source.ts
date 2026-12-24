@@ -6,8 +6,11 @@ const RETRY_MS = 15000
 /** A connection that was working and now sends nothing. A provider may need far longer for its first answer. */
 const STALLED_MS = 10000, FIRST_ANSWER_MS = 60000
 
-/** Many providers allow only two connections for each viewer. */
+/** Many providers allow only two connections for each viewer. The page has one count, because a video that was left can still be hanging up while the next one opens. */
 const MAX_CONNECTIONS = 2
+/** How long a provider may still count a connection that was cut off here. */
+const HANG_UP_MS = 100
+const connections = new Set<AbortController>(), waiting: Array<() => void> = []
 
 /** A reason to show the viewer. It never holds the link, which can be private. */
 export class SourceProblem extends Error {
@@ -16,6 +19,8 @@ export class SourceProblem extends Error {
   constructor(reason: string, passing = false) { super(reason); this.passing = passing }
 }
 
+/** Why a read ended when nobody wants its part of the file any more. */
+export const LEFT = new SourceProblem('Playback moved elsewhere')
 const lostConnection = () => new SourceProblem('The network connection to the provider failed.', true)
 const httpReason = (status: number) => status === 401 || status === 403 ? `The provider refused the link (HTTP ${status}).`
   : status === 404 ? 'The provider could not find the video (HTTP 404).'
@@ -33,6 +38,8 @@ export type OpenFile = {
   measure: () => Promise<{ duration: number; start: number }>
   /** The provider can send any part of the file. */
   ranges: boolean
+  /** Hangs up on every read under way, which end with `LEFT`. Otherwise a jump waits until megabytes around the old place have come in. */
+  leave: () => void
   close: () => void
 }
 
@@ -50,22 +57,25 @@ export async function openFile(url: string, { reachable, signal, onReconnecting 
   // Its messages can name the provider.
   Logging.level = LogLevel.Silent
   let answered = reachable, failingSince = 0, webPage = false, ranges = false
-  const connections = new Set<AbortController>(), waiting: Array<() => void> = []
+  let closed = false
+  const mine = new Set<AbortController>()
   const request: typeof fetch = async (link, init) => {
     while (connections.size >= MAX_CONNECTIONS) await new Promise<void>(resolve => waiting.push(resolve))
+    if (closed || init?.signal?.aborted) { waiting.shift()?.(); throw new SourceProblem('Playback closed') }
     const controller = new AbortController()
-    const finished = () => { if (connections.delete(controller)) waiting.shift()?.() }
-    connections.add(controller)
-    controller.signal.addEventListener('abort', finished)
+    const finished = () => { mine.delete(controller); if (connections.delete(controller)) waiting.shift()?.() }
+    connections.add(controller); mine.add(controller)
+    controller.signal.addEventListener('abort', () => setTimeout(finished, HANG_UP_MS))
     const stop = () => controller.abort(init?.signal?.reason)
-    if (init?.signal?.aborted) stop()
     init?.signal?.addEventListener('abort', stop)
     /** Abandons the connection when a wait for it takes too long. */
     const within = async <T>(ms: number, wait: Promise<T>) => {
       const timer = setTimeout(() => controller.abort(new SourceProblem('The provider took too long to respond.', true)), ms)
       try { return await wait } finally { clearTimeout(timer) }
     }
-    const response = await within(answered ? STALLED_MS : FIRST_ANSWER_MS, fetch(link, { ...init, signal: controller.signal })).catch(error => { finished(); throw error })
+    // Older browsers give a reason of their own for a connection that was cut off here.
+    const failed = (error: unknown) => { const { aborted, reason } = controller.signal; controller.abort(); throw aborted ? reason : error }
+    const response = await within(answered ? STALLED_MS : FIRST_ANSWER_MS, fetch(link, { ...init, signal: controller.signal })).catch(failed)
     answered = true
     if (!response.ok) { controller.abort(); throw new SourceProblem(httpReason(response.status), response.status >= 500 || response.status === 429) }
     ranges = response.status === 206
@@ -73,12 +83,12 @@ export async function openFile(url: string, { reachable, signal, onReconnecting 
     const reader = response.body!.getReader()
     const body = new ReadableStream<Uint8Array>({
       async pull(out) {
-        const { done, value } = await within(STALLED_MS, reader.read()).catch(error => { finished(); throw error })
+        const { done, value } = await within(STALLED_MS, reader.read()).catch(failed)
         if (done) { finished(); out.close(); return }
         if (failingSince) { failingSince = 0; onReconnecting(false) }
         out.enqueue(value)
       },
-      cancel: reason => { finished(); return reader.cancel(reason) },
+      cancel: () => controller.abort(),
     }, { highWaterMark: 0 })
     return Object.defineProperty(response, 'body', { value: body })
   }
@@ -100,10 +110,14 @@ export async function openFile(url: string, { reachable, signal, onReconnecting 
       handleUnhandledError: () => {},
     }),
   })
-  signal.addEventListener('abort', () => input.dispose())
+  // Disposing leaves a request that is still being tried again, so hang up on everything here as well.
+  const close = () => { closed = true; input.dispose(); for (const controller of mine) controller.abort() }
+  signal.addEventListener('abort', close)
+  // Without byte ranges there is one connection for the whole file.
+  const leave = () => { if (ranges) for (const controller of mine) controller.abort(LEFT) }
   try {
     const format = await input.getFormat()
-    if (format === HLS) { input.dispose(); return 'playlist' }
+    if (format === HLS) { close(); return 'playlist' }
     const [video, tracks] = await Promise.all([input.getPrimaryVideoTrack(), input.getAudioTracks()])
     if (!video && !tracks.length) throw new SourceProblem('The provider did not return a readable video.')
     const audios = await Promise.all(tracks.map(async (track): Promise<FileAudio> => {
@@ -118,9 +132,9 @@ export async function openFile(url: string, { reachable, signal, onReconnecting 
       const start = await input.getFirstTimestamp()
       return { start, duration: (await input.getDurationFromMetadata() ?? await input.computeDuration()) - start }
     }
-    return { container: format.mimeType, video, audios, measure, ranges, close: () => input.dispose() }
+    return { container: format.mimeType, video, audios, measure, ranges, leave, close }
   } catch (error) {
-    input.dispose()
+    close()
     if (error instanceof UnsupportedInputFormatError) throw new SourceProblem(webPage ? 'The provider sent a web page instead of a video.' : 'This browser cannot decode this type of file.')
     if (error instanceof SourceProblem) throw error
     if (!answered) return 'closed'

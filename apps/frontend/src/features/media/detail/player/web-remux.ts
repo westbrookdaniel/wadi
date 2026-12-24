@@ -1,6 +1,6 @@
 import type { AudioCodec, AudioEncodingConfig, EncodedPacket, InputAudioTrack, InputVideoTrack, MediaCodec, Output } from 'mediabunny'
-import { outputChannels } from './output-channels'
-import { readProblem, SourceProblem } from './web-source'
+import { mixInto, outputChannels } from './output-channels'
+import { LEFT, readProblem, SourceProblem } from './web-source'
 
 /** How much to have ready, in seconds. Reading stops at the first and starts again at the second, so it comes in few requests. */
 const AHEAD = 30, REFILL = 15
@@ -14,7 +14,10 @@ declare global {
 /** iPhones only have the managed kind, which the system may pause or empty. */
 const mediaSourceClass = () => typeof MediaSource !== 'undefined' ? MediaSource : typeof window === 'undefined' ? undefined : window.ManagedMediaSource
 
-type AudioPlan = { track: InputAudioTrack; type: string; encode?: AudioEncodingConfig }
+/** Shortest piece to hand over, in seconds. */
+const PIECE = .5
+
+type AudioPlan = { track: InputAudioTrack; type: string; encode?: AudioEncodingConfig & { channels: number } }
 
 export async function videoType(track: InputVideoTrack) {
   const codec = await track.getCodecParameterString()
@@ -41,7 +44,8 @@ export async function planAudio(track: InputAudioTrack): Promise<AudioPlan | nul
       // Opus runs at 48 kHz only.
       const rate = name === 'opus' ? 48000 : Math.min(sampleRate, 48000)
       if (Source.isTypeSupported(type(parameter)) && await canEncodeAudio(name, { numberOfChannels, sampleRate: rate, bitrate })) {
-        return { track, type: type(parameter), encode: { codec: name, bitrate, transform: { numberOfChannels, sampleRate: rate } } }
+        // Mediabunny holds back five seconds of sound to resample it, so only ask for that when the rate has to change.
+        return { track, type: type(parameter), encode: { codec: name, bitrate, channels: numberOfChannels, ...rate !== sampleRate && { transform: { sampleRate: rate } } } }
       }
     }
   }
@@ -52,7 +56,7 @@ export async function planAudio(track: InputAudioTrack): Promise<AudioPlan | nul
  * Feeds the element an MP4 made here from any file mediabunny can read. The picture is copied as it is.
  * Picture and sound go in separately, so another sound track leaves the picture alone.
  */
-export async function repackage({ video, track: pictureTrack, start: fileStart, duration, picture, audio, position, onFailed }: {
+export async function repackage({ video, track: pictureTrack, start: fileStart, duration, picture, audio, position, leave, onFailed }: {
   video: HTMLVideoElement
   track: InputVideoTrack | null
   /** The time the file's own clock begins at. */
@@ -61,10 +65,12 @@ export async function repackage({ video, track: pictureTrack, start: fileStart, 
   picture: string | null
   audio: AudioPlan | null
   position: number
+  /** Ends the reads under way. */
+  leave: () => void
   /** Nothing more is coming. What has been loaded still plays. */
   onFailed: (problem: SourceProblem) => void
 }) {
-  const { AudioSampleSink, AudioSampleSource, EncodedAudioPacketSource, EncodedPacketSink, EncodedVideoPacketSource, Mp4OutputFormat, NullTarget, Output } = await import('mediabunny')
+  const { AudioSample, AudioSampleSink, AudioSampleSource, EncodedAudioPacketSource, EncodedPacketSink, EncodedVideoPacketSource, Mp4OutputFormat, NullTarget, Output } = await import('mediabunny')
   const Source = mediaSourceClass()
   if (!Source) throw new SourceProblem('This browser cannot decode this type of file.')
   const source = new Source() as MediaSource & { streaming?: boolean }
@@ -76,48 +82,65 @@ export async function repackage({ video, track: pictureTrack, start: fileStart, 
   await new Promise<void>(resolve => source.addEventListener('sourceopen', () => resolve(), { once: true }))
   URL.revokeObjectURL(address)
   if (Number.isFinite(duration)) source.duration = duration
+  /** What to take off the file's times. A picture often begins a few frames in, and that is no reason to move it. */
+  const shift = Math.abs(fileStart) > .5 ? fileStart : 0
 
+  /** Where the element is on its way to. With nothing loaded there yet, Safari can call the jump done and stand at the start instead. */
+  let aim: number | null = null
+  const moved = () => { if (aim !== null && (Math.abs(video.currentTime - aim) < 1 ? !video.seeking : video.currentTime > 0)) aim = null }
+  for (const event of ['seeking', 'seeked']) video.addEventListener(event, moved)
+  const here = () => aim ?? video.currentTime
   const ahead = () => {
-    const now = video.currentTime
+    const now = here()
     for (let i = 0; i < video.buffered.length; i++) if (now >= video.buffered.start(i) - .1 && now <= video.buffered.end(i)) return video.buffered.end(i) - now
     return 0
   }
+  const arrive = () => { if (aim !== null && video.readyState > 0 && !video.seeking && Math.abs(video.currentTime - aim) >= 1 && ahead() > 0) video.currentTime = aim }
   /** How far the picture has been read, in the file's own time. The sound follows, or both would pull at different parts of the file. */
   let pictureRead = Infinity
-  const lanes: Array<{ done: boolean }> = []
+  const lanes: Array<{ done: boolean; idle: boolean }> = []
+  let cutting = true
 
   function createLane(type: string, follows: boolean) {
     const buffer = source.addSourceBuffer(type)
-    if (Math.abs(fileStart) > .5) buffer.timestampOffset = -fileStart
+    if (shift) buffer.timestampOffset = -shift
     let run = 0, queue = Promise.resolve()
-    const lane = { done: false }
+    /** Where a picture can begin, in the element's time. Sound can begin anywhere. */
+    let keys: number[] | null = null
+    const lane = { done: false, idle: false }
     lanes.push(lane)
     /** One change to the buffer at a time. */
     const change = (action: () => void) => {
       const result = queue.then(() => new Promise<void>((resolve, reject) => {
         if (closed || source.readyState === 'closed') { reject(new SourceProblem('Playback closed')); return }
-        const settle = (event: Event) => {
-          buffer.removeEventListener('updateend', settle); buffer.removeEventListener('error', settle)
-          if (event.type === 'error') reject(new SourceProblem('This video could not be decoded in this browser.')); else resolve()
-        }
-        buffer.addEventListener('updateend', settle); buffer.addEventListener('error', settle)
-        try { action(); if (!buffer.updating) settle(new Event('updateend')) }
-        catch (error) { buffer.removeEventListener('updateend', settle); buffer.removeEventListener('error', settle); reject(error) }
+        const heard = new AbortController(), { signal } = heard
+        const settle = (error?: unknown) => { heard.abort(); if (error) reject(error); else resolve() }
+        buffer.addEventListener('updateend', () => settle(), { signal })
+        buffer.addEventListener('error', () => settle(new SourceProblem('This video could not be decoded in this browser.')), { signal })
+        // An element that is given something else says no more about this.
+        source.addEventListener('sourceclose', () => settle(new SourceProblem('Playback closed')), { signal })
+        try { action(); if (!buffer.updating) settle() } catch (error) { settle(error) }
       }))
       queue = result.catch(() => {})
       return result
     }
-    const drop = (end: number) => change(() => { if (end > 0 && buffer.buffered.length && buffer.buffered.start(0) < end) buffer.remove(0, end) })
+    /** Frees what lies before a time. Browsers go on to the next keyframe, so end at one, or the picture on screen goes too. */
+    const drop = (before: number) => change(() => {
+      const end = keys ? (keys.findLast(key => key <= before) ?? 0) - .01 : before
+      if (end <= 0 || !buffer.buffered.length || buffer.buffered.start(0) >= end) return
+      keys = keys && keys.filter(key => key > end)
+      buffer.remove(0, end)
+    })
 
     /** Replaces what this lane holds with the track from a new position. */
-    async function start(track: InputVideoTrack | InputAudioTrack, from: number, encode?: AudioEncodingConfig, nextType = type) {
+    async function start(track: InputVideoTrack | InputAudioTrack, from: number, encode?: AudioPlan['encode'], nextType = type) {
       const id = ++run, current = () => !closed && id === run
-      lane.done = false
+      lane.done = false; lane.idle = false
       if (!follows) pictureRead = from
-      const pause = () => new Promise(resolve => setTimeout(resolve, 100))
+      const pause = async () => { lane.idle = true; await new Promise(resolve => setTimeout(resolve, 100)); if (id === run) lane.idle = false }
       /** Waits while enough is ready. */
       const room = async (time: number) => {
-        const early = (limit: number) => time - fileStart > video.currentTime + limit || source.streaming === false && ahead() > REFILL / 2
+        const early = (limit: number) => time - shift > here() + limit || source.streaming === false && ahead() > REFILL / 2
         await flush()
         if (early(AHEAD)) while (current() && early(REFILL)) await pause()
         while (follows && current() && time > pictureRead + 1) await pause()
@@ -129,14 +152,14 @@ export async function repackage({ video, track: pictureTrack, start: fileStart, 
       const flush = () => writing = writing.then(async () => {
         for (let chunk = chunks.shift(); chunk; chunk = chunks.shift()) {
           const data = chunk as Uint8Array<ArrayBuffer>
-          await drop(video.currentTime - BEHIND)
+          await drop(here() - BEHIND)
           for (;;) {
             if (!current()) return
-            try { await change(() => { if (current()) buffer.appendBuffer(data) }); break }
+            try { await change(() => { if (current()) buffer.appendBuffer(data) }); arrive(); break }
             catch (error) {
               // Full: high bitrates fill it before the time limit does. Wait for playback to use some.
-              if (!(error instanceof DOMException && error.name === 'QuotaExceededError')) throw error
-              await drop(video.currentTime - 1)
+              if (!(error instanceof Error && error.name === 'QuotaExceededError')) throw error
+              await drop(here() - 1)
               await pause()
             }
           }
@@ -144,13 +167,16 @@ export async function repackage({ video, track: pictureTrack, start: fileStart, 
       })
       try {
         await change(() => buffer.remove(0, Infinity))
+        // The run before may have left half a piece, and the browser would take what follows for the rest of it.
+        await change(() => buffer.abort())
+        keys = track.isVideoTrack() ? [] : null
         if (nextType !== type) { type = nextType; buffer.changeType(type) }
         if (!current()) return
         // Not in step with the reading, because converted sound comes out later than it went in.
         const keep = (data: Uint8Array) => { chunks.push(data.slice()); flush().catch(() => {}) }
-        output = new Output({ target: new NullTarget(), format: new Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: .5, onFtyp: keep, onMoov: keep, onMoof: keep, onMdat: keep }) })
+        output = new Output({ target: new NullTarget(), format: new Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: PIECE, onFtyp: keep, onMoov: keep, onMoof: keep, onMdat: keep }) })
         if (encode) {
-          const sound = new AudioSampleSource(encode)
+          const { channels, ...config } = encode, sound = new AudioSampleSource(config)
           output.addAudioTrack(sound)
           await output.start()
           let paced = { film: from, at: performance.now() }
@@ -163,7 +189,11 @@ export async function repackage({ video, track: pictureTrack, start: fileStart, 
                 paced = { film: sample.timestamp, at: performance.now() }
               }
               if (!current()) return
-              await sound.add(sample)
+              const { numberOfChannels, numberOfFrames, sampleRate, timestamp } = sample
+              if (numberOfChannels === channels) { await sound.add(sample); continue }
+              const planes = Array.from({ length: numberOfChannels }, (_, planeIndex) => { const plane = new Float32Array(numberOfFrames); sample.copyTo(plane, { planeIndex, format: 'f32-planar' }); return plane })
+              const mixed = new AudioSample({ data: mixInto(planes, channels), format: 'f32', numberOfChannels: channels, sampleRate, timestamp })
+              try { await sound.add(mixed) } finally { mixed.close() }
             } finally { sample.close() }
           }
         } else {
@@ -181,12 +211,20 @@ export async function repackage({ video, track: pictureTrack, start: fileStart, 
           await output.start()
           const sink = new EncodedPacketSink(track)
           const key = await sink.getKeyPacket(from, { verifyKeyPackets: true }) ?? await sink.getFirstKeyPacket({ verifyKeyPackets: true })
+          const cut = keys && cutting ? cutter(output, from) : null
           for (let packet = key; packet; packet = await sink.getNextPacket(packet)) {
             await room(packet.timestamp)
             if (!current()) return
             if (!follows) pictureRead = Math.max(pictureRead, packet.timestamp)
             // Frames shown before the first one need earlier ones that are not here.
             if (packet.timestamp < key!.timestamp) continue
+            if (packet.type === 'key') keys?.push(packet.timestamp - shift)
+            if (cut && !await cut(packet)) {
+              // The times in this file are not what they seem, so go by keyframes alone from here.
+              cutting = false
+              void start(track, Math.max(from, here() + shift), encode, nextType)
+              return
+            }
             await add(packet, packet === key)
           }
         }
@@ -198,7 +236,10 @@ export async function repackage({ video, track: pictureTrack, start: fileStart, 
         lane.done = true
         if (lanes.every(item => item.done) && source.readyState === 'open') await change(() => source.endOfStream())
       } catch (error) {
-        if (current()) onFailed(readProblem(error))
+        if (!current()) return
+        // It had joined a read for the place that was just left.
+        if (error === LEFT) void start(track, from, encode, nextType)
+        else onFailed(readProblem(error))
       } finally {
         if (output && output.state !== 'finalized') void output.cancel().catch(() => {})
       }
@@ -211,9 +252,10 @@ export async function repackage({ video, track: pictureTrack, start: fileStart, 
   let heard = audio
   const listen = (from: number) => { if (heard) void sounds?.start(heard.track, from, heard.encode, heard.type) }
   const go = (seconds: number) => {
-    if (pictures && pictureTrack) void pictures.start(pictureTrack, seconds + fileStart)
+    aim = seconds
+    if (pictures && pictureTrack) void pictures.start(pictureTrack, seconds + shift)
     // A little early, so the sound never begins after the picture.
-    listen(Math.max(fileStart, seconds + fileStart - .2))
+    listen(Math.max(fileStart, seconds + shift - .2))
     video.currentTime = seconds
   }
   go(position)
@@ -226,13 +268,40 @@ export async function repackage({ video, track: pictureTrack, start: fileStart, 
       for (let i = 0; i < video.buffered.length; i++) { const next = video.buffered.start(i) - now; if (next > 0) return next < 5 ? next + .01 : 0 }
       return 0
     },
-    seek: go,
+    /** Nothing is on its way for the place where the video stands. Browsers may empty a buffer by themselves, iPhones above all. */
+    stuck: () => video.readyState < 3 && !video.ended && video.currentTime < video.duration - 1 && ahead() < .1 && lanes.every(lane => lane.done || lane.idle),
+    seek: (seconds: number) => { leave(); go(seconds) },
     setAudio(next: AudioPlan) {
       if (!sounds) return false
       heard = next
-      listen(video.currentTime + fileStart)
+      listen(here() + shift)
       return true
     },
-    close() { closed = true },
+    close() { closed = true; for (const event of ['seeking', 'seeked']) video.removeEventListener(event, moved) },
+  }
+}
+
+/**
+ * Mediabunny ends a piece at a keyframe only, and those can be ten seconds or more apart. Nothing would be on screen until all of that had come.
+ * This also ends one wherever every frame so far is shown before every frame to come. The first goes past the place to play from, because Safari may
+ * never get to a place that comes in later. Answers false when a frame turns out to belong to an earlier piece.
+ */
+function cutter(output: Output, from: number) {
+  const { _muxer: muxer } = output as unknown as { _muxer?: { forceFragmentFinalization?: () => Promise<void> } }
+  let start = 0, end = -Infinity, length = 0, ended = -Infinity
+  return async ({ type, timestamp, duration }: EncodedPacket) => {
+    const slack = duration / 2
+    if (timestamp < ended - slack) return false
+    if (end === -Infinity) start = end = timestamp
+    // Without a missing frame, the frames together last as long as the time they cover.
+    if (muxer?.forceFragmentFinalization && duration > 0 && end - Math.max(start, from) >= PIECE && timestamp >= end - slack && length >= end - start - slack) {
+      await muxer.forceFragmentFinalization()
+      start = ended = end; length = 0
+    }
+    // A gap in the film ends at a keyframe at the latest. Frames that follow one but are shown before it do not count.
+    if (type === 'key' && timestamp > end) { start = end = timestamp; length = 0 }
+    end = Math.max(end, timestamp + duration)
+    if (timestamp >= start - slack) length += duration
+    return true
   }
 }

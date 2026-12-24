@@ -113,6 +113,7 @@ plays('HEVC Dolby Digital Plus MKV', 'cors', 'hevc-eac3.mkv', { made: true, posi
 plays('HEVC MP4 with the other tag', 'cors', 'hevc-hev1.mp4', { made: !isChromium, position: 30 });
 plays('HLS', 'cors', 'hls.m3u8', { made: isChromium, position: 30 });
 plays('Sound that begins after the picture', 'cors', 'late-sound.mkv', { made: true });
+plays('Surround sound keeps its voices on two speakers', 'cors', 'surround.mkv', { made: true, position: 10, hz: 440 });
 fails('TrueHD alone', 'cors', 'h264-truehd.mkv', "This device can't play its sound");
 fails('AVI', 'cors', 'old.avi', "can't play its format");
 fails('A web page', 'cors-page', 'h264-aac.mp4', 'Sent a web page');
@@ -121,6 +122,38 @@ fails('An expired link', 'cors', 'missing.mkv', 'Video not found');
 scenarios['Unplayable sound moves to another source'] = async use => {
   const player = await use('cors', 'h264-truehd.mkv', { alternatives: true });
   await player.shown(); await player.plays(0);
+  expect(player.media.state.peak).toBeLessThanOrEqual(2);
+};
+/** Plays on for this long without a pause of its own. */
+const keepsPlaying = async (player, seconds) => {
+  const { time } = await player.video(); await new Promise(done => setTimeout(done, seconds * 1000));
+  expect((await player.video()).time - time).toBeGreaterThan(seconds - 1); expect(await player.page.locator('.failed-screen').count()).toBe(0);
+};
+for (const [name, options, file, muted] of [['Silence is not missing sound', 'closed', 'quiet.mp4'], ['A muted video is not missing sound', 'closed', 'h264-aac.mp4', true], ['A film known to have no sound track plays', 'cors', 'no-sound.mp4']]) scenarios[name] = async use => {
+  const player = await use(options, file);
+  await player.shown(); if (muted) { await player.reveal(); await player.button('Mute').click(); }
+  await player.plays(0); await keepsPlaying(player, 6);
+};
+if (isChromium) scenarios['A film that seems to have lost its sound plays when asked again'] = async use => {
+  const player = await use('closed', 'no-sound.mp4');
+  await player.shown(); await player.failure("This device can't play its sound");
+  await player.page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await player.settled(); await keepsPlaying(player, 6);
+  await player.page.getByText('This video has no sound this browser can play.').waitFor();
+};
+scenarios['A full buffer never takes the picture on screen'] = async use => {
+  // High bitrates fill a buffer long before thirty seconds are ready. This one takes ten.
+  const player = await use('cors', 'h264-eac3.mkv', { position: 30, init: () => {
+    const append = SourceBuffer.prototype.appendBuffer;
+    SourceBuffer.prototype.appendBuffer = function (data) { const { buffered } = this; if (buffered.length && buffered.end(buffered.length - 1) - buffered.start(0) > 10) throw new DOMException('', 'QuotaExceededError'); append.call(this, data); };
+  } });
+  await player.shown(); await player.plays(30); await keepsPlaying(player, 14);
+};
+scenarios['Jumping about leaves nothing behind'] = async use => {
+  const player = await use('cors', 'p1080-eac3.mkv', { position: 30 });
+  await player.shown(); await player.plays(30);
+  for (const fraction of [.8, .2, .9, .4, .7, .1, .6]) { await player.seekTo(fraction); await new Promise(done => setTimeout(done, 120 + Math.random() * 400)); }
+  await player.settled(); await player.plays(72, 5); await keepsPlaying(player, 5);
   expect(player.media.state.peak).toBeLessThanOrEqual(2);
 };
 scenarios['Commentary is left for last and sound switches in place'] = async use => {
@@ -199,7 +232,7 @@ scenarios['A paused video stays put through quick seeks'] = async use => {
   await player.settled();
   const state = await player.video();
   expect(state).toMatchObject({ paused: true }); expect(state.time).toBeCloseTo(60, 0); expect(state.ready).toBeGreaterThanOrEqual(2);
-  return { peak: player.media.state.peak };
+  expect(player.media.state.peak).toBeLessThanOrEqual(2);
 };
 scenarios['A long film is read a little at a time'] = async use => {
   const player = await use('cors', 'long.mkv', { position: 600 });

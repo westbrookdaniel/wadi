@@ -1,5 +1,6 @@
 import Hls from 'hls.js'
 import { useCallback, useEffect, useRef } from 'react'
+import { desktopBridge } from '@/lib/desktop'
 import { languageName } from './subtitle-utils'
 import { useVideoPlayer, type Engine, type Playback } from './use-video-player'
 import { planAudio, repackage, videoType } from './web-remux'
@@ -9,10 +10,18 @@ const HLS_TYPE = 'application/vnd.apple.mpegurl'
 /** A video that plays nothing for this long has lost its connection. */
 const STALLED_SECONDS = 10
 const UNDECODED = 'This video could not be decoded in this browser.'
+const NO_SOUND = 'This video has no sound this browser can play.'
 const NO_CONNECTION = 'The network connection to the provider failed.'
 
 type AudioTrackListLike = { length: number; [index: number]: { id: string; label: string; language: string; enabled: boolean } }
 type BrowserVideo = HTMLVideoElement & { audioTracks?: AudioTrackListLike; webkitAudioDecodedByteCount?: number; mozHasAudio?: boolean }
+
+/** Seconds that have really played, however often someone jumped. */
+function secondsPlayed({ played }: HTMLVideoElement) {
+  let seconds = 0
+  for (let i = 0; i < played.length; i++) seconds += played.end(i) - played.start(i)
+  return seconds
+}
 
 /** File types a browser says it has no reader for at all. */
 function unreadable(video: HTMLVideoElement, url: string, name = '') {
@@ -33,6 +42,10 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
   useEffect(() => { provider.current = providerStream }, [providerStream])
   /** What earlier tries at this source learned, so that none of them has to be repeated. */
   const learned = useRef<{ url?: string; readable?: boolean; played?: boolean }>({})
+  /** Films the browser played without a sound. It cannot tell one it left out from one that was never there, so whoever asks again gets the picture. */
+  const silent = useRef(new Set<string>())
+  // Ready by the time the place to resume from is known.
+  useEffect(() => { if (!desktopBridge()) void import('mediabunny').catch(() => { /* Opening the file asks again. */ }) }, [])
   const open = useCallback((playback: Playback): Engine => {
     const { video } = playback, url = source!
     if (learned.current.url !== url) learned.current = { url }
@@ -76,14 +89,15 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
         tick: () => {
           memory.played = true
           if (!known) memory.readable = false
-          if (checked || video.paused || video.currentTime - playback.position < 4) return
+          if (checked || video.paused || secondsPlayed(video) < 4) return
           checked = true
           // Browsers leave out sound they cannot decode without saying so, and only these two let a page find out.
           const { webkitAudioDecodedByteCount, mozHasAudio } = video as BrowserVideo
           if (webkitAudioDecodedByteCount !== 0 && mozHasAudio !== false) return
           // Nobody wants a silent film, so this counts as not playing at all.
           if (known) playback.tryThorough()
-          else playback.fail("This browser can't decode the sound in this video.")
+          else if (silent.current.has(url)) playback.update({ warning: NO_SOUND })
+          else { silent.current.add(url); playback.fail(NO_SOUND) }
         },
         // Asking for the only sound there is changes nothing.
         setAudio: id => Boolean(known) && (id === null || id === known?.audioId),
@@ -195,29 +209,34 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
       }
       const picture = track && await videoType(track)
       if (track && !picture) throw new SourceProblem(`This browser can't decode the picture in this video (${(await track.getCodec())?.toUpperCase() ?? 'unknown format'}).`)
+      // The length can be at the far end of the file, so ask for it while the decoders load.
+      const measured = opened.measure()
+      measured.catch(() => { /* Reported below, unless the sound is the better reason. */ })
       let sound = null, heard = wanted[0]
       for (const audio of wanted) { sound = await planAudio(audio.track); if (sound) { heard = audio; break } }
       if (wanted.length && !sound) {
         const id = await wanted[0].track.getCodec() ?? String(await wanted[0].track.getInternalCodecId())
         throw new SourceProblem(`This browser can't decode the sound in this video (${soundNames[id] ?? id}).`)
       }
-      const { start, duration } = await opened.measure()
+      const { start, duration } = await measured
       if (playback.cancelled()) return
       const { position } = playback.opened({ offset: 0, live: false, anywhere: false, duration, hasVideo: Boolean(track), ...audioState(opened, heard?.id ?? null) })
       memory.played = true
       let failure: SourceProblem | undefined
       const media = await repackage({
         video, track, start, duration, picture, audio: sound, position: Math.min(position, Math.max(0, duration - 3)),
-        onFailed: problem => { failure ??= problem },
+        leave: opened.leave, onFailed: problem => { failure ??= problem },
       })
       cleanups.push(media.close)
       if (playback.cancelled()) { media.close(); return }
       /** What is already loaded plays on, and often the connection is back before it runs out. */
-      let hole = 0
+      let hole = 0, stuck = 0
       watch = setInterval(() => {
         // Some files have a moment without sound or picture, and browsers wait at one forever.
         hole = video.readyState < 3 && media.gap() ? hole + 1 : 0
         if (hole >= 3) { hole = 0; video.currentTime += media.gap() }
+        stuck = media.stuck() ? stuck + 1 : 0
+        if (stuck >= 8) { clearInterval(watch); lost(UNDECODED); return }
         if (!failure || media.ahead() > .5 && playback.playing()) return
         clearInterval(watch)
         lost(failure.message)
