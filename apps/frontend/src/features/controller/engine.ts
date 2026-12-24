@@ -2,13 +2,17 @@ import { closePanel, hasBehind, openPanel, placeOf } from '@/lib/back'
 import { pageZoom } from '@/lib/look'
 import { dismissToast, useToastStore } from '@/components/ui/toast-context'
 import { noteInput } from '@/features/media/detail/player/still-watching'
-import { buttonsOf, type Button, type Buttons, type Key } from './buttons'
-import { between, boxOf, choices, groupsOf, isShown, middle, nearest, neighbour, reveal, SECTION, sectionsOf, shapeOf, type Box, type Direction } from './geometry'
+import { buttonsOf, isPressed, type Button, type Buttons, type Key } from './buttons'
+import { between, boxOf, choices, CLOSING, groupsOf, isShown, middle, nearest, neighbour, reveal, SECTION, sectionsOf, shapeOf, type Box, type Direction } from './geometry'
 import { createPads, DIRECTIONS, familyOf, type Family } from './pads'
 import { saveButton } from './save'
 import { caretOf, erase, isField, moveCaret, setValue, type, type Field } from './typing'
 
 const REPEAT_AFTER = 420, REPEAT_EVERY = 110, LOOK_EVERY = 100
+/** What turns up by itself is not pressed by a thumb that was on its way to something else. */
+const SURPRISES = 500
+/** Keys and mouse moves this soon after the controller come from the controller too, unless it is only held for very long. */
+const ECHOES = 300, HELD_FOR = 5000
 /** How long something better than what took the focus on a new page may still take its place. */
 const SETTLES = 4000
 const DRIFTS_AFTER = 6000
@@ -28,7 +32,7 @@ const describe = (element: HTMLElement, all: HTMLElement[]): Memory => { const l
 export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLElement | null, panelBox: () => HTMLElement | null) {
   const pads = createPads(), root = document.documentElement
   let frame = 0, awake = false, sending = false, family: Family = 'xbox', panel: Panel | undefined, cell: HTMLElement | undefined
-  let repeating: { key: Key; at: number } | undefined, pressedAt = 0, lookAt = 0, before = 0, scrolledAt = 0, looseView = false
+  let repeating: { key: Key; at: number } | undefined, pressedAt = -Infinity, startedAt = 0, takenAt = -Infinity, lookAt = 0, before = 0, scrolledAt = 0, looseView = false
   /** Where the focus was in each dialog and on the page, and in each row. */
   let last = new WeakMap<Element, Place>()
   const rows = new WeakMap<Element, HTMLElement>(), pages = new Map<string, Memory>(), taken = new WeakSet<Element>()
@@ -40,14 +44,16 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
   const scopeNow = () => [...document.querySelectorAll('[role="dialog"][data-state="open"], [role="alertdialog"], [role="menu"][data-state="open"], [role="listbox"][data-state="open"]')].filter(isShown).at(-1) ?? document.body
   const focusedIn = (scope: Element) => {
     const element = document.activeElement
-    return element instanceof HTMLElement && element !== scope && scope.contains(element) && (element.tabIndex >= 0 || element.matches('[role]:not([role="dialog"])')) && !element.matches(':disabled') && !element.closest('[inert], [data-toasts]') ? element : undefined
+    return element instanceof HTMLElement && element !== scope && scope.contains(element) && (element.tabIndex >= 0 || element.matches('[role]:not([role="dialog"])')) && !element.matches(':disabled') && !element.closest(`[inert], [data-toasts], ${CLOSING}`) ? element : undefined
   }
   const restIn = (scope: Element) => scope === document.body ? [...document.querySelectorAll('[data-rest]')].findLast(element => isShown(element) && !element.closest('[inert]')) : undefined
   const pageNow = () => `${(window.history.state as { __TSR_index?: number } | null)?.__TSR_index ?? 0} ${placeOf(window.location.href)}`
   const bar = () => parseFloat(getComputedStyle(root).getPropertyValue('--hint-bar')) * Number(root.style.zoom || 1) || 0
   /** How much of the bottom of the window the navigation takes, on a phone. */
   const lift = () => { const at = document.querySelector('.app-navigation')?.getBoundingClientRect(); return at && at.top > 0 && at.width > innerWidth * .9 ? innerHeight - at.top : 0 }
-  const roomFor = (element: Element, scope = scopeNow()) => between(element, scope, { top: 0, bottom: innerHeight - bar() - (scope === document.body && !element.closest('.app-navigation') ? lift() : 0) })
+  /** Of the bottom of the window, by the keyboard and the hints under it. */
+  let typing = 0
+  const roomFor = (element: Element, scope = scopeNow()) => between(element, scope, { top: 0, bottom: innerHeight - (typing || bar() + (scope === document.body && !element.closest('.app-navigation') ? lift() : 0)) })
 
   // Moving
 
@@ -150,12 +156,20 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
 
   function openChoices(field: HTMLSelectElement) { panel = { kind: 'choices', field }; cell = undefined }
   function openKeyboard(field: Field) { panel = { kind: 'keyboard', field, value: field.value, caret: caretOf(field)[1], numbers: field.type === 'number' || /numeric|decimal|tel/.test(borrowed?.mode ?? field.type) }; cell = undefined }
-  function closeOwn() { panel = undefined; cell = undefined }
+  function closeOwn() { panel = undefined; cell = undefined; makeRoom() }
+  /** The page moves up for the keyboard, so that the field stays in sight. */
+  function makeRoom() {
+    const box = panel?.kind === 'keyboard' ? panelBox()?.getBoundingClientRect() : undefined, covered = box ? innerHeight - box.top : 0
+    if (covered === typing) return
+    typing = covered
+    root.toggleAttribute('data-typing', typing > 0)
+    if (typing) root.style.setProperty('--typing', `${typing / pageZoom()}px`); else root.style.removeProperty('--typing')
+  }
 
   function press(element: HTMLElement, scope: Element) {
     const page = scope === document.body ? element : last.get(document.body)?.element
     if (page?.isConnected) pages.set(pageNow(), describe(page, choices(document.body)))
-    if (isField(element)) { if (!suggests(element) || send(element, 'Enter')) openKeyboard(element) }
+    if (isField(element)) { if (!suggests(element) || send(element, 'Enter')) { focus(element); openKeyboard(element) } }
     else if (element instanceof HTMLSelectElement) openChoices(element)
     // As Enter does, so that what opens or chooses on a key does too.
     else if (send(element, element.matches('[role="option"]') ? ' ' : 'Enter')) element.click()
@@ -212,7 +226,7 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
       else if (slides(focused) && (direction === 'left' || direction === 'right')) step(focused, direction === 'left' ? -1 : 1)
       else if (!suggests(focused) || direction === 'left' || direction === 'right' || send(focused, direction === 'up' ? 'ArrowUp' : 'ArrowDown')) move(direction, focused, scope, !repeat)
     }
-    else if (key === 'a') { if (focused) press(focused, scope) }
+    else if (key === 'a') { if (focused && performance.now() - takenAt > SURPRISES) press(focused, scope) }
     else if (key === 'b') back()
     else if (key === 'x') { if (own.save) saveButton(own.save)?.run() }
     else if (key === 'y') { const item = offered(); if (item) { dismissToast(item.id); item.action?.onClick() } }
@@ -247,8 +261,9 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
     if (isField(element)) return suggests(element) ? 'Add' : 'Type'
     if (element.matches('[role="switch"], [type="checkbox"]')) return (element instanceof HTMLInputElement ? element.checked : element.getAttribute('aria-checked') === 'true') ? 'Turn off' : 'Turn on'
     if (element.matches('[role="tab"], [role="radio"], [type="radio"], [role="option"], [role^="menuitem"]')) return 'Choose'
-    const verb = /^(Play|Skip)\b/.exec(labelOf(element))
-    return verb ? verb[1] : element.matches('select, a[href], [aria-haspopup], nav *') || /^(Open|Continue) /.test(labelOf(element)) ? 'Open' : 'Select'
+    if (element.matches('.source-main')) return 'Play'
+    const verb = /^(Play|Watch|Skip|Pause|Add|Remove|Clear|Mark|Pin|Show|Edit|Save|Delete|Close)\b/.exec(labelOf(element))
+    return verb ? verb[1] : element.matches('select, a[href], [aria-haspopup], nav *, .episode-main') || /^(Open|Continue) /.test(labelOf(element)) ? 'Open' : 'Select'
   }
   function hintsNow(scope: Element, focused: HTMLElement | undefined, rest: Element | undefined): Hint[] {
     if (panel?.kind === 'keyboard') return [{ keys: ['a'], label: 'Type' }, { keys: ['x'], label: 'Delete' }, { keys: ['y'], label: 'Space' }, { keys: ['b'], label: 'Close' }, { keys: ['start'], label: 'Done' }]
@@ -281,14 +296,16 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
   /** Every now and then, and after every press: whether the focus is still somewhere sensible, and what can be done there. */
   function look(now: number) {
     const page = pageNow(), scope = scopeNow()
+    const rest = restIn(scope), kind = rest || document.querySelector('[data-rest]') ? 'rest' : ''
+    if (root.dataset.controller !== kind) root.dataset.controller = kind
+    makeRoom()
     if (page !== landing.page) { last = new WeakMap(); lastOnPage = undefined; closeOwn() }
     if (page !== landing.page || scope !== landing.scope) landing = { page, scope, since: now, level: 0 }
     if (panel && (document.activeElement !== panel.field || panel.field.matches(':disabled'))) closeOwn()
     let focused = focusedIn(scope)
-    const rest = restIn(scope)
     if (rest && scope === document.body) {
       const takes = choices(rest).find(element => element.closest('[data-lands]'))
-      if (takes && !taken.has(takes)) { taken.add(takes); if (!focused) focus(takes) }
+      if (takes && !taken.has(takes)) { taken.add(takes); if (!focused) { focus(takes); takenAt = now } }
       else if (focused && now - pressedAt > DRIFTS_AFTER && !focused.closest('[data-lands]') && regionButtons(focused, rest).drifts) focused.blur()
     }
     else if (!focused) land(now, scope)
@@ -302,7 +319,7 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
       note(focused, scope)
       if (scope === document.body && !focused.closest('.app-navigation')) lastOnPage = focused
       // Something above it may have loaded or gone since.
-      if (!panel && !looseView && now - scrolledAt > 400 && !inView(focused)) { reveal(focused, roomFor(focused), false); scrolledAt = now }
+      if (panel?.kind !== 'choices' && !looseView && now - scrolledAt > 400 && !inView(focused)) { reveal(focused, roomFor(focused), false); scrolledAt = now }
     }
     if (panel) {
       const cells = [...panelBox()?.querySelectorAll<HTMLElement>('button') ?? []]
@@ -320,16 +337,16 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
       ringed = target
       const radius = getComputedStyle(shapeOf(target)).borderTopLeftRadius
       element.style.setProperty('--radius', radius.endsWith('%') ? '999px' : `${Math.max(6, parseFloat(radius) || 0)}px`)
-      element.hidden = false
     }
     const zoom = Number(root.style.zoom || 1)
     let { left, top, right, bottom } = boxOf(target)
-    for (let at = target.parentElement; at && at !== document.body; at = at.parentElement) {
-      // A long programme reaches behind the names of the channels, and out of the window.
-      if (!at.matches('.guide-scroll')) continue
-      const view = at.getBoundingClientRect()
-      left = Math.max(left, view.left + parseFloat(getComputedStyle(at).scrollPaddingLeft || '0') * zoom - 4); right = Math.min(right, view.right - 8)
+    // A long programme reaches behind the names of the channels, and out of the window.
+    const guide = target.closest('.guide-scroll')
+    if (guide) {
+      const view = guide.getBoundingClientRect()
+      left = Math.max(left, view.left + parseFloat(getComputedStyle(guide).scrollPaddingLeft || '0') * zoom - 4); right = Math.min(right, view.right - 8)
     }
+    element.hidden = bottom < 8 || top > innerHeight - 8
     top = Math.max(top, 8); bottom = Math.min(bottom, innerHeight - 8); left = Math.max(left, 8); right = Math.min(right, innerWidth - 8)
     element.style.translate = `${left / zoom}px ${top / zoom}px`
     element.style.width = `${Math.max(0, right - left) / zoom}px`; element.style.height = `${Math.max(0, bottom - top) / zoom}px`
@@ -337,7 +354,7 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
 
   // Waking and sleeping
 
-  function wake() { awake = true; root.toggleAttribute('data-controller', true); resting = undefined; landing.level ||= 0 }
+  function wake() { awake = true; root.dataset.controller ??= ''; resting = undefined }
   function sleep() {
     if (!awake) return
     awake = false; repeating = undefined
@@ -350,23 +367,33 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
   }
   // The page moving under a mouse that lies still also counts as the mouse moving, but it stays where it was on the screen.
   let resting: { x: number; y: number } | undefined
-  function onMove({ screenX: x, screenY: y }: PointerEvent) { resting ??= { x, y }; if (Math.hypot(x - resting.x, y - resting.y) > 6) sleep() }
-  const onKey = () => { if (!sending) sleep() }
+  function onMove({ screenX: x, screenY: y }: PointerEvent) { if (!awake) return; if (!resting || echoes()) resting = { x, y }; else if (Math.hypot(x - resting.x, y - resting.y) > 6) sleep() }
+  /** Some software, such as Steam, also turns a controller into a keyboard and a mouse. Its buttons then arrive twice, and count once. */
+  function echoes() { if (frame) poll(performance.now()); return awake && performance.now() - pressedAt < ECHOES }
+  function onKey(event: KeyboardEvent) { if (sending) return; if (echoes()) { event.preventDefault(); event.stopImmediatePropagation() } else sleep() }
 
   function scroll(by: number, scope: Element, time: number) {
-    const focused = focusedIn(scope), pane = [...(focused ? groupsOf(focused, scope) : []), scope, ...scope.querySelectorAll('*')].find(element => element.scrollHeight > element.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(element).overflowY) && element !== document.body)
+    const focused = focusedIn(scope), pane = [...(focused ? groupsOf(focused, scope) : []), ...scope === document.body ? [] : [scope, ...scope.querySelectorAll('*')]].find(element => element.scrollHeight > element.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(element).overflowY) && element !== document.body)
     const target = scope === document.body && !(focused && pane && pane.contains(focused)) ? document.scrollingElement : pane
     looseView = true
     target?.scrollBy({ top: by * Math.abs(by) * time * 1.6, behavior: 'instant' })
   }
 
-  function step1(now: number) {
-    frame = requestAnimationFrame(step1)
+  function eachFrame() {
+    if (!document.hasFocus()) { stopPolling(); return }
+    frame = requestAnimationFrame(eachFrame)
+    const now = performance.now()
+    poll(now)
+    if (!awake || !frame) return
+    if (now >= lookAt) { lookAt = now + LOOK_EVERY; look(now) }
+    follow()
+  }
+  function poll(now: number) {
     const { pressed, held, scroll: by, connected } = pads.read(), time = Math.min(50, now - before)
     before = now
     if (!connected) { stopPolling(); sleep(); return }
     for (const { key, id } of pressed) {
-      family = familyOf(id); pressedAt = now; noteInput()
+      family = familyOf(id); pressedAt = startedAt = now; noteInput()
       const scope = scopeNow(), asleep = !awake
       if (asleep) wake()
       // The first press only shows where the focus is. A film has none, so there it works at once.
@@ -375,13 +402,11 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
       lookAt = 0
     }
     if (repeating && !held.has(repeating.key)) repeating = undefined
+    if (repeating && now - startedAt < HELD_FOR) pressedAt = now
     if (repeating && now >= repeating.at) { repeating.at = now + REPEAT_EVERY; pressedAt = now; act(repeating.key, true); lookAt = 0 }
     if (by) { if (!awake && Math.abs(by) > .6) wake(); if (awake) { pressedAt = now; scroll(by, scopeNow(), time) } }
-    if (!awake) return
-    if (now >= lookAt) { lookAt = now + LOOK_EVERY; look(now) }
-    follow()
   }
-  function startPolling() { if (!frame && !document.hidden && document.hasFocus()) { pads.forget(); before = performance.now(); frame = requestAnimationFrame(step1) } }
+  function startPolling() { if (!frame && !document.hidden && document.hasFocus()) { pads.forget(); before = performance.now(); frame = requestAnimationFrame(eachFrame) } }
   function stopPolling() { cancelAnimationFrame(frame); frame = 0; repeating = undefined }
 
   return {
@@ -389,11 +414,11 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
     erase: () => { if (panel?.kind === 'keyboard') erase(panel.field) },
     choose: (value: string) => { if (panel?.kind === 'choices') { const { field } = panel; closeOwn(); if (field.value !== value) setValue(field, value) } },
     start(isAwake: boolean) {
-      const ends = new AbortController(), listen = (target: EventTarget, event: string, run: (event: never) => void, capture = true) => target.addEventListener(event, run as EventListener, { capture, passive: true, signal: ends.signal })
+      const ends = new AbortController(), listen = (target: EventTarget, event: string, run: (event: never) => void, capture = true) => target.addEventListener(event, run as EventListener, { capture, passive: event !== 'keydown', signal: ends.signal })
       const check = () => { if (document.hidden || !document.hasFocus()) stopPolling(); else startPolling() }
-      listen(window, 'pointermove', onMove); listen(window, 'pointerdown', sleep); listen(window, 'wheel', sleep); listen(window, 'keydown', onKey)
+      listen(window, 'pointermove', onMove); listen(window, 'pointerdown', sleep); listen(window, 'wheel', () => { if (awake && !echoes()) sleep() }); listen(window, 'keydown', onKey)
       listen(window, 'scroll', () => { scrolledAt = performance.now() })
-      listen(window, 'gamepadconnected', ({ gamepad }: GamepadEvent) => { startPolling(); if (gamepad.mapping === 'standard' && gamepad.buttons.some(button => button.pressed)) wake() }); listen(window, 'focus', check, false); listen(window, 'blur', stopPolling, false); listen(document, 'visibilitychange', check)
+      listen(window, 'gamepadconnected', ({ gamepad }: GamepadEvent) => { startPolling(); if (gamepad.mapping === 'standard' && isPressed(gamepad)) wake() }); listen(window, 'focus', check, false); listen(window, 'blur', check, false); listen(document, 'visibilitychange', check)
       if (isAwake) wake()
       startPolling()
       return () => { ends.abort(); stopPolling(); sleep() }

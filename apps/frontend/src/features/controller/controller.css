@@ -1,27 +1,41 @@
 /* With a controller in use. `--hint-bar` is the room its buttons take at the bottom. */
 :root { --hint-bar: 0px; }
-[data-controller] { --hint-bar: 72px; cursor: none; }
+/* `--covered` is all that is covered down there, which is more with the keyboard open. */
+[data-controller] { --hint-bar: 72px; --covered: max(var(--hint-bar), var(--typing, 0px)); cursor: none; }
 [data-controller] * { cursor: none !important; }
-[data-controller] body:not(:has([data-rest])) { padding-bottom: var(--hint-bar); }
+[data-controller=""] body { padding-bottom: var(--covered); }
 [data-controller] .channel-screen { padding-bottom: var(--hint-bar); }
+/* Its glow goes on to the bottom of the window. */
+[data-controller] .auth-screen { margin-bottom: calc(-1 * var(--covered)); padding-bottom: calc(var(--covered) + 28px); }
 /* The names of the channels stay beside their programmes. */
 [data-controller] .guide-scroll { scroll-padding-left: 250px; }
-/* One ring, drawn over the page, in place of everybody's own. */
-[data-controller] :focus, [data-controller] :has(> :focus) { --ring: var(--border); --tw-ring-shadow: 0 0 #0000 !important; outline: none !important; }
+/* One ring, drawn over the page, in place of everybody's own. No broad `:has()` here: each makes every move much slower on a long page. */
+[data-controller]:root, [data-controller] .dark { --ring: transparent; }
+[data-controller] :is(:focus, label, [data-ring]) { --tw-ring-shadow: 0 0 #0000 !important; outline: none !important; }
 [data-controller] .player-chrome:has(:focus) { opacity: 1; transform: none; }
 [data-controller] .player-chrome:has(:focus) * { pointer-events: auto !important; }
-[data-controller] .media-card-item > button { transition: scale 160ms ease-out; transform: none; transform-origin: 50% 75%; box-shadow: none; }
-[data-controller] .media-card-item > button:focus { scale: 1.07; z-index: 1; }
+[data-controller] .media-card-item > button { transition: scale 160ms ease-out; transform: none; transform-origin: 50% 61%; box-shadow: none; }
+/* As large as it can be with the ring clear of the words above it. Its own name makes room. */
+[data-controller] .media-card-item > button:focus { scale: 1.05; z-index: 1; }
+[data-controller] .media-card-item > button:focus ~ * { translate: 0 4px; }
 [data-controller] .media-row-bleed { padding-block: 20px; margin-block: -20px; }
 /* Nothing else is where the buttons are. */
 [data-controller] [data-toasts] { bottom: calc(var(--hint-bar) + 8px + env(safe-area-inset-bottom)) !important; }
-[data-controller]:not(:has([data-beside][data-state="open"])) [data-slot="dialog-content"]:not([data-sheet], [data-beside]) { max-height: calc(100dvh - 2 * var(--hint-bar)); }
-[data-controller] [data-slot="dialog-content"]:is([data-sheet], [data-beside]) { padding-bottom: var(--hint-bar); }
+[data-controller] [data-slot="dialog-content"]:not([data-sheet], [data-beside]) { max-height: calc(100dvh - 2 * var(--hint-bar)); }
+[data-controller][data-typing] [data-slot="dialog-content"]:not([data-sheet], [data-beside]) { top: calc((100dvh - var(--typing)) / 2); max-height: calc(100dvh - var(--typing) - 16px); }
+[data-controller] [data-sheet]:not([data-beside]) { padding-bottom: var(--covered); }
+/* The end of a panel beside the video is theirs, so its list goes under it. */
+[data-controller] [data-beside] { padding-bottom: 0; }
+[data-controller] [data-beside]::after { content: ''; position: sticky; bottom: 0; z-index: 1; display: block; height: var(--hint-bar); margin-inline: -1.25rem; background: linear-gradient(0deg, #11141a 75%, transparent); }
+[data-controller] [data-over-sources] { bottom: calc(var(--hint-bar) + .25rem); }
+[data-controller]:root:has([data-over-sources]) [data-beside] { padding-bottom: 0; }
+[data-controller]:root:has([data-over-sources]) [data-beside]::after { height: calc(var(--hint-bar) + 6rem); }
 [data-controller] .player-bottom-controls { padding-bottom: var(--hint-bar); }
 
 [data-controller-ui] { position: fixed; inset: 0; z-index: 70; pointer-events: none; color: var(--foreground); font-size: 16px; font-weight: 500; }
 .pad-bar { position: absolute; right: 0; bottom: var(--lift); left: 104px; display: flex; align-items: center; justify-content: flex-end; height: 72px; padding: 12px 56px 0; background: linear-gradient(0deg, color-mix(in srgb, var(--background) 95%, transparent) 60%, transparent); animation: route-arrival 200ms ease backwards; }
-.pad-bar > div { display: flex; gap: 30px; white-space: nowrap; }
+/* One line. What does not fit is left out whole, the least needed first. */
+.pad-bar > div { box-sizing: content-box; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 20px 30px; max-height: 30px; overflow: hidden; white-space: nowrap; }
 .pad-bar span { display: flex; align-items: center; gap: 10px; }
 .pad-bar kbd { display: grid; place-items: center; min-width: 30px; height: 30px; padding: 0 9px; border-radius: 15px; background: var(--foreground); color: var(--background); font: inherit; font-weight: 700; }
 .pad-bar kbd:has(svg) { padding: 0; }
@@ -39,7 +53,7 @@
 .pad-panel button { min-width: 0; height: 46px; border-radius: 12px; background: var(--muted); font-size: 18px; }
 .pad-panel button:disabled { opacity: .4; }
 .pad-panel button svg { width: 20px; height: 20px; margin: auto; }
-.pad-panel[data-kind="keyboard"] { bottom: calc(var(--hint-bar) + 12px); right: 0; left: 0; width: min(680px, calc(100% - 24px)); margin: 0 auto; }
+.pad-panel[data-kind="keyboard"] { bottom: calc(var(--hint-bar) + var(--lift) + 8px); right: 0; left: 0; width: min(680px, calc(100% - 24px)); margin: 0 auto; }
 .pad-panel[data-kind="keyboard"]:has([data-numbers]) { width: 280px; }
 .pad-panel[data-kind="keyboard"] > div { display: grid; gap: 8px; }
 .pad-panel[data-kind="keyboard"] > div > div { display: flex; gap: 8px; }
@@ -58,8 +72,11 @@
 @media (max-width: 800px) {
   [data-controller] .what-plays > :first-child > .mt-auto { padding-bottom: calc(var(--hint-bar) + env(safe-area-inset-bottom)); }
   [data-controller] { --hint-bar: 52px; }
+  /* The names of the posters beside it are closer here. */
+  [data-controller] .media-card-item > button { transform-origin: 50% 85%; }
+  [data-controller] .media-card-item > button:focus { scale: 1.035; }
   .pad-bar { left: 0; height: 52px; padding: 0 14px; font-size: 13px; }
-  .pad-bar > div { gap: 14px; }
+  .pad-bar > div { gap: 20px 14px; max-height: 24px; }
   .pad-bar span { gap: 6px; }
   .pad-bar kbd { min-width: 24px; height: 24px; padding: 0 6px; }
   .pad-bar svg { width: 14px; height: 14px; }

@@ -11,6 +11,9 @@ export type Buttons = Partial<Record<Key, Button | undefined>> & {
   drifts?: boolean
 }
 
+/** Somebody is using it here: a press, in the window in front. Triggers (6 and 7) don't count, as some never quite rest. */
+export const isPressed = (pad: Gamepad) => document.hasFocus() && pad.buttons.some((button, index) => button.pressed && index !== 6 && index !== 7)
+
 const known = new WeakMap<Element, (focused: boolean) => Buttons>()
 export const buttonsOf = (element: Element) => known.get(element)
 

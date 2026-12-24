@@ -8,6 +8,8 @@ const FOCUSABLE = 'a[href], button, input, select, textarea, summary, [tabindex=
 const ROVING = '[role^="menuitem"], [role="tab"], [role="radio"], [role="option"]'
 /** Messages go away by themselves, and Y does what they offer. */
 const APART = '[inert], [data-toasts], [data-controller-ui]'
+/** On its way out, but still there to be pressed again. */
+export const CLOSING = ':is([role="dialog"], [role="menu"], [role="listbox"])[data-state="closed"]'
 
 /** What is drawn for an element: a choice may be its label, over an input nobody sees, and a field may have a frame (`data-ring`). */
 export const shapeOf = (element: Element) => !(element instanceof HTMLInputElement) ? element
@@ -20,7 +22,7 @@ export const middle = ({ left, top, right, bottom }: Box) => ({ x: (left + right
 export const isShown = (element: Element) => element.checkVisibility?.({ visibilityProperty: true }) !== false
 
 function usable(element: HTMLElement) {
-  if (element.matches(':disabled, [type="hidden"], [data-disabled]') || element.tabIndex < 0 && !element.matches(ROVING) || element.closest(APART)) return false
+  if (element.matches(':disabled, [type="hidden"], [data-disabled]') || element.tabIndex < 0 && !element.matches(ROVING) || element.closest(`${APART}, ${CLOSING}`)) return false
   const { width, height } = element.getBoundingClientRect()
   return width > 0 && height > 0 && isShown(element)
 }

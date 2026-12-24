@@ -48,7 +48,7 @@ it('is put away by the mouse, a touch or a key, and comes back where it was', as
   await show(three); await pad.press('down')
   const two = screen.getByRole('button', { name: 'Two' }); expect(two).toHaveFocus()
   for (const away of [() => { fireEvent.pointerMove(window, { screenX: 5, screenY: 5 }); fireEvent.pointerMove(window, { screenX: 40, screenY: 5 }) }, () => fireEvent.pointerDown(document.body), () => fireEvent.keyDown(document.body, { key: 'Shift' })]) {
-    away(); expect(inUse()).toBe(false); await pad.read(); expect(hints()).toEqual([])
+    await pad.wait(350); away(); expect(inUse()).toBe(false); await pad.read(); expect(hints()).toEqual([])
     await pad.press('down'); expect(inUse()).toBe(true); expect(two).toHaveFocus()
   }
 })
@@ -71,8 +71,8 @@ it('reads nothing once the last controller is gone, or the window is not in fron
   await quiet()
   // It is announced by its first press, which then already counts.
   pad.pads[0].buttons[0].pressed = true; await pad.connect(); expect(inUse()).toBe(true); await pad.hold('a', false)
-  fireEvent.blur(window); await quiet()
-  fireEvent.focus(window); await pad.read()
+  vi.mocked(document.hasFocus).mockReturnValue(false); fireEvent.blur(window); await quiet()
+  vi.mocked(document.hasFocus).mockReturnValue(true); fireEvent.focus(window); await pad.read()
 })
 it('takes any of several controllers, says its names, and leaves unknown ones alone', async () => {
   pad.add('Odd wheel', { mapping: '', axes: [1, 1] })
@@ -134,4 +134,52 @@ it('opens a choice of its own for a select', async () => {
   await show(<select aria-label="Sort" defaultValue="b" onChange={event => change(event.target.value)}><option value="a">Newest</option><option value="b">Oldest</option></select>)
   await pad.press('a'); const options = [...document.querySelectorAll('.pad-panel button')]; expect(options.map(option => option.textContent)).toEqual(['Newest', 'Oldest'])
   await pad.press('up', 'a'); await waitFor(() => expect(change).toHaveBeenCalledWith('a')); expect(document.querySelector('.pad-panel')).toBeNull()
+})
+
+it('is not woken by what nobody pressed: a trigger that never rests, or another window', async () => {
+  pad.pads[0].connected = false; pad.pads[0].buttons[6].pressed = true
+  render(<>{three}<Controller /></>); await pad.connect()
+  await waitFor(() => expect(document.querySelector('[data-controller-ui]')).toBeInTheDocument()); await pad.wait(60)
+  expect(inUse()).toBe(false)
+  // Announced again by a press that was meant for the window in front.
+  vi.mocked(document.hasFocus).mockReturnValue(false); fireEvent.blur(window); pad.pads[0].buttons[0].pressed = true
+  await pad.connect(); await pad.wait(40); expect(inUse()).toBe(false)
+})
+it('stays in use when the controller also sends keys and moves the mouse, and presses only once', async () => {
+  const run = vi.fn(), key = () => fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
+  await show(<main><button onClick={run}>One</button></main>)
+  await pad.hold('a'); expect(key()).toBe(false)
+  fireEvent.pointerMove(window, { screenX: 5, screenY: 5 }); fireEvent.pointerMove(window, { screenX: 90, screenY: 5 })
+  expect(inUse()).toBe(true); await pad.hold('a', false); expect(run).toHaveBeenCalledOnce()
+  // The key may come first.
+  await pad.wait(600); pad.pads[0].buttons[0].pressed = true; expect(key()).toBe(false); await pad.read(); expect(inUse()).toBe(true); expect(run).toHaveBeenCalledTimes(2)
+  await pad.hold('a', false); await pad.wait(600); expect(key()).toBe(true); expect(inUse()).toBe(false)
+})
+it('goes on while something inside the page, such as a trailer, has the window\'s focus', async () => {
+  await show(three); fireEvent.blur(window); await pad.press('down'); expect(screen.getByRole('button', { name: 'Two' })).toHaveFocus()
+})
+it('has numbers for a field the page itself gave the focus', async () => {
+  await show(<main><button>One</button><input aria-label="Code" inputMode="numeric" autoFocus /></main>, false)
+  await pad.press('down', 'a'); expect(document.querySelector('[data-numbers]')).toBeInTheDocument(); expect(screen.getByLabelText('Code')).toHaveAttribute('inputmode', 'none')
+})
+it('does not press a second time what is already closing', async () => {
+  const run = vi.fn()
+  await show(<main><button data-at="0 0 100 40">Behind</button><div role="dialog" data-state="closed"><button data-at="0 100 100 40" onClick={run} autoFocus>Delete</button></div></main>)
+  await pad.press('a'); expect(run).not.toHaveBeenCalled(); expect(screen.getByRole('button', { name: 'Behind' })).toHaveFocus()
+})
+it('does not press what only just appeared under the thumb', async () => {
+  const run = vi.fn(), pause = vi.fn()
+  function Film() { const [offer, setOffer] = useState(false); return <div data-rest="" ref={buttons(focused => focused ? {} : { a: { run: pause } })}><button tabIndex={-1} data-testid="offer" onClick={() => setOffer(true)} />{offer ? <button data-lands="" onClick={run}>Play now</button> : null}</div> }
+  await show(<Film />, false); await pad.press('a'); expect(pause).toHaveBeenCalledOnce()
+  fireEvent.click(screen.getByTestId('offer')); await waitFor(() => expect(screen.getByRole('button', { name: 'Play now' })).toHaveFocus())
+  await pad.press('a'); expect(run).not.toHaveBeenCalled()
+  await pad.wait(600); await pad.press('a'); expect(run).toHaveBeenCalledOnce()
+})
+it('types where the caret is, over what is selected, and no more than fits', async () => {
+  function Code() { const [value, setValue] = useState('12'); return <input aria-label="Code" inputMode="numeric" maxLength={4} value={value} onChange={event => setValue(event.target.value.replace(/\D/g, ''))} /> }
+  await show(<Code />); const field = screen.getByLabelText<HTMLInputElement>('Code'); await pad.press('a')
+  const key = (name: string) => fireEvent.click([...document.querySelectorAll('.pad-panel button')].find(element => element.textContent === name)!)
+  field.setSelectionRange(1, 1); key('9'); expect(field).toHaveValue('192'); expect(field.selectionStart).toBe(2)
+  await pad.press('y'); expect(field).toHaveValue('192')
+  field.setSelectionRange(0, 2); key('5'); expect(field).toHaveValue('52'); field.setSelectionRange(2, 2); key('6'); key('7'); key('8'); expect(field).toHaveValue('5267')
 })
