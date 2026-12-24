@@ -30,7 +30,13 @@ From choosing a source to its first frame there is one opening screen: artwork, 
 
 After an episode's first frame, the opening screen does not return. Unbuffered seeks, audio changes and source switches keep the last frame, a small spinner and the controls on screen. The held frame is dropped on a new episode, a failure or leaving the player.
 
-Browser autoplay restrictions may still require pressing Play. An HTTP URL alone is never described as guaranteed browser-playable. The browser-friendly preference gives H.264 an advisory ranking bonus; it is not a codec-support probe. No adaptive HLS ladder, web transcoding service, video proxy or new media infrastructure is added.
+A browser that wants a press before it plays sound shows the first frame with Play, not an error. An HTTP URL alone is never described as guaranteed browser-playable. The browser-friendly preference gives H.264 an advisory ranking bonus; it is not a codec-support probe. No adaptive HLS ladder, web transcoding service, video proxy or new media infrastructure is added.
+
+## Lost connections
+
+Desktop and web behave the same. What is already loaded plays on while Wadi reconnects, and "Connection lost. Reconnecting…" shows when it runs out. After 15 seconds without an answer Wadi opens the source again at the same position, at most twice a minute, and then the source counts as failed. Without any network the screen says "You're offline" and playback carries on by itself once it is back. A paused video keeps its picture, and its source is opened again on Play or a seek.
+
+A source whose sound can't be played counts as failed, so recovery moves on instead of playing a silent film.
 
 ## Next episodes and learning
 

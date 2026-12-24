@@ -140,6 +140,19 @@ TEST_DATABASE_URL=postgresql://... pnpm --filter frontend test:api
 
 Targeted frontend, API and synthetic FFmpeg checks have been run during development. Provider compatibility and signed installer upgrades still need manual verification; see [the checklist](manual-testing.md).
 
+### The web player
+
+`player/use-video-player.ts` holds what a viewer notices: position, pause, recovery, offline, the end of a film, sound language. Desktop and web both use it, each with its own engine behind one `<video>` element. `use-desktop-player.ts` talks to the local service. `use-web-player.ts` works in the browser alone, and the video goes straight from the provider to the viewer. It tries these in order:
+
+1. **The browser's own player.** It gets the link when it can play the container and every track, and the file has at most one sound track. HLS goes to Safari's own player, or to hls.js elsewhere. A provider that keeps web pages from reading the file (no CORS) always ends up here, because an element needs no permission. Nothing can be inspected then, so the element is the one to say whether it plays.
+2. **Repackaging.** `web-source.ts` reads the file by byte ranges with mediabunny, and `web-remux.ts` copies it as MP4 into MediaSource, or ManagedMediaSource on iPhone. The picture is never converted. Sound the browser can't take is converted to AAC, or to Opus where there is no AAC encoder. Picture and sound have separate buffers, so changing the sound track leaves the picture alone.
+
+The decoders for Dolby Digital (Plus) and DTS load only for files that need them, about 305 KB and 431 KB compressed. They are FFmpeg builds under the LGPL, wrapped in MPL-2.0 packages. Nothing decodes Dolby TrueHD: Wadi takes another track in the same language when there is one, and otherwise the source fails. Picture formats depend on the browser and the computer.
+
+About 30 seconds are kept ready, and at most two connections to a source are open. A repackaged seek waits for the whole group of pictures it lands in, because the muxer writes one at a time. Subtitles inside a file are not offered on the web, because mediabunny does not read them. iPhones before iOS 17.1 have no MediaSource and only play what their own player opens.
+
+`scripts/player-smoke/web-formats.mjs` checks all this in real browsers; see [its README](../scripts/player-smoke/README.md).
+
 ### Playback controls and shortcuts
 
 Desktop playback keeps the video element and local conversion session alive when paused. Conversion buffers about 32 seconds ahead of the playhead, then waits. Buffered seeks and speed changes reuse that session; seeking outside the buffer or switching audio tracks starts a new one. Local output uses FFmpeg's [HTTP upload support](https://www.ffmpeg.org/ffmpeg-formats.html#hls-2) with a private loopback endpoint to apply backpressure on all desktop platforms. Look-ahead is also limited by size, as described under Local media behavior.

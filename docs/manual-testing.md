@@ -33,7 +33,8 @@ The desktop development build and sign-in window were opened, and the web login 
 
 ## Web and external playback
 
-- Try direct browser-compatible media and a provider without CORS. The latter should offer desktop/external/copy options.
+- Try direct browser-compatible media and a provider without CORS. The latter plays when the browser can open the file itself, and otherwise moves to another source or offers desktop/external/copy options.
+- On a real iPhone and Android phone: play an MKV with Dolby sound, lock the screen and use its buttons, open picture in picture, switch between Wi-Fi and mobile data, and seek near the end of a long film. Headless browsers cannot show any of these.
 - In browser network tools, confirm video bytes go to the provider, never `/api/stream-proxy` or `/api/conversions`.
 - Check every external-player preset on its listed platform with the app installed, plus an absent app.
 - Download/open an M3U. Switch presets and confirm the custom template is preserved.
