@@ -139,6 +139,9 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
       const own = buttonsOf(at)?.(Boolean(focused))
       if (own) for (const [key, value] of Object.entries(own)) if (value !== undefined && !(key in all)) Object.assign(all, { [key]: value })
     }
+    // Between the answers to a question over a film. With only one, left and right still belong to the film.
+    const asked = focused?.closest('[data-rest] [data-lands]')
+    if (asked && choices(asked).length > 1) { delete all.left; delete all.right }
     return all
   }
   const isDragged = (element: Element | undefined) => Boolean(element?.matches('[aria-roledescription="sortable"][aria-pressed="true"]'))
@@ -198,7 +201,12 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
     const scope = scopeNow(), focused = focusedIn(scope), rest = restIn(scope), direction = DIRECTIONS.includes(key) ? key as Direction : undefined
     if (isDragged(focused)) { const sent = direction ? `Arrow${key[0].toUpperCase()}${key.slice(1)}` : { a: 'Enter', b: 'Escape' }[key as 'a' | 'b']; if (sent) send(focused!, sent); return }
     const own = regionButtons(focused, rest), button = own[key]
-    if (button) { button.run(); return }
+    if (button) {
+      button.run()
+      const now = focusedIn(scope)
+      if (now && now !== focused) focus(now, !repeat)
+      return
+    }
     if (direction) {
       if (!focused) { landing.level = 0; landing.since = 0; if (!rest) land(performance.now(), scope) }
       else if (slides(focused) && (direction === 'left' || direction === 'right')) step(focused, direction === 'left' ? -1 : 1)

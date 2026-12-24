@@ -5,6 +5,7 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 
 import { Artwork } from '@/components/artwork'
 import { EmptyState, ErrorState } from '@/components/status'
+import { buttons } from '@/features/controller/buttons'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useToast } from '@/components/ui/toast-context'
@@ -57,22 +58,32 @@ function Timetable({ channels, ready, note, onWatch, onEdit, onOpenMedia }: Hand
 
   // Arrow keys move through the timetable: along a channel, or to what is on at the same time on the next one.
   const grid = useRef<HTMLDivElement>(null)
-  const move = (event: KeyboardEvent) => {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) || !(event.target instanceof HTMLElement)) return
-    const cell = event.target.closest<HTMLElement>('[data-cell]')
+  const beside = (key: string, from: Element | null) => {
+    const cell = from?.closest<HTMLElement>('[data-cell]')
     if (!cell || !grid.current) return
-    event.preventDefault()
     const rows = [...grid.current.querySelectorAll<HTMLElement>('[data-row]')], row = rows.findIndex(entry => entry.contains(cell))
     const cells = (index: number) => [...rows[index]?.querySelectorAll<HTMLElement>('[data-cell]') ?? []]
+    if (key === 'ArrowLeft' || key === 'ArrowRight') return cells(row)[cells(row).indexOf(cell) + (key === 'ArrowRight' ? 1 : -1)]
+    const middle = Math.max(Number(cell.dataset.start), now) + 1, step = key === 'ArrowDown' ? 1 : -1
     let next: HTMLElement | undefined
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') next = cells(row)[cells(row).indexOf(cell) + (event.key === 'ArrowRight' ? 1 : -1)]
-    else {
-      const middle = Math.max(Number(cell.dataset.start), now) + 1, step = event.key === 'ArrowDown' ? 1 : -1
-      for (let index = row + step; !next && index >= 0 && index < rows.length; index += step) next = cells(index).find(entry => Number(entry.dataset.end) > middle) ?? cells(index).at(-1)
-    }
+    for (let index = row + step; !next && index >= 0 && index < rows.length; index += step) next = cells(index).find(entry => Number(entry.dataset.end) > middle) ?? cells(index).at(-1)
+    return next
+  }
+  const move = (event: KeyboardEvent) => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) || !(event.target instanceof HTMLElement) || !event.target.closest('[data-cell]')) return
+    event.preventDefault()
+    const next = beside(event.key, event.target)
     next?.focus()
     next?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }
+  // Going up to its buttons would select every channel on the way.
+  const about = useRef<HTMLDivElement>(null)
+  const to = (next: HTMLElement | undefined) => next && { run: () => next.focus({ preventScroll: true }) }
+  const pad = buttons(() => ({
+    up: to(beside('ArrowUp', document.activeElement)), down: to(beside('ArrowDown', document.activeElement)),
+    a: isOn ? { label: 'Watch', run: () => onWatch(channel.id) } : item && { label: 'Details', run: () => onOpenMedia(toMedia(item.media), item.video) },
+    y: { label: 'Options', run: () => about.current?.querySelector('button')?.focus({ preventScroll: true }) },
+  }))
 
   return <div className="relative grid min-h-svh grid-rows-[auto_1fr]">
     <section aria-label="Selected programme" className="relative isolate min-h-[min(400px,62svh)] overflow-hidden px-[50px] pt-[min(56px,8svh)] pb-[min(40px,6svh)]">
@@ -87,7 +98,7 @@ function Timetable({ channels, ready, note, onWatch, onEdit, onOpenMedia }: Hand
       {item ? <>
         <h1 className="mt-3 line-clamp-2 max-w-[560px] text-[clamp(2rem,3.6vw,3.6rem)] leading-[1.06] font-semibold tracking-tight">{item.media.name}</h1>
         <p className="mt-4 line-clamp-2 max-w-[520px] text-[15px] leading-6 text-foreground/80">{describe(channel, safe(item), isOn)}</p>
-        <div className="mt-6 flex flex-wrap gap-2.5">
+        <div ref={about} className="mt-6 flex flex-wrap gap-2.5">
           {isOn ? <Button size="lg" onClick={() => onWatch(channel.id)}><Play className="fill-current" aria-hidden="true" /> {channel.mode === 'waits' ? channel.position ? 'Resume' : 'Watch' : 'Join now'}</Button> : null}
           {isOn && (channel.mode === 'going' || channel.position) ? <Button size="lg" variant="secondary" onClick={() => onWatch(channel.id, true)}><RotateCcw aria-hidden="true" /> Start over</Button> : null}
           {isOn && channel.forYou ? <Button size="lg" variant="secondary" disabled={swap.isPending} onClick={() => { setChosen(null); swap.mutate(channel) }}><RefreshCw className={cn(swap.isPending && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" /> Something else</Button> : null}
@@ -100,7 +111,7 @@ function Timetable({ channels, ready, note, onWatch, onEdit, onOpenMedia }: Hand
       </>}
     </section>
 
-    <div className="min-w-0 pb-10">
+    <div ref={pad} className="min-w-0 pb-10">
       <div ref={grid} onKeyDown={move} className="guide-scroll relative overflow-x-auto overscroll-x-contain" tabIndex={-1}>
         <div className="relative" style={{ width: 250 + left(HOURS * 3600) }}>
           <div className="relative ml-[250px] h-9 text-[13px] text-muted-foreground tabular-nums" aria-hidden="true">

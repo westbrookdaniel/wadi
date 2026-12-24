@@ -34,7 +34,7 @@ export function NextEpisodePrompt({ episode, seconds, paused = false, sourcesOpe
   return <section ref={close} aria-label="Up next" className="absolute right-6 bottom-(--player-above-controls) left-6 z-20 rounded-2xl border border-white/15 bg-zinc-950/95 p-5 text-white shadow-xl sm:left-auto sm:w-[380px]">
     <div className="flex items-center justify-between"><span className="text-xs uppercase tracking-widest text-white/55">{label}</span><button aria-label="Cancel autoplay" onClick={onCancel} className="rounded p-2 hover:bg-white/10"><X className="size-4" /></button></div>
     <h3 className="mt-1 line-clamp-2 text-xl font-medium">{episode.title}</h3><p role="status" className="mt-2 text-sm text-white/60">{status}</p>
-    <div className="mt-4 flex flex-wrap gap-2"><Button data-lands="" onClick={play}><Play className="size-4" />Play now</Button><Button variant="ghost" onClick={onCancel}>Stay here</Button></div>
+    <div data-lands="" className="mt-4 flex flex-wrap gap-2"><Button onClick={play}><Play className="size-4" />Play now</Button><Button variant="ghost" onClick={onCancel}>Stay here</Button></div>
     <div className="mt-4 h-1 overflow-hidden rounded bg-white/10">{progress}</div>
   </section>
 }

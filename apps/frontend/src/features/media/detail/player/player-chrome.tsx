@@ -63,8 +63,8 @@ export function PlayerChrome({
 
   return (
     <>
-      {skipPrompt.visible && skipSegment ? <div ref={buttons(() => ({ b: { label: 'Close', run: skipPrompt.dismiss } }))} data-lands="" role="group" aria-label="Skip segment" className="absolute bottom-[calc(10rem+var(--hint-bar))] right-4 z-[6] flex gap-2 sm:right-6">
-        <Button className="bg-white text-black hover:bg-white/90" onClick={() => { skipPrompt.dismiss(); onSeek(skipSegment.end) }}>{skipLabels[skipSegment.type]}</Button>
+      {skipPrompt.visible && skipSegment ? <div ref={buttons(() => ({ b: { label: 'Close', run: skipPrompt.dismiss } }))} role="group" aria-label="Skip segment" className="absolute bottom-[calc(10rem+var(--hint-bar))] right-4 z-[6] flex gap-2 sm:right-6">
+        <Button data-lands="" className="bg-white text-black hover:bg-white/90" onClick={() => { skipPrompt.dismiss(); onSeek(skipSegment.end) }}>{skipLabels[skipSegment.type]}</Button>
         <Button variant="secondary" className="bg-black/70 text-white hover:bg-black/90" onClick={skipPrompt.dismiss}>Dismiss</Button>
       </div> : null}
       <div
