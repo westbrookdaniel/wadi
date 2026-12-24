@@ -50,7 +50,9 @@ const suppliesMetadata = (addon, type, id) => addon.manifest.resources.some(reso
   const prefixes = typeof resource === 'string' ? addon.manifest.idPrefixes : resource.idPrefixes;
   return name === 'meta' && types.includes(type) && (!prefixes.length || prefixes.some(prefix => id.startsWith(prefix)));
 });
-const videoId = z.string().min(1).max(512);
+// The key of cleared_episodes holds two of these, and Postgres refuses one over 2,700 bytes.
+const videoId = z.string().min(1).max(512).refine(value => Buffer.byteLength(value) <= 1000 && !value.includes('\0'));
+const MAX_CLEARED = 10000;
 const clearedInput = z.object({ items: z.array(z.object({ media_id: videoId, video_ids: z.array(videoId).min(1).max(1000) })).min(1).max(50), cleared: z.boolean() });
 // The longest time a viewer can choose is 90 days back. A week ahead, so an app left open lists an episode when it comes out.
 const inReleaseWindow = (episode, now) => episode.released && Date.parse(episode.released) >= now - 91 * 86400000 && Date.parse(episode.released) <= now + 8 * 86400000;
@@ -75,14 +77,14 @@ export function addEpisodeRoutes(app, { db, userAddons, fetchMetadata, clock = D
     });
   }
   // Travels with the shared answer, so the bell needs no request of its own.
-  const readBell = async ({ id, profile_id }) => {
-    const row = await db.get(`SELECT (SELECT new_episodes_opened_at FROM user_settings WHERE user_id=? AND profile_id=?) AS opened_at,
-      (SELECT json_agg(json_build_array(media_id,video_id)) FROM cleared_episodes WHERE profile_id=?) AS cleared`, id, profile_id, profile_id);
+  const readBell = async ({ profile_id }) => {
+    const row = await db.get(`SELECT (SELECT opened_at FROM new_episodes_opened WHERE profile_id=?) AS opened_at,
+      (SELECT json_agg(json_build_array(media_id,video_id)) FROM cleared_episodes WHERE profile_id=?) AS cleared`, profile_id, profile_id);
     return { opened_at: row.opened_at, cleared: row.cleared ?? [] };
   };
   app.put('/api/new-episodes/opened', async (req, res) => {
     const opened_at = new Date(clock()).toISOString();
-    await db.run('INSERT INTO user_settings(user_id,profile_id,new_episodes_opened_at) VALUES(?,?,?) ON CONFLICT(user_id,profile_id) DO UPDATE SET new_episodes_opened_at=excluded.new_episodes_opened_at', req.user.id, req.user.profile_id, opened_at);
+    await db.run('INSERT INTO new_episodes_opened(profile_id,opened_at) VALUES(?,?) ON CONFLICT(profile_id) DO UPDATE SET opened_at=excluded.opened_at', req.user.profile_id, opened_at);
     res.json({ opened_at });
   });
   app.put('/api/new-episodes/cleared', async (req, res) => {
@@ -90,8 +92,8 @@ export function addEpisodeRoutes(app, { db, userAddons, fetchMetadata, clock = D
     const pairs = items.flatMap(item => item.video_ids.map(video => [item.media_id, video])), columns = [pairs.map(([show]) => show), pairs.map(([, video]) => video)];
     if (cleared) {
       await db.run('INSERT INTO cleared_episodes(profile_id,media_id,video_id,cleared_at) SELECT ?,media_id,video_id,? FROM unnest(?::text[],?::text[]) AS item(media_id,video_id) ON CONFLICT DO NOTHING', profile, new Date(clock()).toISOString(), ...columns);
-      // By now these are too old to be listed at all.
-      await db.run('DELETE FROM cleared_episodes WHERE profile_id=? AND cleared_at<?', profile, new Date(clock() - 100 * 86400000).toISOString());
+      // Those are too old by now to be listed at all, or more than anyone could have cleared by hand.
+      await db.run('DELETE FROM cleared_episodes WHERE profile_id=? AND (cleared_at<? OR (media_id,video_id) IN (SELECT media_id,video_id FROM cleared_episodes WHERE profile_id=? ORDER BY cleared_at DESC OFFSET ?))', profile, new Date(clock() - 100 * 86400000).toISOString(), profile, MAX_CLEARED);
     } else await db.run('DELETE FROM cleared_episodes USING unnest(?::text[],?::text[]) AS item(media_id,video_id) WHERE profile_id=? AND cleared_episodes.media_id=item.media_id AND cleared_episodes.video_id=item.video_id', ...columns, profile);
     res.sendStatus(204);
   });

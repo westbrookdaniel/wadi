@@ -77,14 +77,18 @@ test('the bell is kept per profile, clears and brings back episodes, and goes wi
   await clear([{media_id:'show',video_ids:['a:1']}]);
   const sorted=async()=>(await bell()).cleared.map(pair=>pair.join()).sort();
   assert.deepEqual(await sorted(),['other,x','show,a:1','show,b:1']);assert.equal((await bell()).opened_at,opened_at);
-  // Other settings share the row, and neither forgets the other.
-  await request('/api/settings/introdb','PUT',{enabled:false});assert.equal((await bell()).opened_at,opened_at);
+  // Looking at the list is not a setting: a row there means this profile has chosen some of its own.
+  assert.equal((await db.all('SELECT 1 FROM user_settings')).length,0);
   await clear([{media_id:'show',video_ids:['a:1','b:1']}],false);assert.deepEqual(await sorted(),['other,x']);
-  for(const items of [[],[{media_id:'show',video_ids:[]}],[{media_id:'',video_ids:['x']}],Array(51).fill({media_id:'a',video_ids:['x']})])await clear(items,true,400);
+  for(const items of [[],[{media_id:'show',video_ids:[]}],[{media_id:'',video_ids:['x']}],[{media_id:'show',video_ids:['a\0']}],[{media_id:'字'.repeat(512),video_ids:['x']}],Array(51).fill({media_id:'a',video_ids:['x']})])await clear(items,true,400);
   const exported=await request('/api/account/export'),text=JSON.stringify(exported);
   assert.ok(text.includes('"cleared_episodes":[{'));assert.ok(text.includes(opened_at));
   await db.run("UPDATE cleared_episodes SET cleared_at='2000-01-01T00:00:00Z'");
   await clear([{media_id:'show',video_ids:['c']}]);assert.deepEqual(await sorted(),['show,c'],'old ones are forgotten');
+  const many=Array.from({length:12},(_,show)=>({media_id:`many-${show}`,video_ids:Array.from({length:1000},(_,video)=>`${video}`)}));
+  await clear(many);await clear([{media_id:'show',video_ids:['d']}]);
+  const kept=await sorted();assert.equal(kept.length,10000,'nobody can fill the table');assert.ok(kept.includes('show,d'));
+  await db.run("DELETE FROM cleared_episodes WHERE video_id<>'c'");
   const first=(await request('/api/profiles')).items.find(item=>item.id!==second).id;
   profile=second;assert.deepEqual(await bell(),{opened_at:null,cleared:[]});
   await clear([{media_id:'show',video_ids:['c']}]);profile=first;await clear([{media_id:'show',video_ids:['c']}],false);

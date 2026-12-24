@@ -173,7 +173,11 @@ CREATE TABLE IF NOT EXISTS episode_catalogs (
   PRIMARY KEY(user_id, addon_id, media_type, media_id)
 );
 -- New episodes, per profile: when the list was last opened, and which episodes were cleared from it.
-ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS new_episodes_opened_at TEXT;
+-- Not in user_settings: a row there says that a profile has settings of its own.
+CREATE TABLE IF NOT EXISTS new_episodes_opened (
+  profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+  opened_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS cleared_episodes (
   profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   media_id TEXT NOT NULL,

@@ -73,15 +73,13 @@ test('the bell is added beside a running previous release, and reapplying keeps 
   const db = new pg.Client({ connectionString: await testDatabase(t) });
   await db.connect();
   t.after(() => db.end());
-  await db.query('DROP TABLE cleared_episodes; ALTER TABLE user_settings DROP COLUMN new_episodes_opened_at');
+  await db.query('DROP TABLE cleared_episodes, new_episodes_opened');
   await db.query("INSERT INTO users (id, email, password_hash) VALUES ('owner', 'owner@example.test', 'unused')");
   await db.query("INSERT INTO profiles (id, user_id, name) VALUES ('profile', 'owner', 'Owner')");
   const schema = await readFile(new URL('./schema.sql', import.meta.url), 'utf8');
   await db.query(schema);
-  await db.query("INSERT INTO user_settings (user_id, profile_id) VALUES ('owner', 'profile')");
-  assert.equal((await db.query('SELECT new_episodes_opened_at AS at FROM user_settings')).rows[0].at, null);
-  await db.query("UPDATE user_settings SET new_episodes_opened_at='2026'; INSERT INTO cleared_episodes VALUES('profile','show','video','2026')");
+  await db.query("INSERT INTO new_episodes_opened VALUES('profile','2026'); INSERT INTO cleared_episodes VALUES('profile','show','video','2026')");
   await db.query(schema);
-  assert.equal((await db.query('SELECT new_episodes_opened_at AS at FROM user_settings')).rows[0].at, '2026');
+  assert.equal((await db.query('SELECT opened_at FROM new_episodes_opened')).rows[0].opened_at, '2026');
   assert.equal((await db.query('SELECT 1 FROM cleared_episodes')).rows.length, 1);
 });
