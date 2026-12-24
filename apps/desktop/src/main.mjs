@@ -55,9 +55,12 @@ async function api(path, options = {}) {
   if (requestToken) headers.Authorization = `Bearer ${requestToken}`;
   const body = options.body === undefined ? undefined : JSON.stringify(options.body);
   if (body && body.length > 1024*1024) throw new Error('Request too large');
-  const response = await fetch(url, { method, headers, body, redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(30000), ...(options.signal ? [options.signal] : [])]) });
+  // The page forgets the session whatever the answer is, so it must not be back on the next start.
+  const signingOut = path === '/api/auth/logout';
+  const response = await fetch(url, { method, headers, body, redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(30000), ...(options.signal ? [options.signal] : [])]) })
+    .catch(async error => { if (signingOut && requestToken === token) await saveToken(null); throw error; });
   const text = await response.text();
-  if (requestToken === token && (response.status === 401 || (path === '/api/auth/logout' || path === '/api/account' && method === 'DELETE') && response.ok)) await saveToken(null);
+  if (requestToken === token && (response.status === 401 || signingOut || path === '/api/account' && method === 'DELETE' && response.ok)) await saveToken(null);
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { return { status: 503, body: { error: 'Wadi is temporarily unavailable. Please try again.' } }; }
   return { status: response.status, body: data };

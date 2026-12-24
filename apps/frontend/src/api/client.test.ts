@@ -58,3 +58,8 @@ it('cancels a desktop request and rejects promptly when its query is aborted', a
   pending.resolve({ status: 401, body: {} })
   await Promise.resolve()
 })
+
+it('says the same as the browser when the desktop app gets no answer, without what Electron says about it', async () => {
+  vi.stubGlobal('window', { wadiDesktop: { request: async () => { throw new Error("Error invoking remote method 'api': TypeError: fetch failed") } } })
+  await expect(apiRequest('/api/test')).rejects.toMatchObject({ name: 'ApiError', status: 503, message: expect.not.stringContaining('invoking') })
+})

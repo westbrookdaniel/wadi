@@ -43,7 +43,9 @@ export async function apiRequest<T>(path: string, options: ApiOptions = {}) {
         reject(signal?.reason ?? new DOMException('Request aborted', 'AbortError'))
       }
       signal?.addEventListener('abort', onAbort, { once: true })
-      desktop.request(path, { method: options.method, body: options.body, profileId, requestId }).then(resolve, reject)
+      desktop.request(path, { method: options.method, body: options.body, profileId, requestId })
+        // Nothing answered, as in the browser below. What Electron says about it is not for viewers.
+        .then(resolve, () => reject(new ApiError(503, null)))
     }).finally(() => { if (onAbort) signal?.removeEventListener('abort', onAbort) })
     signal?.throwIfAborted()
     if (response.status >= 400) {
