@@ -23,6 +23,17 @@ With nothing to start from, Home waits at most two seconds for saved picks, then
 
 A refresh reads at most six catalogs (60 titles each) and looks up at most six titles from history, two at a time, five seconds each, twelve seconds in all. Catalog copies last 20 hours; one that fails keeps its last good copy and is retried after ten minutes. Titles without facts are tried again after a week. Adult addons are skipped.
 
+## On a title's page
+
+| Endpoint | Answer |
+| --- | --- |
+| `GET /api/titles/:type/:id/similar?day=` | Up to 14 titles like this one. |
+| `GET /api/people/:name/titles?day=` | Up to 36 titles someone is in, newest first. |
+
+Both use the same catalog copies, facts, limits and adult-addon rule as the channel maker. **Similar** leaves out the title itself, films already seen and anything dismissed, and needs more in common than a broad genre. It makes at most five lookups. **A person's titles** come from addon searches for the name, kept only when the title's own cast or director has it, and include what was already seen. One request makes at most eight lookups; `pending` says how many titles are still unchecked, and the page asks up to five times. A lookup asks a second addon only when the first has no answer. None starts after six seconds, and each call is given up after five. Search pages and catalog copies are kept for 20 hours, so a second look calls nobody. Facts are kept for the latest 1,000 titles that nobody on the account watched, saved or dismissed, and episode lists found on the way are not kept.
+
+The page asks for similar titles only when the viewer scrolls down to them, and for a person's titles only when that person is pressed. A section with nothing in it is left out, which is also what happens with a server from before these existed.
+
 ## Rules
 
 - **Taste.** Finishing a film or show counts 1, saving 0.5. Stopping in the first quarter and leaving it for two weeks counts −0.35, "Not for me" −0.25. Removing a title from Continue Watching before halfway counts −0.15, and it does not come back as a pick. Everything halves after 60 days. A long series counts like one finished film, however many episodes were seen.

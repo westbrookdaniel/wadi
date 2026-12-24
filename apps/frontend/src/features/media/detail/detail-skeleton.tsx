@@ -1,56 +1,35 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft } from 'lucide-react'
 
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
-import { pagePadding } from "@/lib/styles";
-import { cn } from "@/lib/utils";
+import { Skeleton } from '@/components/ui/skeleton'
 
-import { SourceRowsSkeleton } from "./source-list";
+import { SourceRowsSkeleton } from './source-list'
 
-export function DetailShellSkeleton({ onBack }: { onBack: () => void }) {
+/** The shape of a title's page, for a link opened before anything about it is known. */
+export function TitlePageSkeleton({ type, onBack }: { type: string; onBack: () => void }) {
   return (
-    <div className="grid gap-7" aria-label="Loading media details" role="status">
-      <div className="grid grid-cols-[minmax(0,1fr)_clamp(320px,30vw,460px)] items-stretch gap-0 max-[800px]:grid-cols-1">
-        <div className={cn("relative isolate flex min-h-svh min-w-0 flex-col gap-8 overflow-hidden max-[800px]:min-h-[65svh]", pagePadding)}>
-          <div>
-            <Button
-              size="icon-lg"
-              variant="ghost"
-              type="button"
-              onClick={onBack}
-              aria-label="Back"
-            >
-              <ArrowLeft aria-hidden="true" />
-            </Button>
-          </div>
-
-          <section className="mt-auto grid grid-cols-[minmax(90px,160px)_minmax(0,1fr)] items-end gap-6 max-[1100px]:grid-cols-1">
-            <Skeleton className="aspect-[2/3] w-full rounded-lg shadow-[0_28px_80px_hsl(0_0%_0%/28%)] max-[1100px]:w-[140px] max-[800px]:hidden" />
-            <div className="grid gap-[18px]">
-              <Skeleton className="h-[clamp(2rem,3.25vw,3.1rem)] w-[min(420px,100%)] rounded-lg" />
-              <Skeleton className="h-4 w-[min(260px,70%)] rounded-full" />
-              <div className="grid max-w-[680px] gap-2.5">
-                <Skeleton className="h-4 w-full rounded-full" />
-                <Skeleton className="h-4 w-[92%] rounded-full" />
-                <Skeleton className="h-4 w-[64%] rounded-full" />
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Skeleton className="h-9 w-28 rounded-lg" />
-                <Skeleton className="h-9 w-32 rounded-lg" />
-              </div>
-            </div>
-          </section>
+    <div className="title-page" aria-label="Loading media details" role="status">
+      <div className="title-hero">
+        <div className="title-top">
+          <button type="button" className="title-back" aria-label="Back" onClick={onBack}><ArrowLeft aria-hidden="true" /></button>
+          <div className="title-head"><Skeleton className="mb-4 h-14 w-[min(420px,80%)] rounded-xl max-[800px]:h-10" /><Skeleton className="h-5 w-48 rounded-full" /></div>
         </div>
-
-        <aside
-          className="flex h-svh min-w-0 flex-col gap-4 overflow-hidden border-l border-border bg-card/30 p-6 max-[800px]:h-auto max-[800px]:min-h-[60svh] max-[800px]:border-l-0 max-[800px]:border-t"
-          aria-label="Loading detail sidebar"
-        >
-          <Skeleton className="h-5 w-24 rounded-full" />
-          <div className="flex h-9 shrink-0 gap-2"><Skeleton className="w-16 rounded-[10px]" /><Skeleton className="w-18 rounded-[10px]" /></div>
-          <SourceRowsSkeleton />
-        </aside>
+        <div className="title-about"><Skeleton className="h-12 max-w-[620px] rounded-lg" /><Skeleton className="mt-6 h-11 w-28 rounded-xl max-[800px]:mt-4" /></div>
       </div>
+      <div className="title-side"><div className="title-pane">{type === 'series' ? <EpisodeListSkeleton /> : <><Skeleton className="mx-3 mb-6 h-8 w-32 rounded-xl" /><SourceRowsSkeleton /></>}</div></div>
     </div>
-  );
+  )
+}
+
+export function EpisodeListSkeleton() {
+  return (
+    <div role="status" aria-label="Loading episodes" className="grid">
+      <Skeleton className="mx-3 mb-5 h-9 w-44 rounded-xl" />
+      {Array.from({ length: 7 }, (_, index) => (
+        <div key={index} className="episode"><div className="episode-main">
+          <span className="episode-picture"><Skeleton className="size-full rounded-none" /></span>
+          <span className="grid gap-2.5"><Skeleton className="h-4 w-4/5 rounded-full" /><Skeleton className="h-3 w-2/5 rounded-full" /></span>
+        </div></div>
+      ))}
+    </div>
+  )
 }

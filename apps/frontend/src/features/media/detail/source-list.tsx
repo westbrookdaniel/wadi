@@ -1,6 +1,7 @@
+import { onlineManager } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ChevronDown, Download, EyeOff, LoaderCircle, RotateCw } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 
 import { AddonAvatar } from '@/components/addon-avatar'
 import { Button } from '@/components/ui/button'
@@ -8,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 
 import type { RankedSource } from './auto-pick'
 import { HoldStill } from './hold-still'
+import { reallyMoved } from './really-moved'
 import { tellApart } from './source-facts'
 import { SourceRow } from './source-row'
 import { parseStreamMetadata, resolutionLabel } from './stream-metadata'
@@ -32,12 +34,12 @@ export function SourceList({ sources, target, best = true, without = [], onPlay 
   const picks = best && settings.enabled
   const pick = picks && (!addon || settled?.stream.addon_id === addon) ? settled : undefined
 
-  const root = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLDivElement>(null), pointed = useRef(false)
   // The best source leaves its group for the top, unless that would move rows someone may be about to press.
   const [lifted, setLifted] = useState<string>()
   const pickKey = pick?.key, shown = useRef(false), any = ranked.length > 0
   useLayoutEffect(() => {
-    if (pickKey && (!shown.current || window.matchMedia?.('(hover: hover)').matches && !root.current?.matches(':hover, :focus-within'))) setLifted(pickKey)
+    if (pickKey && (!shown.current || window.matchMedia?.('(hover: hover)').matches && !root.current?.matches(pointed.current ? ':hover, :focus-within' : ':focus-within'))) setLifted(pickKey)
     shown.current = any
   }, [pickKey, any])
 
@@ -72,18 +74,19 @@ export function SourceList({ sources, target, best = true, without = [], onPlay 
   const row = ({ key, stream }: RankedSource, whole = false) => <SourceRow key={key} stream={stream} addon={addons.get(stream.addon_id ?? '')} whole={whole} hint={hints.get(stream)} onPlay={play} />
 
   const total = sources.data.length, failed = sources.addons.filter(item => item.state === 'failed')
+  const online = useSyncExternalStore(changed => onlineManager.subscribe(changed), () => onlineManager.isOnline())
   if (sources.error) return <div role="alert" className="grid gap-3 text-sm"><p>Could not load your addons. {sources.error.message}</p><Button className="justify-self-start" variant="secondary" onClick={() => void sources.refetch()}>Retry</Button></div>
   const listed = groups.length > 0 || Boolean(pick)
   return (
-    <div className="source-list" ref={root} onKeyDown={moveBetweenRows}>
+    <div className="source-list" ref={root} onKeyDown={moveBetweenRows} onPointerMove={event => { pointed.current ||= reallyMoved(event) }}>
       <AddonChips sources={sources} selected={addon} onSelect={id => { setAddon(id); setLifted(settled?.key) }} />
       <p role="status" className="sr-only">{sources.isSearching ? total ? `${sourceCount(total)} so far` : '' : total ? sourceCount(total) : ''}</p>
       <div className="source-scroll">
         <HoldStill rows={ranked}>
           {!total && sources.isSearching ? <SourceRowsSkeleton best={picks} /> : !total ? (
             <div role="status" className="source-message">
-              <strong>{failed.length ? 'No sources loaded' : 'No sources found'}</strong>
-              <p>{failed.length ? 'Try the addons above again, or check them in settings.' : 'Your addons have nothing for this yet.'}</p>
+              <strong>{!online ? 'You’re offline' : failed.length ? 'No sources loaded' : 'No sources found'}</strong>
+              {online ? <p>{failed.length ? 'Try the addons above again, or check them in settings.' : 'Your addons have nothing for this yet.'}</p> : null}
             </div>
           ) : picks && !addon || pick ? (
             pick ? <SourceRow key={pick.key} stream={pick.stream} addon={addons.get(pick.stream.addon_id ?? '')} best={reasonFor(pick, target) ?? `From ${addons.get(pick.stream.addon_id ?? '')?.manifest.name ?? 'your addons'}`} onPlay={play} />

@@ -1,26 +1,17 @@
 // The few facts about a title that ranking and channels need, read from whatever
 // shape an addon sends. Everything is optional except an id, a type and a name.
 import { countryNamed } from '../shared/countries.js';
+import { people } from './ranking.js';
+import { castOf, genresOf, linked, list, ratingOf, runtimeMinutes, text } from '../shared/title-meta.js';
 
-const marks = { '&amp;': '&', '&apos;': "'", '&#39;': "'", '&quot;': '"' };
-const text = (value, max = 300) => typeof value === 'string' && value.trim() ? value.trim().replace(/&(?:amp|apos|quot|#39);/g, mark => marks[mark]).slice(0, max) : undefined;
-const list = value => (Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,|]/) : []).flatMap(item => text(item, 80) ?? []);
+/** As many as a title's page shows. Taste only goes by the first few (see `ranking.js`). */
+const CAST = 8;
 const image = value => typeof value === 'string' && /^https?:\/\//i.test(value) && value.length <= 2048 ? value : undefined;
 
 const genreAliases = { 'science fiction': 'sci-fi', scifi: 'sci-fi', 'sci fi': 'sci-fi', romantic: 'romance', animated: 'animation', kids: 'family', children: 'family', suspense: 'thriller', docuseries: 'documentary', historical: 'history', musical: 'music' };
 export function normalizeGenres(values) {
   const names = list(values).flatMap(value => value.split(/\s*(?:&|\/|\band\b)\s*/i)).map(value => value.trim().toLowerCase()).filter(Boolean);
   return [...new Set(names.map(name => genreAliases[name] ?? name))].slice(0, 8);
-}
-// "44 min", "1h 44min", "1:44:00", "PT1H44M" or a bare number of minutes.
-export function runtimeMinutes(value) {
-  if (typeof value === 'number') return value > 0 && value <= 1000 ? Math.round(value) : undefined;
-  if (typeof value !== 'string') return undefined;
-  const clock = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(value.trim());
-  const hours = clock ? clock[1] : /(\d+)\s*h/i.exec(value)?.[1];
-  const minutes = clock ? clock[2] : /(\d+)\s*m/i.exec(value)?.[1] ?? (hours ? 0 : /^\s*(\d+)\s*$/.exec(value)?.[1]);
-  const total = Number(hours ?? 0) * 60 + Number(minutes ?? 0);
-  return total > 0 && total <= 1000 ? total : undefined;
 }
 // Every sound of a Japanese name written in our letters, so "Aoi Tanaka" passes and "Cleo Mockup" does not. Each sound can
 // be read in one way only: with two, a long name that fails takes twice as long for every sound in it.
@@ -33,23 +24,19 @@ export function titleFacts(meta, fallbackType) {
   if (!meta || typeof meta !== 'object') return null;
   const id = text(String(meta.id ?? ''), 512), type = text(meta.type, 40) ?? fallbackType, name = text(meta.name) ?? text(meta.title);
   if (!id || !name || !['movie', 'series'].includes(type)) return null;
-  // Newer addons only describe people and genres through `links`.
-  const links = category => (Array.isArray(meta.links) ? meta.links : []).filter(link => typeof link?.category === 'string' && link.category.toLowerCase() === category).map(link => link.name);
-  const or = (value, category) => list(value).length ? list(value) : list(links(category));
-  const rating = Number.parseFloat(meta.imdbRating ?? links('imdb')[0]);
   const released = typeof meta.released === 'string' && Number.isFinite(Date.parse(meta.released)) ? new Date(meta.released).toISOString().slice(0, 10) : undefined;
   const releaseInfo = text(String(meta.releaseInfo ?? meta.year ?? ''), 40);
   const year = Number(/\d{4}/.exec(releaseInfo ?? released ?? '')?.[0]) || undefined;
   const countries = list(meta.country).map(country => countryNamed(country) ?? country);
-  const genres = normalizeGenres(or(meta.genres ?? meta.genre, 'genres')), cast = or(meta.cast, 'cast').slice(0, 5), directors = or(meta.director, 'directors').slice(0, 3);
+  const genres = normalizeGenres(genresOf(meta)), cast = castOf(meta).slice(0, CAST), directors = (list(meta.director).length ? list(meta.director) : linked(meta, 'directors')).slice(0, 3);
   return JSON.parse(JSON.stringify({
-    id, type, name, releaseInfo, released, year, rating: rating > 0 && rating <= 10 ? rating : undefined,
+    id, type, name, releaseInfo, released, year, rating: ratingOf(meta),
     // How much it is watched just now, on whatever scale the addon has.
     popularity: meta.popularity > 0 ? Math.round(meta.popularity * 1000) / 1000 : undefined,
     imdbId: /^tt\d+$/.test(meta.imdb_id ?? '') ? meta.imdb_id : undefined,
     // Where it is mainly from.
     country: countries[0],
-    genres: !genres.includes('anime') && isAnime(genres, countries, [...directors, ...cast]) ? [...genres, 'anime'] : genres, cast, directors,
+    genres: !genres.includes('anime') && isAnime(genres, countries, people({ directors, cast })) ? [...genres, 'anime'] : genres, cast, directors,
     runtime: runtimeMinutes(meta.runtime), status: text(meta.status, 40),
     poster: image(meta.poster), background: image(meta.background), description: text(meta.description, 400),
   }));

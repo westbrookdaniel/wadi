@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@/components/ui/toast'
 
 import { newMix, newMixSource, type ChannelInput, type ChannelTitle, type Found, type MixAsk, type Rule, type Words } from './channels'
-import { ChannelEditor, type EditorView } from './editor'
+import { ChannelEditor, type EditorView, type Like } from './editor'
 import { matchRules, mixFromName } from './mix-rules'
 
 const api = vi.fn()
@@ -23,11 +23,11 @@ let saved: ChannelInput | undefined
 let stored: object | undefined
 const asks = () => api.mock.calls.filter(([path]) => path === '/api/channels/mix').map(([, options]) => options.body as MixAsk)
 
-function Editor({ id }: { id?: string }) {
+function Editor({ id, like }: { id?: string; like?: Like }) {
   const [view, setView] = useState<EditorView>({})
-  return <ChannelEditor id={id} {...view} onView={setView} onDone={() => {}} />
+  return <ChannelEditor id={id} like={like} {...view} onView={setView} onDone={() => {}} />
 }
-const mount = (id?: string) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ToastProvider><Editor id={id} /></ToastProvider></QueryClientProvider>)
+const mount = (id?: string, like?: Like) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ToastProvider><Editor id={id} like={like} /></ToastProvider></QueryClientProvider>)
 const named = async (name: string) => { mount(); await userEvent.type(await screen.findByRole('textbox', { name: 'Channel name' }), name) }
 const makeMix = async () => { mount(); await userEvent.click(await screen.findByRole('button', { name: /^Make a mix/ })) }
 const include = () => screen.getByRole('combobox', { name: 'Include' })
@@ -198,4 +198,13 @@ describe('on a phone', () => {
     await userEvent.click(screen.getByText(/^Leave out, length/)); await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Rating' }), '7')
     await waitFor(() => expect(screen.getByText('1 set')).toBeInTheDocument()); expect(asks().at(-1)?.mix.rating).toBe(7)
   })
+})
+
+it('starts a channel from a title, ready to save', async () => {
+  answer = () => ({ total: 12, titles: titles(12) })
+  const name = 'A Title Much Longer Than Any Channel Name Can Be'
+  mount(undefined, { type: 'series', id: 'tram', name })
+  expect(await screen.findByRole('textbox', { name: 'Channel name' })).toHaveValue(`Like ${name}`.slice(0, 40).trim())
+  await userEvent.click(screen.getByRole('button', { name: 'Save channel' }))
+  await waitFor(() => expect(saved?.sources).toMatchObject([{ mix: { include: [{ kind: 'like', type: 'series', id: 'tram', name }] }, titles: titles(12) }]))
 })

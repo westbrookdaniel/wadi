@@ -23,6 +23,8 @@ const colours: Colour[] = ['amber', 'green', 'blue', 'coral', 'violet', 'pink', 
 
 /** Time slots and adding things are pages of their own over the same draft. */
 export type EditorView = { slots?: boolean; add?: AddView }
+/** A title a new channel is made from. */
+export type Like = Pick<ChannelTitle, 'type' | 'id' | 'name'>
 type Props = EditorView & { onView: (view: EditorView, replace?: boolean) => void; onDone: () => void }
 const ways: Array<{ view: AddView; label: string; hint: string; icon: typeof List }> = [
   { view: 'mix', label: 'Make a mix', hint: 'Say what you like and Wadi picks', icon: Sparkles },
@@ -31,23 +33,23 @@ const ways: Array<{ view: AddView; label: string; hint: string; icon: typeof Lis
 ]
 /** Titles in a channel so far. What a watchlist holds is only known later. */
 const countTitles = (sources: Source[]) => sources.reduce((count, source) => count + (isMix(source) ? source.titles?.length ?? 0 : 1), 0)
-export function ChannelEditor({ id, ...props }: Props & { id?: string }) {
+export function ChannelEditor({ id, like, ...props }: Props & { id?: string; like?: Like }) {
   const guide = useQuery(guideQuery())
   const channel = useQuery({ ...channelQuery(id ?? ''), enabled: Boolean(id) })
   if (channel.error) return <div className="p-6"><ErrorState error={channel.error} onRetry={() => void channel.refetch()} /></div>
   if (id ? !channel.data : guide.isLoading) return <div role="status" aria-label="Loading channel" className="grid gap-6 p-[50px] max-[800px]:p-[22px]"><Skeleton className="h-24 w-72" /><Skeleton className="h-40 w-full max-w-[780px]" /><Skeleton className="h-14 w-full max-w-[780px]" /></div>
   const saved = channel.data
   if (saved) return <EditorForm key={saved.id} id={saved.id} initial={{ name: saved.name, number: saved.number, colour: saved.colour, sources: saved.sources, order: saved.order, mode: saved.mode, timeZone: saved.timeZone, slots: saved.slots }} {...props} />
-  return <EditorForm initial={blank(guide.data)} {...props} />
+  return <EditorForm initial={blank(guide.data, like)} {...props} />
 }
 
-function blank(guide?: Guide): ChannelInput {
+function blank(guide?: Guide, like?: Like): ChannelInput {
   const channels = guide?.channels ?? [], taken = new Set(channels.map(item => item.number))
   // Leave the low numbers to the made for you channels.
   let number = Math.max(0, ...channels.filter(item => item.kind === 'ready').map(item => item.number)) + 1
   while (taken.has(number)) number++
-  const used = channels.map(item => item.colour)
-  return { name: '', number, colour: [...colours].sort((a, b) => used.filter(item => item === a).length - used.filter(item => item === b).length)[0], sources: [], order: 'shuffle', mode: 'going', timeZone: localTimeZone(), slots: [] }
+  const used = channels.map(item => item.colour), sources = like ? [newMixSource({ include: [{ kind: 'like', ...like }] })] : []
+  return { name: like ? `Like ${like.name}`.slice(0, 40).trim() : '', number, colour: [...colours].sort((a, b) => used.filter(item => item === a).length - used.filter(item => item === b).length)[0], sources, order: 'shuffle', mode: 'going', timeZone: localTimeZone(), slots: [] }
 }
 
 function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: string; initial: ChannelInput }) {
