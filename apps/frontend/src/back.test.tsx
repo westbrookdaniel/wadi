@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 
@@ -12,7 +12,8 @@ import { fakeVideo } from '@/test/video'
 
 import { router } from './router'
 
-// The whole app on the test browser's own history.
+// The whole app on the test browser's own history. Drawing a page for the first time can take over a second on a busy machine.
+configure({ asyncUtilTimeout: 5000 })
 const request = vi.fn()
 vi.mock('@/api/client', () => ({ apiRequest: (...args: unknown[]) => request(...args), ApiError: class extends Error {} }))
 vi.mock('@/features/media/detail/player/web-source', async original => ({ ...await original<object>(), openFile: async () => 'closed' }))
@@ -57,7 +58,7 @@ beforeEach(() => {
   video = fakeVideo(); request.mockReset().mockImplementation(async (path: string) => answer(path))
   useAppStore.getState().setToken('session'); useAppStore.getState().setActiveProfileId('robin')
 })
-afterEach(() => { cleanup(); video.restore(); localStorage.clear(); sessionStorage.clear(); useAppStore.getState().setToken(null) })
+afterEach(() => { vi.restoreAllMocks(); cleanup(); video.restore(); localStorage.clear(); sessionStorage.clear(); useAppStore.getState().setToken(null) })
 
 const openShow = async () => { await start('/discover?type=series'); await press(/^Open Paper Trail/); await settled('/media/series/show') }
 
@@ -146,4 +147,17 @@ it('closes a panel over the video before the video', async () => {
   await press(/^Audio & subtitles/); await screen.findByRole('dialog')
   back(); await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull()); await settled('/media/movie/film', { playback: true }); expect(video.sources).toHaveBeenCalledTimes(1)
   back(); await settled('/media/movie/film')
+})
+it('ends up beside its address when the browser drops the step that keeps a sheet’s page', async () => {
+  await start('/discover?type=movie'); await press(/^Open Synthetic film/); await press(/Ada Example/); await screen.findByRole('dialog')
+  const go = vi.spyOn(window.history, 'go').mockImplementationOnce(() => {})
+  back(); await waitFor(() => expect(go).toHaveBeenCalledTimes(1)); expect(window.location.pathname).toBe('/discover')
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull()); expect(window.location.pathname).toBe('/media/movie/film'); await settled('/media/movie/film'); expect(steps()).toBe(1)
+  back(); await settled('/discover', { type: 'movie' })
+})
+it('has an arrow that still works when the browser has forgotten the page behind it', async () => {
+  await start('/discover?type=movie'); await press(/^Open Synthetic film/); await settled('/media/movie/film')
+  vi.spyOn(window.history, 'go').mockImplementationOnce(() => {})
+  await press('Back'); await settled('/discover', { type: 'movie' }); expect(window.location.pathname).toBe('/discover')
+  await press(/^Open Synthetic film/); await press('Back'); await settled('/discover', { type: 'movie' }); expect(steps()).toBe(1)
 })

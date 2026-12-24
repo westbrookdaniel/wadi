@@ -6,7 +6,10 @@ import { createBrowserHistory, type AnyRouter, type RouterHistory } from '@tanst
  * shares it with another tab, so a link opened from outside has none.
  */
 type State = { trail?: string[]; __TSR_index?: number; __N?: boolean } | null
-const trail = () => (window.history.state as State)?.trail ?? []
+const entry = () => window.history.state as State
+const trail = () => entry()?.trail ?? []
+/** Entries without our state, such as one a hash link made, count as the first. The router does the same. */
+const indexOf = (state: State) => state?.__TSR_index || 0
 
 /** What opens over a page without leaving it. The rest of the search only says how the page looks. */
 const layers = ['playback', 'episode', 'slots', 'add']
@@ -16,8 +19,8 @@ function placeOf(href: string) {
 }
 const pathOf = (place: string) => place.split('?')[0]
 
-/** On the way to an entry behind this one, asked for by an arrow. */
-let leaving = false
+/** Set on the way to an entry behind this one, asked for by an arrow. */
+let leaving: ReturnType<typeof setTimeout> | undefined
 
 /** Goes back to `href` if that is what this page was opened over, past anything opened on the page since. Otherwise it takes this page's place. */
 export function leave(router: AnyRouter, href: string, options: { resetScroll?: boolean } = {}) {
@@ -29,9 +32,10 @@ export function leave(router: AnyRouter, href: string, options: { resetScroll?: 
   const found = behind.slice(0, under + 1).indexOf(to)
   const replace = () => void router.navigate({ href, replace: true, ...options })
   if (found < 0 && (!under || pathOf(to) === here)) { replace(); return }
-  leaving = true
-  if (found < 0) { const stop = router.history.subscribe(() => { stop(); replace() }) }
+  const stop = found < 0 ? router.history.subscribe(() => { stop?.(); replace() }) : undefined
   router.history.go(found < 0 ? -under : -found - 1)
+  // The browser forgets the oldest entries of a long visit, and going to one of those does nothing at all.
+  leaving = setTimeout(() => { leaving = undefined; stop?.(); replace() }, 500)
 }
 
 /** A panel, sheet, dialog or menu. All of them close on Escape, the topmost first. */
@@ -42,18 +46,26 @@ const closePanel = () => (document.activeElement ?? document.body).dispatchEvent
 export function openHistory(): RouterHistory | undefined {
   if (typeof window === 'undefined') return undefined
   // Back with a panel open steps forward again and closes the panel, so panels need no entries of their own.
+  let returning: ReturnType<typeof setTimeout> | undefined
+  const stepForward = (from: number) => {
+    window.history.go(1)
+    // Another press at the same moment can make the browser drop this step, which would leave the page beside its address.
+    returning = setTimeout(() => { returning = undefined; if (indexOf(entry()) === from) stepForward(from) }, 300)
+  }
   // Listeners on the window run in the order they were added. This one has to come before the router's own.
-  let returning = false
   window.addEventListener('popstate', event => {
-    const here = history.location.state.__TSR_index, index = (event.state as State)?.__TSR_index
+    const here = indexOf(history.location.state), index = indexOf(event.state as State)
     const returned = returning && index === here, asked = leaving
-    returning = leaving = false
-    if (returned) closePanel()
-    else if (!asked && index === here - 1 && openPanel()) { returning = true; window.history.go(1) }
+    clearTimeout(returning); clearTimeout(leaving); returning = leaving = undefined
+    // It may have closed by itself meanwhile, and Escape would then be for the page.
+    if (returned) { if (openPanel()) closePanel() }
+    else if (!asked && index === here - 1 && openPanel()) stepForward(index)
     else return
     event.stopImmediatePropagation()
   })
 
+  // An entry kept from an older version of Wadi has no place in the router's count, and neither would any after it.
+  if (!Number.isFinite(entry()?.__TSR_index)) window.history.replaceState(null, '')
   const history = createBrowserHistory(), { push, replace } = history, { pushState, replaceState } = window.history
   history.push = (href, ...rest) => {
     // Changes made together are joined into one, which would lose the first.
