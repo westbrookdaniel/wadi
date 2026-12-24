@@ -570,7 +570,7 @@ section:not(:has(.source-fold)) + section > .source-fold { margin-top: 1.25rem; 
 }
 
 /* A film or show: its artwork with what it is and the rest under that, and its episodes or sources beside all of it. On a phone one follows the other. */
-.title-page { display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 34vw, 500px); align-items: start; }
+.title-page { --title-side: clamp(340px, 34vw, 500px); display: grid; grid-template-columns: minmax(0, 1fr) var(--title-side); align-items: start; }
 .title-hero { position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: 100svh; padding: clamp(24px, 2.5vw, 36px) var(--page-gutter) clamp(32px, 4vw, 52px); overflow: hidden; }
 .title-top { display: flex; flex: 1; flex-direction: column; justify-content: space-between; gap: 6rem; }
 .title-art { position: absolute; inset: 0; z-index: -2; }
@@ -601,15 +601,16 @@ section:not(:has(.source-fold)) + section > .source-fold { margin-top: 1.25rem; 
 .title-action-icon { width: 46px; padding: 0; }
 :is(.title-back, .title-action, .title-description button, .title-side-button, .season-tabs button, .episode-earlier, .title-cast button):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
-.title-side { grid-area: 1 / 2 / span 2; position: sticky; top: 0; height: 100svh; min-width: 0; overflow: clip; background: var(--sidebar); }
+.title-side { grid-area: 1 / 2 / span 2; position: sticky; top: 0; height: 100dvh; min-width: 0; overflow: clip; background: var(--sidebar); }
 .title-slide { position: relative; height: 100%; }
 .title-pane { display: flex; flex-direction: column; height: 100%; padding: 32px 20px 0; }
 .title-slide > .title-pane { position: absolute; inset: 0; }
 .title-pane-over { visibility: hidden; background: var(--sidebar); translate: 100% 0; transition: translate 220ms cubic-bezier(.32, .72, 0, 1), visibility 0s 220ms; }
 [data-open] > .title-pane-over { visibility: visible; translate: 0 0; transition-delay: 0s; }
 .title-pane > .source-list { margin-inline: 0; }
-/* Their scrollbar is at the edge of the panel, not inside it. */
-.title-pane :is(.source-scroll, .episode-list) { margin-right: -20px; padding-right: 20px; scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent) transparent; }
+/* Their scrollbar is at the edge of the panel, not inside it. One that takes up room does so beside the rows, which stay as wide as what is above them. */
+.title-pane :is(.source-scroll, .episode-list) { margin-right: -20px; scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent) transparent; }
+.title-pane :is(.source-scroll, .episode-list) > * { width: calc(var(--title-side) - 40px); }
 .title-side-heading { flex: none; min-height: 44px; padding-inline: 12px; margin-bottom: 8px; align-content: center; font-size: 20px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .title-side-back { display: flex; align-items: center; gap: 4px; padding-left: 0; }
 .title-side-button { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 12px; cursor: pointer; }
@@ -680,7 +681,8 @@ button.episode-main { cursor: pointer; }
   .title-pane-over { background: var(--background); }
   .season-tabs { margin-inline: -10px; padding-inline: 22px; margin-bottom: 6px; mask-image: linear-gradient(90deg, transparent, #000 22px calc(100% - 22px), transparent); }
   .season-tabs button { height: 44px; }
-  .title-pane :is(.source-scroll, .episode-list) { margin-right: 0; padding-right: 0; overflow: visible; }
+  .title-pane :is(.source-scroll, .episode-list) { margin-right: 0; overflow: visible; }
+  .title-pane :is(.source-scroll, .episode-list) > * { width: auto; }
   .episode-main { grid-template-columns: clamp(96px, 38%, 120px) minmax(0, 1fr); gap: 13px; }
   .title-below { gap: 32px; padding-block: 28px 36px; }
   .title-cast { gap: 12px; }
