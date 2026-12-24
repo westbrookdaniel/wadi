@@ -10,7 +10,7 @@
 [data-controller] :focus, [data-controller] :has(> :focus) { --ring: var(--border); --tw-ring-shadow: 0 0 #0000 !important; outline: none !important; }
 [data-controller] .player-chrome:has(:focus) { opacity: 1; transform: none; }
 [data-controller] .player-chrome:has(:focus) * { pointer-events: auto !important; }
-[data-controller] .media-card-item > button { transition: scale 160ms ease-out; transform: none; box-shadow: none; }
+[data-controller] .media-card-item > button { transition: scale 160ms ease-out; transform: none; transform-origin: 50% 75%; box-shadow: none; }
 [data-controller] .media-card-item > button:focus { scale: 1.07; z-index: 1; }
 [data-controller] .media-row-bleed { padding-block: 20px; margin-block: -20px; }
 /* Nothing else is where the buttons are. */
