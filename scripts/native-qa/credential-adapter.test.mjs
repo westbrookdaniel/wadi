@@ -50,6 +50,7 @@ async function startup(useAdapter = true) {
     zod: exported({ z: { enum: () => ({ parse: value => value }) } }),
     './media.mjs': exported({ createMediaService: async () => ({ command: (...args) => { calls.push(['media', ...args]); return 'real-handler-result'; } }) }),
     './api-requests.mjs': exported({ createApiRequests }),
+    './desktop-settings.mjs': exported({ lookSchema: { parse: value => value }, openDesktopSettings: async () => ({ values: { startFullscreen: false, size: 100, background: '#0c0e12' }, save: async () => {} }) }),
     './updates.mjs': exported({ createUpdates: () => ({}) }),
     './credential-adapter.mjs': exported({ installSyntheticCredentials }),
   };

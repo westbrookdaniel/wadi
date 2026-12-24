@@ -11,17 +11,20 @@ type ArtworkProps = {
   className?: string
   eager?: boolean
   backdropSource?: 'catalog'
+  /** Blurs `src` until nothing in it can be made out, and says nothing about it. See features/media/spoilers.ts. */
+  spoiler?: boolean
 }
 
-export function Artwork({ src, fallback, alt = '', className, eager = false, backdropSource }: ArtworkProps) {
+export function Artwork({ src, fallback, alt = '', className, eager = false, backdropSource, spoiler = false }: ArtworkProps) {
   const [failed, setFailed] = useState<string[]>([])
   const shown = [src, fallback].find(source => source && !failed.includes(source))
+  const hidden = spoiler && shown === src
   return (
-    <div className={cn('artwork relative overflow-hidden bg-card', className)}>
+    <div className={cn('artwork relative overflow-hidden bg-card', className)} data-spoiler={hidden || undefined}>
       {shown ? (
         <RevealedImage
           src={shown}
-          alt={alt}
+          alt={hidden ? '' : alt}
           className="size-full object-cover"
           data-bg-source={backdropSource}
           loading={eager ? 'eager' : 'lazy'}

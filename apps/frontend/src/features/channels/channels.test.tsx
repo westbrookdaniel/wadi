@@ -10,6 +10,7 @@ import { ChannelPlaybackContext, type ChannelPlayer } from '@/features/media/det
 import { noteInput } from '@/features/media/detail/player/still-watching'
 import type { PlayableStream, PlaybackTarget } from '@/features/media/detail/types'
 import { useAutoPlayback } from '@/store/auto-playback'
+import { useDeviceStore } from '@/store/device-store'
 import { toggleAppFullscreen } from '@/lib/keyboard'
 import { fakeFullscreen } from '@/test/fullscreen'
 
@@ -88,7 +89,7 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: phone, addEventListener() {}, removeEventListener() {} }))
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); serve()
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); api.mockReset(); seek.mockReset(); openSources.mockReset(); openMedia.mockReset() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); api.mockReset(); seek.mockReset(); openSources.mockReset(); openMedia.mockReset(); useDeviceStore.setState({ spoilers: 'off' }) })
 
 describe('guide', () => {
   it('opens on the first channel and names the two groups', async () => {
@@ -129,6 +130,18 @@ describe('guide', () => {
     expect(screen.getByRole('button', { name: /^Orchard,/ })).toHaveFocus()
     await userEvent.keyboard('{ArrowRight}'); expect(screen.getByRole('button', { name: /^Signal,/ })).toHaveFocus()
     await userEvent.keyboard('{ArrowLeft}{Enter}'); expect(on.onWatch).toHaveBeenCalledWith('c3')
+  })
+  it('hides what an episode is called and looks like until it was seen, and shows the show in its place', async () => {
+    useDeviceStore.setState({ spoilers: 'titles' })
+    const seen = channels[1].items[0], unseen = channels[2].items[0]
+    for (const item of [seen, unseen]) Object.assign(item, { art: `/${item.id}-still.jpg`, media: { ...item.media, background: `/${item.media.id}.jpg` } })
+    seen.seen = true
+    mount(<GuidePage {...handlers()} />)
+    await userEvent.click(await screen.findByRole('button', { name: `Orchard, ${unseen.label}, on now` }))
+    expect(document.querySelector('img')).toHaveAttribute('src', '/orchard.jpg')
+    expect(document.body.innerHTML).not.toContain(unseen.title)
+    await userEvent.click(screen.getByRole('button', { name: `Harbour, ${seen.label}, ${seen.title}, on now` }))
+    expect(document.querySelector('img')).toHaveAttribute('src', `/${seen.id}-still.jpg`)
   })
   it('swaps the pick and keeps a ready-made channel', async () => {
     mount(<GuidePage {...handlers()} />)

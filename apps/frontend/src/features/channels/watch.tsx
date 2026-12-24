@@ -26,6 +26,7 @@ import { storedPlayback } from '@/store/playback-settings'
 import { usePlaybackDefaults } from '@/store/use-playback-defaults'
 
 import { clockTime, joinAt, lineup, moveOn, noSource, onNow, programmeLine, toMedia, toTarget, useGuide, useNow, type Channel, type OpenMedia, type Programme } from './channels'
+import { useSafeProgramme } from './use-safe-programme'
 import { ExternalChannel } from './external-channel'
 import { forgetAsk, forgetRemembered, isReturning, readRemembered, takeAsk, type Showing } from './opened-channel'
 import { useChannelSurfing } from './use-channel-surfing'
@@ -131,7 +132,7 @@ type Shared = {
 
 function TunedProgramme({ tuned, channel, ...shared }: Shared & { tuned: Tuned; channel: Channel }) {
   const { item } = tuned
-  const target = useMemo(() => toTarget(item), [item])
+  const { safe } = useSafeProgramme(), target = useMemo(() => toTarget(safe(item)), [item, safe]), line = programmeLine(safe(item))
   const { settings, ready } = usePlaybackDefaults()
   const streams = useStreams(target.mediaType, target.videoId ?? target.mediaId, ready)
   const { pick } = useSourcePick(streams, target)
@@ -163,7 +164,7 @@ function TunedProgramme({ tuned, channel, ...shared }: Shared & { tuned: Tuned; 
     setPlaying({ stream, startAt: channel.mode === 'going' && place >= item.end - item.start ? 0 : place })
   }
   if (!playing || unavailable) return <Screen>
-    {unavailable || searched && !pick ? <Failure tuned={tuned} channel={channel} addons={addons} tried={unavailable ?? []} nothing={noSource(streams, item)} onSources={unavailable || streams.data.length ? () => setSourcesOpen(true) : undefined} {...shared} /> : <Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} />}
+    {unavailable || searched && !pick ? <Failure tuned={tuned} channel={channel} addons={addons} tried={unavailable ?? []} nothing={noSource(streams, item)} onSources={unavailable || streams.data.length ? () => setSourcesOpen(true) : undefined} {...shared} /> : <Cover channel={channel} title={item.media.name} detail={line} note="Tuning in…" onBack={shared.onBack} />}
     <ChannelList {...shared} open={shared.surfing.listOpen} />
     <Dialog open={sourcesOpen} onOpenChange={setSourcesOpen}>
       <ReturnFocusDialogContent sheet={phone} className="dark content-start sm:max-w-lg">
@@ -178,7 +179,7 @@ function TunedProgramme({ tuned, channel, ...shared }: Shared & { tuned: Tuned; 
     render: (player: ChannelPlayer) => <Overlay player={player} tuned={tuned} channel={channel} startAt={playing.startAt} finishRemaining={settings.finishRemainingSeconds} send={send} onNotice={onNotice} onWatched={markWatched} onOver={goOn} addons={addons} {...shared} />,
   }
   return <ChannelPlaybackContext value={playback}>
-    <Suspense fallback={<Screen><Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} /></Screen>}>
+    <Suspense fallback={<Screen><Cover channel={channel} title={item.media.name} detail={line} note="Tuning in…" onBack={shared.onBack} /></Screen>}>
       <MediaPlayerPage sourcesOpen={sourcesOpen} onSourcesOpenChange={setSourcesOpen} onOpeningChange={ignoreOpening} media={toMedia(item.media)} stream={playing.stream} target={target} onBack={shared.onBack} />
     </Suspense>
   </ChannelPlaybackContext>
@@ -190,7 +191,7 @@ function Overlay({ player, addons, tuned, channel, startAt, finishRemaining, sen
 }) {
   const now = useNow(5)
   const { state, seek, controlsVisible, failed, stream, failures } = player
-  const { item } = tuned
+  const { item } = tuned, { safe, picture } = useSafeProgramme()
   const { currentTime: position, duration } = state, ready = state.status === 'ready' && duration > 0
   // A few minutes in place of a whole programme is a provider saying it has nothing yet. It says nothing about the programme.
   const notice = ready && duration < 300 && duration < (item.end - item.start) / 4
@@ -232,7 +233,7 @@ function Overlay({ player, addons, tuned, channel, startAt, finishRemaining, sen
   const behind = channel.mode === 'going' && ready && now - item.start - position > 60
   if (failed) return <><Failure problem={localFailure(state.error ?? '')} tuned={tuned} channel={channel} addons={addons} tried={failures.length ? failures : [{ stream, reason: state.error ?? '' }]} onSources={player.openSources} {...shared} /><ChannelList {...shared} open={shared.surfing.listOpen} /></>
   return <>
-    {!begun ? <Cover channel={channel} title={item.media.name} detail={programmeLine(item)} note="Tuning in…" onBack={shared.onBack} /> : null}
+    {!begun ? <Cover channel={channel} title={item.media.name} detail={programmeLine(safe(item))} note="Tuning in…" onBack={shared.onBack} /> : null}
     <ChannelList {...shared} open={shared.surfing.listOpen} />
     {ready ? <div data-visible={controlsVisible} className="channel-over pointer-events-none absolute inset-x-6 bottom-[calc(var(--player-above-controls)+16px)] z-[6] flex items-end justify-between gap-4 opacity-0 transition-opacity duration-200 data-[visible=false]:invisible data-[visible=true]:opacity-100 max-[620px]:inset-x-4">
       <div className={cn('pointer-events-auto flex flex-wrap items-center gap-2', shared.surfing.listOpen && 'invisible')}>
@@ -242,7 +243,7 @@ function Overlay({ player, addons, tuned, channel, startAt, finishRemaining, sen
         <Button className={overVideo} aria-label="Details" onClick={shared.onDetails}><Info aria-hidden="true" /> <span className="max-[620px]:hidden">Details</span></Button>
         {behind ? <Button className={overVideo} onClick={() => now < item.end ? seek(Math.min(now - item.start, duration - 1)) : shared.onLive()}><Radio aria-hidden="true" /> Back to live</Button> : null}
       </div>
-      {next ? <div className="channel-next flex min-w-0 items-center gap-4 text-right max-[620px]:hidden"><div className="min-w-0"><p className="text-sm text-white/65">{channel.mode === 'waits' || behind ? 'Next' : `Next at ${clockTime(next.start)}`}</p><p className="truncate font-medium">{next.media.name}</p></div><Artwork src={next.art} fallback={next.media.poster} className="h-[70px] w-[124px] shrink-0 rounded-lg" /></div> : null}
+      {next ? <div className="channel-next flex min-w-0 items-center gap-4 text-right max-[620px]:hidden"><div className="min-w-0"><p className="text-sm text-white/65">{channel.mode === 'waits' || behind ? 'Next' : `Next at ${clockTime(next.start)}`}</p><p className="truncate font-medium">{next.media.name}</p></div><Artwork {...picture(next)} className="h-[70px] w-[124px] shrink-0 rounded-lg" /></div> : null}
     </div> : null}
   </>
 }

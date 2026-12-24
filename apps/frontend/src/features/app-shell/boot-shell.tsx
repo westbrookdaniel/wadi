@@ -1,6 +1,7 @@
 import { HomeSkeleton } from '@/components/status'
 import { appBackground, appNavigation, appNavigationItem, appNavigationList, appPage, pagePadding } from '@/lib/styles'
 import { cn } from '@/lib/utils'
+import { themeScript } from '@/lib/look'
 import { navItems } from './nav-items'
 
 /**
@@ -26,10 +27,8 @@ export function BootShell() {
  * behind it. That is done here because Next puts back any address changed after it has started. Keep it in
  * step with app-store, device-store, playback-settings, opened-channel and back.
  */
-export const bootScript = `(function(){try{
+export const bootScript = `${themeScript};(function(){try{
 var root=document.documentElement,store=localStorage,device=(JSON.parse(store.getItem('wadi.device')||'{}').state)||{};
-var dark=device.theme==='dark'||device.theme!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches;
-root.classList.toggle('dark',dark);root.style.colorScheme=dark?'dark':'light';
 var token=store.getItem('wadi.auth.token'),path=location.pathname,playback=/[?&]playback=([^&]+)/.exec(location.search);
 var profile=store.getItem('wadi.auth.profile_id'),home=path==='/'||path==='/home';
 if(!token)root.dataset.boot='auth';

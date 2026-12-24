@@ -1,4 +1,5 @@
 import { useRef, type MouseEvent, type PointerEvent } from 'react'
+import { pageZoom } from '@/lib/look'
 
 /** Fast enough, in pixels per millisecond, to count as a flick however short it was. */
 const FLICK = 0.4
@@ -54,7 +55,7 @@ export function useSwipeAway({ sideways = false, far, onHold, onAway }: {
         held.element.setPointerCapture?.(event.pointerId)
       }
       // Written straight to the element, so it stays under the finger without a render per move.
-      const moved = distance(event, held)
+      const moved = distance(event, held) / pageZoom()
       held.element.style.transition = 'none'
       held.element.style.translate = held.axis === 'x' ? `${moved}px 0` : `0 ${moved}px`
     },

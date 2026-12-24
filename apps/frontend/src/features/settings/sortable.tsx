@@ -3,6 +3,7 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, us
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react'
+import { pageZoom } from '@/lib/look'
 import { cn } from '@/lib/utils'
 import type { MenuOption } from './options-menu'
 
@@ -17,7 +18,7 @@ export function SortableList({ ids, label, onReorder, children }: { ids: string[
 
 export function SortableRow({ id, title, disabled, fixed, className, children }: { id: string; title: string; disabled?: boolean; /** Has no place to move to. */ fixed?: boolean; className?: string; children: ReactNode }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled: disabled || fixed })
-  return <li ref={setNodeRef} style={{ transform: CSS.Translate.toString(transform), transition }} className={cn('settings-row flex-nowrap! gap-x-3!', isDragging && 'relative z-10 rounded-xl border-transparent bg-popover shadow-xl', className)}>
+  return <li ref={setNodeRef} style={{ transform: transform ? CSS.Translate.toString({ ...transform, x: transform.x / pageZoom(), y: transform.y / pageZoom() }) : undefined, transition }} className={cn('settings-row flex-nowrap! gap-x-3!', isDragging && 'relative z-10 rounded-xl border-transparent bg-popover shadow-xl', className)}>
     {fixed ? <span className="w-7 shrink-0" />
       : <button type="button" {...attributes} {...listeners} aria-label={`Reorder ${title}`} disabled={disabled} className="-ml-2 grid h-10 w-9 shrink-0 cursor-grab touch-none place-items-center rounded-lg text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-30"><GripVertical className="size-4" aria-hidden="true" /></button>}
     {children}

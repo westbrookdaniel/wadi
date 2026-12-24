@@ -9,6 +9,7 @@ import type { AuthResponse } from '@/api/types'
 import { Input } from '@/components/ui/input'
 import { PasswordInput } from '@/components/ui/password-input'
 import { desktopBridge } from '@/lib/desktop'
+import { zoomedQuery } from '@/lib/look'
 import { newPassword, notALogin, offerToSave } from '@/lib/passwords'
 import { useAppStore } from '@/store/app-store'
 import { AuthButton, AuthShell } from './auth-shell'
@@ -88,7 +89,7 @@ function AuthForm({ id, title, action, busy, problem, fields, onSubmit, children
   const form = useRef<HTMLFormElement>(null), sentAt = sent?.at
   useEffect(() => {
     // On a phone the keyboard would cover a page nobody has read yet.
-    if (!sentAt && !window.matchMedia?.('(min-width: 801px)').matches) return
+    if (!sentAt && !window.matchMedia?.(zoomedQuery('(min-width: 801px)')).matches) return
     const inputs = [...form.current?.querySelectorAll<HTMLInputElement>('input:not([tabindex="-1"])') ?? []], first = inputs.find(input => !input.value) ?? inputs[0]
     first?.focus()
   }, [sentAt])

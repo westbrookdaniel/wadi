@@ -1,12 +1,17 @@
+import type { Theme } from '@/lib/look'
+
 /** Every setting, where it lives, and the other names people may look for. The rows take their labels from here. */
 
-export type SettingsPageId = 'home' | 'playback' | 'playback/fine-tuning' | 'subtitles' | 'subtitles/exact' | 'addons' | 'account' | 'device'
+export type SettingsPageId = 'home' | 'playback' | 'playback/fine-tuning' | 'subtitles' | 'subtitles/exact' | 'addons' | 'account' | 'appearance' | 'device'
 type Entry = { page: SettingsPageId; label: string; words: string; /** Shown inside this other setting. */ within?: string; desktop?: true }
 
 export const pageTitles: Record<SettingsPageId, string> = {
   home: 'Home', playback: 'Playback', 'playback/fine-tuning': 'Fine tuning', subtitles: 'Subtitles', 'subtitles/exact': 'Exact values',
-  addons: 'Addons', account: 'Account', device: 'App and player',
+  addons: 'Addons', account: 'Account', appearance: 'Appearance', device: 'App and player',
 }
+
+/** In the order they are offered. Every colour is in index.css. */
+export const themeNames: Record<Theme, string> = { system: 'Match system', light: 'Light', dark: 'Dark', black: 'Black', dusk: 'Dusk', oasis: 'Oasis', midnight: 'Midnight', sand: 'Sand' }
 
 export const settings = {
   'top-of-home': { page: 'home', label: 'Top of Home', words: 'for you picks made for you hero content show hide featured banner first available catalog spotlight' },
@@ -90,7 +95,10 @@ export const settings = {
   'delete-account': { page: 'account', label: 'Delete account', words: 'remove close erase' },
   legal: { page: 'account', label: 'Terms, Privacy and Source code', words: 'legal policy terms of service github' },
 
-  appearance: { page: 'device', label: 'Appearance', words: 'theme dark light system mode match' },
+  appearance: { page: 'appearance', label: 'Theme', words: 'appearance look colours colors dark light system mode match black oled dusk oasis midnight sand' },
+  size: { page: 'appearance', label: 'Size', words: 'zoom scale interface ui text font larger smaller bigger percent' },
+  spoilers: { page: 'appearance', label: 'Hide spoilers', words: 'blur episode pictures thumbnails titles descriptions unwatched' },
+
   'play-videos-in': { page: 'device', label: 'Play videos in', words: 'external player default stream action open copy stream link vlc mpv iina mx player infuse outplayer m3u playlist' },
   'custom-player': { page: 'device', label: 'Custom player link', words: 'custom player url template external', within: 'play-videos-in' },
   'ask-profile': { page: 'device', label: 'Ask who’s watching', words: 'profile when wadi opens start launch' },

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { useIsPhone } from '@/hooks/use-media-query'
+import { pageZoom } from '@/lib/look'
 
 /**
  * Two panels in one place: `over` slides in on top of `under`, which stays as it was left, scrolled and all. Opening
@@ -25,7 +26,7 @@ export function Slide({ open, under, over, returnTo }: { open: boolean; under: R
     frame.current.toggleAttribute('data-over', open)
     if (first) return
     scrolled.current = open ? from : undefined
-    ;(open ? below : above).current!.style.top = phone ? `${to - from}px` : ''
+    ;(open ? below : above).current!.style.top = phone ? `${(to - from) / pageZoom()}px` : ''
     ;(open ? above : below).current!.style.top = ''
     if (to !== from) window.scrollTo({ top: to, behavior: 'instant' })
     const target = open ? above.current.querySelector('button') : back.current(below.current)

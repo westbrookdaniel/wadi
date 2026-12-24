@@ -6,6 +6,7 @@ import type { MediaPreview } from '@/api/types'
 import { AddonAvatar } from '@/components/addon-avatar'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { useShownTitle } from '../spoilers'
 import { streamAddon } from './addon-name'
 import { reconcilePlaybackPosition } from './playback-session'
 import { formatTimestamp } from './player/format-timestamp'
@@ -62,7 +63,7 @@ function OpeningContent({ open, media, target, state, playsHere, onBack, onChang
   const watch = findWatchState(watchData.data, target.videoId) ?? defaultWatchState(target.mediaType, target.mediaId, target.videoId)
   const position = watch.watched ? 0 : reconcilePlaybackPosition(target, watch)
   const progress = watch.duration_seconds ? Math.min(1, position / watch.duration_seconds) : 0
-  const label = episodeLine(target.episodeContext)
+  const title = useShownTitle(target), label = episodeLine(target.episodeContext && { ...target.episodeContext, title })
   const description = describeStream(state.stream) ?? addonName ?? 'This source'
   const status = state.message ?? (quiet ? '' : phaseLine(state.phase, addonName))
 

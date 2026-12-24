@@ -94,7 +94,7 @@ function AccountDialog({ kind, email, onClose, onChanged }: { kind: 'password' |
       {password('current-password', 'Current password', current, setCurrent, { autoComplete: 'current-password' })}
       {kind === 'password' ? password('new-password', 'New password', next, setNext, newPassword) : null}
       {submit.error ? <p role="alert" className="text-sm text-destructive">{submit.error.message}</p> : null}
-      <div className="flex justify-end gap-2"><Button type="button" variant="secondary" disabled={submit.isPending} onClick={onClose}>Cancel</Button><Button type="submit" variant={kind === 'delete' ? 'destructive' : 'default'} disabled={submit.isPending || kind === 'delete' && confirmation.trim().toLowerCase() !== email.toLowerCase()}>{submit.isPending ? 'Working…' : kind === 'delete' ? 'Delete account permanently' : 'Change password'}</Button></div>
+      <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="secondary" disabled={submit.isPending} onClick={onClose}>Cancel</Button><Button type="submit" variant={kind === 'delete' ? 'destructive' : 'default'} disabled={submit.isPending || kind === 'delete' && confirmation.trim().toLowerCase() !== email.toLowerCase()}>{submit.isPending ? 'Working…' : kind === 'delete' ? 'Delete account permanently' : 'Change password'}</Button></div>
     </form>
   </ReturnFocusDialogContent></Dialog>
 }

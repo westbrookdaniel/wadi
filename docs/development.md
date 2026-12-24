@@ -209,6 +209,15 @@ A code belongs to the page that asked (its `challenge`). Sending again from that
 
 Resetting or changing a password ends every other session (web and desktop), unused desktop sign-in codes, all API keys and OAuth connections with their tokens, unfinished email verification and other reset codes. A change keeps the session that made it. Anything that grants access locks the account row first and checks again, so nothing asked for with the old password can finish after the change.
 
+## Appearance: themes, size and spoilers
+
+Settings → Appearance is kept per device, in `wadi.device`.
+
+- **Themes.** The colours are the token blocks at the top of `src/index.css`; `themes` in `src/lib/look.ts` repeats each background for the browser's bar and the desktop window, and `look.test.ts` checks that the two agree and that text meets AA. Use the tokens (`text-primary-text` for accent-coloured text) rather than a colour of your own. The player and the log-in pages are always `dark`.
+- **Size.** The desktop window uses its own zoom. The web uses CSS zoom on the root, which leaves media queries and units such as `vh` alone, so `applySize` rewrites both in the loaded styles. Nothing extra is needed in new CSS or Tailwind classes. In JavaScript, `getBoundingClientRect` and pointer positions are in enlarged pixels: divide by `pageZoom()` before using them as a style, and ask media queries through `useMediaQuery`. Subtitles and the video undo it. Phones are offered 100% and up, as far as 300 CSS pixels remain.
+- **No flash.** `themeScript` runs in the head and `sizeScript` first in the body, before the first paint. Desktop gets the first as `look.js`, because its content security policy allows no inline scripts.
+- **Spoilers.** `useSpoilers` in `src/features/media/spoilers.ts` decides what is hidden: pass `hidesPicture(seen)` to `Artwork` as `spoiler`, and show the episode that `safe(episode, seen)` returns. An episode counts as seen once it is watched or begun, and as unseen while that is not known. Channels use `useSafeProgramme`; the server marks their episodes with `seen`.
+
 ## Signing-in forms and password managers
 
 `src/features/auth` holds every page before the app. Each flow (`log-in`, `sign-up`, `reset-password`) is one real `<form method="post">` from start to finish. The email (`username`) and password stay in it, hidden from people and screen readers, while the emailed code is asked for: sending the code is what makes the account, so that is when a password manager has to see them. The form leaves the page only once it has worked. Passwords are held in component state alone, never in a mutation, storage or an address. Fields that are not a login use `notALogin` from `src/lib/passwords.ts`.

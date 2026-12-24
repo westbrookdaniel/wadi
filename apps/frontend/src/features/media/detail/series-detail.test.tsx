@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { MediaPreview, WatchState } from '@/api/types'
 import { useAppStore } from '@/store/app-store'
+import { useDeviceStore } from '@/store/device-store'
 
 import { defaultSeason, parseSeasonValue, seasonLabel, uniqueSeasons } from './episode-labels'
 import { SeriesDetailPage } from './series-detail'
@@ -49,7 +50,7 @@ const current = () => document.querySelector('[data-current] .episode-name')?.te
 const phone = () => vi.spyOn(window, 'matchMedia').mockImplementation(query => ({ matches: query.includes('max-width: 800px'), addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList)
 
 beforeEach(() => { window.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList; useAppStore.setState({ activeProfileId: 'profile' }); answer() })
-afterEach(() => { cleanup(); vi.restoreAllMocks(); request.mockReset(); localStorage.clear(); useAppStore.setState({ activeProfileId: null }) })
+afterEach(() => { cleanup(); vi.restoreAllMocks(); request.mockReset(); localStorage.clear(); useAppStore.setState({ activeProfileId: null }); useDeviceStore.setState({ spoilers: 'off' }) })
 
 describe('seasons', () => {
   it('come in order, with the specials last', () => {
@@ -236,5 +237,33 @@ describe('without episodes', () => {
     open()
     expect(await screen.findByText('1. Part 1')).toBeInTheDocument(); expect(screen.getByRole('alert')).toHaveTextContent('Not now')
     expect(within(row('1. Part 1')).getByRole('button', { name: /^Watched/, hidden: true })).toBeDisabled()
+  })
+})
+
+describe('hidden spoilers', () => {
+  const list = [episode(1, 1), episode(1, 2), episode(1, 3)].map((item, index) => ({ ...item, title: `Secret ${index + 1}`, overview: `Told ${index + 1}`, thumbnail: `/still-${index + 1}.jpg` }))
+  const hidden = () => [...document.querySelectorAll('li')].map(item => item.querySelector('[data-spoiler]') !== null)
+  const watch = [watched('s1e1', 9), watched('s1e2', 5, { watched: false, position_seconds: 300, duration_seconds: 2800 })]
+  it('are the pictures of episodes nobody has begun, and with titles also their names', async () => {
+    useDeviceStore.setState({ spoilers: 'pictures' }); answer({ watch })
+    open({ media: show(list) })
+    await waitFor(() => expect(hidden()).toEqual([false, false, true]))
+    expect(rows()).toEqual(['1. Secret 1', '2. Secret 2', '3. Secret 3'])
+    act(() => useDeviceStore.setState({ spoilers: 'titles' }))
+    expect(rows()).toEqual(['1. Secret 1', '2. Secret 2', 'Episode 3'])
+    expect(document.body.innerHTML).not.toMatch(/Secret 3|Told 3/)
+  })
+  it('are shown as soon as an episode is ticked', async () => {
+    useDeviceStore.setState({ spoilers: 'titles' }); answer({ watch })
+    open({ media: show(list) })
+    await waitFor(() => expect(hidden()).toEqual([false, false, true]))
+    await userEvent.click(within(row('Episode 3')).getByRole('button', { name: /watched/i }))
+    await waitFor(() => expect(rows()?.[2]).toBe('3. Secret 3')); expect(hidden()[2]).toBe(false)
+  })
+  it('stay hidden until it is known what was watched', async () => {
+    useDeviceStore.setState({ spoilers: 'titles' }); answer({ watch: new Promise(() => {}) })
+    open({ media: show(list) })
+    await tab('Season 1').catch(() => null)
+    expect(rows()).toEqual(['Episode 1', 'Episode 2', 'Episode 3']); expect(hidden()).toEqual([true, true, true])
   })
 })

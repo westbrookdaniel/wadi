@@ -9,9 +9,9 @@
 .settings-switch { position: relative; flex-shrink: 0; width: 2.75rem; height: 1.625rem; border-radius: 99px; background: color-mix(in srgb, var(--foreground) 24%, transparent); transition: background 150ms; }
 /* A finger-sized target around the drawing. */
 .settings-switch::after { content: ''; position: absolute; inset: -9px -6px; }
-.settings-switch > span { position: absolute; top: 3px; left: 3px; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: #fff; transition: transform 150ms, background 150ms; }
+.settings-switch > span { position: absolute; top: 3px; left: 3px; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--background); transition: transform 150ms, background 150ms; }
 .settings-switch[aria-checked=true] { background: var(--primary); }
-.settings-switch[aria-checked=true] > span { transform: translateX(1.125rem); background: #2b2006; }
+.settings-switch[aria-checked=true] > span { transform: translateX(1.125rem); background: var(--primary-foreground); }
 .settings-switch:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .settings-switch:disabled { opacity: .45; }
 
@@ -33,9 +33,28 @@
 .settings-slider:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; border-radius: 4px; }
 
 .settings-card { display: grid; gap: 10px; justify-items: center; color: var(--muted-foreground); }
-.settings-card > span:first-child { display: grid; width: 100%; overflow: hidden; border-radius: 13px; box-shadow: 0 0 0 1px var(--border); }
+.settings-card > span:first-child { display: grid; width: 100%; overflow: hidden; border-radius: 15px; box-shadow: 0 0 0 1px var(--border); }
 .settings-card[aria-checked=true] { color: var(--foreground); }
-.settings-card[aria-checked=true] > span:first-child { box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--primary); }
+.settings-card[aria-checked=true] > span:first-child { outline: 2.5px solid var(--primary); outline-offset: 3px; }
+
+.theme-picture { width: 100%; background: radial-gradient(90% 80% at 30% 0, var(--glow), transparent), var(--background); }
+
+/* `--at` runs from 0 at the smallest size to 1 at the largest, for the middle of a round end as wide as the track is tall. */
+.settings-size { --track: 30px; display: grid; gap: 9px; width: 470px; max-width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+.settings-row:has(.settings-size) { padding-block: 20px; }
+.settings-size > span { position: relative; height: 20px; }
+.settings-size > span > * { --x: calc(var(--track) / 2 + var(--at) * (100% - var(--track))); }
+.settings-size > span > span { position: absolute; left: var(--x); translate: -50%; line-height: 20px; color: var(--muted-foreground); }
+.settings-size > span > span[data-on] { color: var(--foreground); font-weight: 600; }
+.settings-size > span:last-child { height: var(--track); border-radius: 99px; background: linear-gradient(90deg, var(--primary) calc(var(--track) / 2 + var(--at) * (100% - var(--track))), transparent 0), var(--muted); }
+.settings-size i { position: absolute; top: calc(50% - 3px); left: calc(var(--x) - 3px); width: 6px; height: 6px; border-radius: 50%; background: color-mix(in oklab, var(--foreground) 45%, transparent); }
+.settings-size i[data-past] { background: color-mix(in oklab, var(--primary-foreground) 45%, transparent); }
+.settings-size input { position: absolute; inset: -7px 0; appearance: none; width: 100%; height: 44px; margin: 0; border-radius: 99px; background: none; cursor: pointer; }
+.settings-size input::-webkit-slider-runnable-track { height: var(--track); }
+.settings-size input::-webkit-slider-thumb { appearance: none; width: var(--track); height: var(--track); border: 4px solid var(--primary); border-radius: 50%; background: var(--primary-foreground); }
+.settings-size input::-moz-range-thumb { box-sizing: border-box; width: var(--track); height: var(--track); border: 4px solid var(--primary); border-radius: 50%; background: var(--primary-foreground); }
+.settings-size input:focus-visible { outline: none; }
+.settings-size > span:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 3px; }
 
 @media (pointer: coarse) { .settings-select { min-height: 44px; font-size: 16px; } }
 @media (prefers-reduced-motion: reduce) { .settings-switch, .settings-switch > span { transition: none; } .settings-target[data-found] { animation: none; outline: 2px solid var(--primary); } }
