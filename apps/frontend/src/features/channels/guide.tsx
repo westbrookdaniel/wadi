@@ -10,7 +10,7 @@ import { useToast } from '@/components/ui/toast-context'
 import { useMadeForYou } from '@/features/for-you/preferences'
 import { cn } from '@/lib/utils'
 
-import { clockTime, keepChannel, lineup, numberColour, onNow, programmeLine, refreshKey, somethingElse, toMedia, updateGuide, useGuide, useNow, type Channel, type Programme } from './channels'
+import { clockTime, keepChannel, lineup, numberColour, onNow, programmeLine, refreshGuide, somethingElse, toMedia, updateGuide, useGuide, useNow, type Channel, type Programme } from './channels'
 import type { MediaPreview } from '@/api/types'
 
 const HALF_HOUR = 1800, MINUTE_WIDTH = 8.2, HOURS = 12
@@ -44,7 +44,7 @@ function useChannelActions() {
     updateGuide(client, saved)
     toast({ title: `${saved.name} is now one of your channels` })
     // Another made for you channel takes its place.
-    void client.invalidateQueries({ queryKey: refreshKey() })
+    void refreshGuide(client)
   }, onError: failed })
   const swap = useMutation({ mutationFn: (channel: Channel) => somethingElse(channel.id), onSuccess: saved => updateGuide(client, saved), onError: failed })
   return { keep, swap }

@@ -15,6 +15,8 @@ const COLOURS = ['amber', 'green', 'blue', 'coral', 'violet', 'pink', 'teal'];
 const FOR_YOU = 'for-you';
 /** Ready channels beside For You. */
 const READY = 3;
+/** When the catalogs cannot fill them, how long until they are asked again. For You's `updated_at` says when that was. */
+const LOOK_AGAIN = 10 * 60000, NOT_LOOKED = new Date(0).toISOString();
 
 const text = max => z.string().trim().min(1).max(max);
 const image = z.string().max(2048).refine(value => /^https?:\/\//.test(value)).optional().catch(undefined);
@@ -181,39 +183,53 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
 
   /** Look at the ready channels again weekly, and make another at once when one was kept or deleted. Their numbers and the user's changes to them stay. */
   async function makeReady(user, day, limits) {
-    const existing = await db.all('SELECT id,kind,ready_key,number,colour,config_json,updated_at FROM channels WHERE profile_id=?', user.profile_id);
-    const ready = existing.filter(row => row.kind === 'ready'), taken = new Set(existing.map(row => row.number)), now = new Date(clock()).toISOString();
-    const insert = (key, name, colour, sources) => {
-      const number = freeNumber(taken); taken.add(number);
-      return db.run("INSERT INTO channels(id,user_id,profile_id,kind,ready_key,number,name,colour,config_json,updated_at) VALUES(?,?,?,'ready',?,?,?,?,?,?) ON CONFLICT DO NOTHING", randomUUID(), user.id, user.profile_id, key, number, name, colour, JSON.stringify({ sources, order: 'shuffle', mode: key === FOR_YOU ? 'waits' : 'going', timeZone: 'UTC', slots: [] }), now);
+    const now = new Date(clock()).toISOString();
+    const load = async (run, lock = '') => {
+      const existing = await run.all(`SELECT id,kind,ready_key,number,colour,config_json,updated_at FROM channels WHERE profile_id=? ${lock}`, user.profile_id);
+      const extras = existing.filter(row => row.kind === 'ready' && row.ready_key !== FOR_YOU);
+      return { existing, extras, gaps: READY - extras.length, due: extras.some(row => clock() - Date.parse(row.updated_at) >= 7 * DAY * 1000) };
     };
-    if (!existing.some(row => row.ready_key === FOR_YOU)) await insert(FOR_YOU, 'For You', 'amber', []);
-    const extras = ready.filter(row => row.ready_key !== FOR_YOU);
-    const due = extras.some(row => clock() - Date.parse(row.updated_at) >= 7 * DAY * 1000);
-    if (!due && extras.length >= READY) return;
+    const insert = (run, taken, key, name, colour, sources, at) => {
+      const number = freeNumber(taken); taken.add(number);
+      return run.run("INSERT INTO channels(id,user_id,profile_id,kind,ready_key,number,name,colour,config_json,updated_at) VALUES(?,?,?,'ready',?,?,?,?,?,?) ON CONFLICT DO NOTHING", randomUUID(), user.id, user.profile_id, key, number, name, colour, JSON.stringify({ sources, order: 'shuffle', mode: key === FOR_YOU ? 'waits' : 'going', timeZone: 'UTC', slots: [] }), at);
+    };
+    const numbers = rows => new Set(rows.map(row => row.number));
+    const { existing: before, gaps: open, due: old } = await load(db), forYou = before.find(row => row.ready_key === FOR_YOU);
+    if (!forYou) await insert(db, numbers(before), FOR_YOU, 'For You', 'amber', [], NOT_LOOKED);
+    else {
+      if (!old && open <= 0) return;
+      // The catalogs could not fill them a moment ago, and are the same ones.
+      const addons = await db.get('SELECT max(updated_at) AS at FROM addons WHERE user_id=?', user.id);
+      if (clock() - Date.parse(forYou.updated_at) < LOOK_AGAIN && !(addons.at > forYou.updated_at)) return;
+    }
     const candidates = await titles.pool(user, limits.deadline);
     const { signals, seen } = await titles.history(user, { day, offered: candidates, deadline: limits.deadline, lookups: 0 });
     const exclude = new Set([...signals.filter(item => item.signal === 'dismissed').flatMap(item => titleKeys(item.facts)), ...[...seen].flatMap(([key, facts]) => key.startsWith('movie:') ? [key, ...facts ? titleKeys(facts) : []] : [])]);
-    const kept = existing.filter(row => row.kind === 'own' && row.ready_key).map(row => row.ready_key);
-    const made = readyChannels({ candidates, history: signals, exclude, seed: user.profile_id, day, keep: extras.map(row => row.ready_key), count: READY + kept.length }).filter(channel => !kept.includes(channel.key)).slice(0, READY);
-    const colours = existing.map(row => row.colour);
-    let gaps = READY - extras.length;
-    for (const { key, name, colour, titles: facts } of made) {
-      const sources = facts.map(({ type, id, name: title, poster, background, releaseInfo, runtime }) => ({ type, id, name: title, poster, background, releaseInfo, runtime }));
-      const row = extras.find(item => item.ready_key === key);
-      if (row) {
-        // Filling a gap leaves the others exactly as they are.
-        if (due) await db.run('UPDATE channels SET config_json=?,updated_at=? WHERE id=?', JSON.stringify({ ...JSON.parse(row.config_json), sources }), now, row.id);
-        continue;
+    await db.transaction(async tx => {
+      // One at a time per profile, from what is there now: asking the catalogs took a while, and a channel may have been kept or made meanwhile.
+      if (!await tx.get('SELECT id FROM profiles WHERE id=? FOR UPDATE', user.profile_id)) return;
+      const { existing, extras, gaps, due } = await load(tx, 'ORDER BY id FOR UPDATE'), wanted = due ? READY : gaps;
+      if (wanted <= 0) return;
+      // Filling a gap leaves the others exactly as they are. Weekly, every one is made again.
+      const others = existing.filter(row => row.ready_key && row.ready_key !== FOR_YOU && !(due && row.kind === 'ready'));
+      const made = readyChannels({ candidates, history: signals, exclude, seed: user.profile_id, day, count: wanted,
+        keep: due ? extras.map(row => row.ready_key) : [], skip: others.map(row => row.ready_key),
+        elsewhere: new Set(others.flatMap(row => JSON.parse(row.config_json).sources.flatMap(({ type, id }) => type ? [`${type}:${id}`] : []))) });
+      const taken = numbers(existing), colours = existing.map(row => row.colour), uses = colour => colours.filter(item => item === colour).length;
+      for (const { key, name, colour, titles: facts } of made) {
+        const sources = facts.map(({ type, id, name: title, poster, background, releaseInfo, runtime }) => ({ type, id, name: title, poster, background, releaseInfo, runtime }));
+        const row = extras.find(item => item.ready_key === key);
+        if (row) { await tx.run('UPDATE channels SET config_json=?,updated_at=? WHERE id=?', JSON.stringify({ ...JSON.parse(row.config_json), sources }), now, row.id); continue; }
+        // Its own colour, or the least used one. Amber is For You's.
+        const own = COLOURS.slice(1).reduce((best, item) => uses(item) < uses(best) ? item : best, colour);
+        colours.push(own);
+        await insert(tx, taken, key, name, own, sources, now);
       }
-      if (!due && gaps-- <= 0) continue;
-      const own = colours.includes(colour) ? COLOURS.find(item => !colours.includes(item)) ?? colour : colour;
-      colours.push(own);
-      await insert(key, name, own, sources);
-    }
-    // One that can no longer be filled makes way for those that can.
-    const over = extras.filter(row => !made.some(item => item.key === row.ready_key));
-    if (due && candidates.length && over.length) await db.run('DELETE FROM channels WHERE id=ANY(?::text[])', over.map(row => row.id));
+      // One that can no longer be filled makes way for those that can.
+      const over = extras.filter(row => !made.some(item => item.key === row.ready_key));
+      if (due && candidates.length && over.length) await tx.run('DELETE FROM channels WHERE id=ANY(?::text[])', over.map(row => row.id));
+      if (made.length < wanted) await tx.run('UPDATE channels SET updated_at=? WHERE profile_id=? AND ready_key=?', now, user.profile_id, FOR_YOU);
+    });
   }
 
   // --- What the app sees ------------------------------------------------------------------
@@ -249,10 +265,18 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
     return present(user, channels, ready, pending);
   }
   app.post('/api/channels/refresh', async (req, res) => {
-    const day = viewerDay(req.body?.day, clock()), key = JSON.stringify([req.user.id, req.user.profile_id, day]);
-    if (!running.has(key)) running.set(key, refresh(req.user, day).finally(() => running.delete(key)));
+    const day = viewerDay(req.body?.day, clock()), key = `${req.user.id} ${req.user.profile_id} ${day}`;
+    if (!running.has(key)) {
+      const run = refresh(req.user, day).finally(() => { if (running.get(key) === run) running.delete(key); });
+      running.set(key, run);
+    }
     res.json(await running.get(key));
   });
+  /** One was kept or deleted: the next refresh looks for another, and does not join one that began before. */
+  async function lookAgain(user) {
+    await db.run('UPDATE channels SET updated_at=? WHERE profile_id=? AND ready_key=?', NOT_LOOKED, user.profile_id, FOR_YOU);
+    for (const key of running.keys()) if (key.startsWith(`${user.id} ${user.profile_id} `)) running.delete(key);
+  }
 
   /** The editor's Tonight list and week, for a channel that may not be saved yet. */
   app.post('/api/channels/preview', async (req, res) => {
@@ -304,6 +328,7 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
   });
   app.delete('/api/channels/:id', async (req, res) => {
     await db.run('DELETE FROM channels WHERE id=?', editable(await own(req.user, req.params.id)).id);
+    await lookAgain(req.user);
     res.sendStatus(204);
   });
   app.post('/api/channels/:id/reshuffle', async (req, res) => {
@@ -326,6 +351,7 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
     if (channel.ready_key !== FOR_YOU) {
       const zone = configSchema.shape.timeZone.catch('UTC').parse(req.body?.timeZone);
       await db.run("UPDATE channels SET kind='own',config_json=?,updated_at=? WHERE id=?", JSON.stringify({ ...channel.config, timeZone: zone }), now, channel.id);
+      await lookAgain(req.user);
       return res.json(view(await build(req.user, await own(req.user, channel.id))));
     }
     const names = channel.record?.names ?? {}, sources = [...new Set(channel.record?.schedule.items.map(item => item.key))].flatMap(key => names[key] ? [names[key]] : []);

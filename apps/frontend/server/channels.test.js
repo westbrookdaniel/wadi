@@ -14,33 +14,34 @@ const meta = (type, index) => ({ id: `${type}-${index}`, type, name: `${words[in
 const videos = count => Array.from({ length: count }, (_, index) => ({ id: `ep-${index + 1}`, season: 1 + Math.floor(index / 5), episode: 1 + index % 5, title: `Part ${index + 1}`, released: '2015-01-01T00:00:00Z' }));
 
 const password = 'local-channel-test';
-async function harness(t, { fail = () => false } = {}) {
-  let code; const calls = [];
-  const { app, db } = createApp({ database: await testDatabase(t), allowPrivateAddons: true, sendVerificationEmail: async value => { code = value.code; } });
-  const server = createServer(app), base = await listen(server);
-  const upstream = createServer((req, res) => {
+async function harness(t, { fail = () => false, size = () => 24, before = async () => {} } = {}) {
+  let code; const calls = [], options = { database: await testDatabase(t), allowPrivateAddons: true, sendVerificationEmail: async value => { code = value.code; } };
+  const { app, db } = createApp(options), server = createServer(app), base = await listen(server);
+  // The same database behind another server process.
+  const other = createApp(options), twin = createServer(other.app), twinBase = await listen(twin);
+  const upstream = createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     if (req.url.endsWith('/manifest.json')) return res.end(JSON.stringify({ id: 'p', name: 'P', version: '1', resources: ['catalog', 'meta', 'stream'], types: ['movie', 'series'], catalogs: [{ type: 'movie', id: 'top' }, { type: 'series', id: 'top' }] }));
-    calls.push(req.url);
+    calls.push(req.url); await before(req.url);
     const [, kind, type, id] = /\/(catalog|meta|stream)\/(\w+)\/(.+)\.json/.exec(req.url);
     if (fail(kind, id)) { res.writeHead(500); return res.end('{}'); }
     const index = Number(id.split('-')[1]);
-    res.end(JSON.stringify(kind === 'catalog' ? { metas: Array.from({ length: 24 }, (_, item) => meta(type, item)) } : { meta: { ...meta(type, index), ...(type === 'series' ? { videos: videos(10).map(video => ({ ...video, id: `${id}:${video.id}` })) } : {}) } }));
+    res.end(JSON.stringify(kind === 'catalog' ? { metas: Array.from({ length: size() }, (_, item) => meta(type, item)) } : { meta: { ...meta(type, index), ...(type === 'series' ? { videos: videos(10).map(video => ({ ...video, id: `${id}:${video.id}` })) } : {}) } }));
   });
   const origin = await listen(upstream);
-  t.after(async () => { for (const item of [server, upstream]) { item.closeAllConnections(); item.close(); } await db.close(); });
+  t.after(async () => { for (const item of [server, twin, upstream]) { item.closeAllConnections(); item.close(); } await db.close(); await other.db.close(); });
   const invite = await testInvite(db);
   const account = async email => {
     let token, profile;
-    const request = async (path, method = 'GET', body, status = 200) => {
-      const response = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(profile ? { 'X-Wadi-Profile': profile } : {}) }, body: body && JSON.stringify(body) });
+    const request = async (path, method = 'GET', body, status = 200, at = base) => {
+      const response = await fetch(at + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(profile ? { 'X-Wadi-Profile': profile } : {}) }, body: body && JSON.stringify(body) });
       const text = await response.text(); assert.equal(response.status, status, `${method} ${path}: ${text}`);
       return text && response.status !== 204 ? JSON.parse(text) : null;
     };
     const pending = await request('/api/auth/register', 'POST', { email, password, invite }, 202);
     const auth = await request('/api/auth/verify-email', 'POST', { challenge: pending.challenge, code }); token = auth.token;
     await request('/api/addons/install', 'POST', { url: origin + '/manifest.json' }, 201);
-    return { request, main: auth.active_profile_id, as: id => { profile = id; },
+    return { request, elsewhere: (path, method, body, status) => request(path, method, body, status, twinBase), main: auth.active_profile_id, as: id => { profile = id; },
       settle: async () => { let result; for (let turn = 0; turn < 8; turn++) { result = await request('/api/channels/refresh', 'POST', {}); if (!result.pending) return result; } return assert.fail('channels never settled'); } };
   };
   return { db, calls, account };
@@ -222,6 +223,18 @@ test('ready channels come from what is watched most', () => {
   assert.deepEqual(make([seen('horror', 'series', 28), seen('horror', 'series', 25), seen('western', 'movie', 120)].map((item, index) => ({ ...item, facts: { ...item.facts, id: `x${index}` } }))).slice(0, 2), ['Short episodes', 'Horror']);
 });
 
+test('ready channels past the usual kinds have sensible names, and leave the thin ones for last', () => {
+  const kinds = ['adult', 'news', 'talk-show', 'talk show', 'reality-tv', 'game-show', 'short', 'tv movie', 'film-noir', 'war', 'n', 'a genre with a name that is much too long for a channel'];
+  const candidates = kinds.flatMap((genre, kind) => Array.from({ length: 5 }, (_, index) => ({ facts: { id: `${kind}-${index}`, type: 'series', name: `${words[index]} ${genre}`, genres: [genre], year: 2015, runtime: 60 }, position: index, size: 5, rated: false })));
+  const made = more => readyChannels({ candidates, history: [], exclude: new Set(), seed: 'p', day: '2030-01-02', count: 30, ...more });
+  assert.deepEqual(made().map(item => item.name), ['Film noir', 'Shorts', 'TV films', 'War', 'Game shows', 'News', 'Reality', 'Talk shows']);
+  assert.deepEqual(made({ skip: ['genre:war', 'genre:talk-show'] }).map(item => item.name), ['Film noir', 'Shorts', 'TV films', 'Game shows', 'News', 'Reality']);
+  // What is on another channel comes only when there is nothing else.
+  const elsewhere = new Set(['8-0', '8-1'].map(id => `series:${id}`));
+  assert.equal(made({ elsewhere })[0].titles.length, 5);
+  assert.equal(made({ elsewhere: new Set(['series:8-0']) })[0].titles.length, 4);
+});
+
 test('picks and channels are in the account export, and go with their profile or account', async t => {
   const { db, account } = await harness(t);
   const { request, settle, as, main } = await account('leaving@example.com');
@@ -299,6 +312,85 @@ test('keeping a ready channel brings another, and leaves the rest alone', async 
   assert.deepEqual((await settle()).channels.map(c => c.id).sort(), after.filter(c => c.id !== extras[0].id).map(c => c.id).sort());
 });
 
+const madeFor = guide => guide.channels.filter(item => item.kind === 'ready' && !item.forYou);
+const queries = async (t, run) => {
+  const statements = [], real = pg.Client.prototype.query;
+  pg.Client.prototype.query = function (query, ...rest) { statements.push(query?.text ?? query); return real.call(this, query, ...rest); };
+  t.after(() => { pg.Client.prototype.query = real; });
+  await run(); pg.Client.prototype.query = real;
+  return statements;
+};
+
+test('catalogs that cannot fill three are not looked through on every refresh, only when something changed', async t => {
+  let size = 4; const few = ['Films', 'Short episodes'];
+  const { db, account } = await harness(t, { size: () => size }), { request, settle } = await account('a@example.com');
+  assert.deepEqual(madeFor(await settle()).map(item => item.name), few);
+  const statements = await queries(t, () => request('/api/channels/refresh', 'POST', {}));
+  assert.deepEqual(statements.filter(text => /UPDATE|INSERT|DELETE|catalog_snapshots|title_facts WHERE user_id=\$1$/.test(text)), []);
+  assert.ok(statements.length < 12, `${statements.length} queries`);
+  // Keeping or deleting one is looked at straight away: the kind that was deleted can be made again.
+  const films = madeFor(await settle())[0];
+  await request(`/api/channels/${films.id}/keep`, 'POST', {});
+  assert.deepEqual(madeFor(await settle()).map(item => item.name), ['Short episodes']);
+  await request(`/api/channels/${films.id}`, 'DELETE', undefined, 204);
+  assert.deepEqual(madeFor(await settle()).map(item => item.name), few);
+  // So is an addon that changed.
+  size = 24;
+  await db.run("UPDATE addons SET updated_at=to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')");
+  assert.equal(madeFor(await settle()).length, 3);
+});
+
+test('there are three whatever is kept or deleted, and never two of a kind', async t => {
+  const { account } = await harness(t), { request, settle } = await account('a@example.com');
+  let guide = await settle();
+  const mine = [];
+  for (const step of ['keep', 'keep', 'delete', 'keep', 'keep', 'delete', 'delete', 'keep']) {
+    if (step === 'keep') { const [first] = madeFor(guide); await request(`/api/channels/${first.id}/keep`, 'POST', {}); mine.push(first.id); }
+    else await request(`/api/channels/${mine.shift()}`, 'DELETE', undefined, 204);
+    guide = await settle();
+    assert.equal(madeFor(guide).length, 3, `after ${step}: ${guide.channels.map(item => item.name)}`);
+    assert.equal(new Set(guide.channels.map(item => item.name)).size, guide.channels.length);
+    assert.equal(new Set(guide.channels.map(item => item.number)).size, guide.channels.length);
+    assert.ok(mine.every(id => guide.channels.some(item => item.id === id && item.kind === 'own')));
+  }
+});
+
+test('a refresh already running when a channel is kept does not hide the gap', async t => {
+  let reached, release;
+  const at = new Promise(resolve => { reached = resolve; }), gate = new Promise(resolve => { release = resolve; });
+  let hold = false;
+  const { db, account } = await harness(t, { before: async url => { if (hold && url.includes('/catalog/')) { reached(); await gate; } } }), { request, settle } = await account('a@example.com');
+  const [first] = madeFor(await settle());
+  // The weekly look is under way, waiting for a catalog, when the viewer keeps one of the channels.
+  await db.run("UPDATE channels SET updated_at='2020-01-01T00:00:00.000Z' WHERE kind='ready'");
+  await db.run("UPDATE catalog_snapshots SET fetched_at='2020-01-01T00:00:00.000Z',attempted_at='2020-01-01T00:00:00.000Z'");
+  hold = true;
+  const running = request('/api/channels/refresh', 'POST', {}); await at;
+  await request(`/api/channels/${first.id}/keep`, 'POST', { timeZone: 'Europe/London' });
+  const next = request('/api/channels/refresh', 'POST', {});
+  setTimeout(release, 50);
+  await running;
+  const guide = await next;
+  assert.equal(madeFor(guide).length, 3);
+  assert.equal(guide.channels.find(item => item.id === first.id).kind, 'own');
+  assert.equal((await request(`/api/channels/${first.id}`)).timeZone, 'Europe/London', 'what was kept is left alone');
+});
+
+test('two servers filling the same gap make one channel', async t => {
+  const { db, account } = await harness(t), { request, elsewhere, settle } = await account('a@example.com');
+  await Promise.all([request('/api/channels/refresh', 'POST', {}), elsewhere('/api/channels/refresh', 'POST', {})]);
+  const [first] = madeFor(await settle());
+  await request(`/api/channels/${first.id}/keep`, 'POST', {});
+  // They do not agree on what suits the viewer: something is watched between the two.
+  await db.run(`CREATE FUNCTION slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.3); RETURN NEW; END $$`);
+  await db.run("CREATE TRIGGER slow BEFORE INSERT ON channels FOR EACH ROW EXECUTE FUNCTION slow()");
+  const one = request('/api/channels/refresh', 'POST', {});
+  await new Promise(resolve => setTimeout(resolve, 100));
+  for (const film of [0, 4]) await db.run(`INSERT INTO watch_states(id,user_id,profile_id,media_type,media_id,watched,position_seconds,updated_at) SELECT ?,user_id,profile_id,'movie',?,1,0,? FROM channels LIMIT 1`, `w${film}`, `movie-${film}`, new Date().toISOString());
+  await Promise.all([one, elsewhere('/api/channels/refresh', 'POST', {})]);
+  assert.equal(madeFor(await settle()).length, 3);
+});
+
 test('a ready channel that can no longer be filled goes', async t => {
   const { db, account } = await harness(t), { request, settle } = await account('a@example.com');
   await settle();
@@ -341,10 +433,7 @@ test('opening an unchanged guide is cheap, however many channels there are', asy
   const { account } = await harness(t), { request, settle } = await account('a@example.com');
   for (let n = 0; n < 6; n++) await request('/api/channels', 'POST', channel({ number: 20 + n, order: 'upTo' }), 201);
   await settle();
-  const statements = [], real = pg.Client.prototype.query;
-  pg.Client.prototype.query = function (query, ...rest) { statements.push(query?.text ?? query); return real.call(this, query, ...rest); };
-  t.after(() => { pg.Client.prototype.query = real; });
-  await request('/api/channels/refresh', 'POST', {});
+  const statements = await queries(t, () => request('/api/channels/refresh', 'POST', {}));
   assert.ok(statements.length < 12, `${statements.length} queries`);
   assert.deepEqual(statements.filter(text => /UPDATE|INSERT|DELETE/.test(text)), []);
 });
