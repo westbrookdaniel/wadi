@@ -28,3 +28,6 @@ export function openScope(revision: number, profileId: string | null) {
   previous = { revision, profileId, client }
   return { client, restoredFrom }
 }
+
+/** The client in use, for what is not drawn inside the app itself. */
+export const currentClient = () => previous?.client

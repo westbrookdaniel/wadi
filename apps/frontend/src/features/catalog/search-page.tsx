@@ -47,7 +47,7 @@ export function SearchPage({ onOpenMedia }: { onOpenMedia: (media: MediaPreview)
 
   return (
     <div className={pageStack}>
-      <div className="flex min-h-[52px] w-[min(760px,100%)] items-center gap-2.5 rounded-xl border border-border bg-card/60 px-[18px] shadow-sm ring-1 ring-foreground/5">
+      <div data-ring="" className="flex min-h-[52px] w-[min(760px,100%)] items-center gap-2.5 rounded-xl border border-border bg-card/60 px-[18px] shadow-sm ring-1 ring-foreground/5">
         <Search className="size-[18px] text-muted-foreground" aria-hidden="true" />
         <Input
           ref={searchInput}

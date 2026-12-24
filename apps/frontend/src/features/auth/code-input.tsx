@@ -13,7 +13,7 @@ export function CodeInput({ value, onChange, busy, problem }: { value: string; o
     if (next) next.focus(); else input.form?.requestSubmit()
   }
   return <div className="auth-field">
-    <div className="auth-code">
+    <div className="auth-code" data-ring="">
       <input id="code" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" aria-label="8-digit code" value={value}
         aria-invalid={problem ? true : undefined} aria-describedby={problem ? 'code-problem' : undefined}
         onChange={event => {

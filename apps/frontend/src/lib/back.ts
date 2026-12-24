@@ -13,10 +13,12 @@ const indexOf = (state: State) => state?.__TSR_index || 0
 
 /** What opens over a page without leaving it. The rest of the search only says how the page looks. */
 const layers = ['playback', 'episode', 'slots', 'add']
-function placeOf(href: string) {
+export function placeOf(href: string) {
   const { pathname, searchParams } = new URL(href, window.location.origin)
   return `${pathname}?${layers.filter(layer => searchParams.has(layer))}`
 }
+/** Whether there is a page of ours behind this one. */
+export const hasBehind = () => trail().length > 0
 const pathOf = (place: string) => place.split('?')[0]
 
 /** Set on the way to an entry behind this one, asked for by an arrow. */
@@ -39,8 +41,8 @@ export function leave(router: AnyRouter, href: string, options: { resetScroll?: 
 }
 
 /** A panel, sheet, dialog or menu. All of them close on Escape, the topmost first. */
-const openPanel = () => document.querySelector('[role="dialog"][data-state="open"], [role="menu"][data-state="open"], [role="listbox"][data-state="open"]')
-const closePanel = () => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+export const openPanel = () => document.querySelector('[role="dialog"][data-state="open"], [role="menu"][data-state="open"], [role="listbox"][data-state="open"]')
+export const closePanel = () => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
 
 /** The browser's history, for the router. There is none while the frame is drawn ahead. */
 export function openHistory(): RouterHistory | undefined {

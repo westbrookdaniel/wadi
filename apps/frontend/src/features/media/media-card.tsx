@@ -2,6 +2,7 @@ import { useContext } from 'react'
 import { ReleaseContext } from '../catalog/release-feed'
 import type { ListItem, MediaPreview } from '@/api/types'
 
+import { buttons } from '@/features/controller/buttons'
 import { Artwork } from '@/components/artwork'
 import { cn, mediaTypeLabel } from '@/lib/utils'
 
@@ -27,7 +28,7 @@ export function MediaCard({
   const release = 'name' in media ? media.releaseInfo : media.release_info
 
   return (
-    <article className="media-card-item grid min-w-0 gap-2.5 max-[800px]:gap-1.5">
+    <article ref={buttons(() => ({ save: 'name' in media ? media : { id: media.media_id, type: media.media_type, name: title, poster, releaseInfo: release ?? undefined, raw: media.meta ?? {} } }))} className="media-card-item grid min-w-0 gap-2.5 max-[800px]:gap-1.5">
       <button
         className="relative aspect-[2/3] w-full cursor-pointer overflow-hidden rounded-lg border border-border bg-card text-muted-foreground hover:outline-2 hover:outline-offset-2 hover:outline-ring focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         aria-label={`Open ${title}`}

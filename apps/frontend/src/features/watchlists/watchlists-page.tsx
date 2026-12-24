@@ -106,7 +106,7 @@ export function WatchlistsPage({ onOpenMedia }: { onOpenMedia: (media: MediaPrev
         </div>
         {activeList ? <div className="flex min-w-0 items-center gap-2">
           <Button variant="ghost" size="sm" className={cn('hidden flex-1 justify-start border border-border text-muted-foreground', !searchExpanded && 'max-[800px]:flex')} onClick={() => { setSearchExpanded(true); requestAnimationFrame(() => searchInput.current?.focus()) }}><Search className="size-3.5" />Search this list</Button>
-          <label className={cn('flex h-9 min-w-0 items-center gap-2 rounded-lg border border-border px-3 max-[800px]:flex-1', !searchExpanded && 'max-[800px]:hidden')}>
+          <label data-ring="" className={cn('flex h-9 min-w-0 items-center gap-2 rounded-lg border border-border px-3 max-[800px]:flex-1', !searchExpanded && 'max-[800px]:hidden')}>
             <Search className="size-3.5 shrink-0 text-muted-foreground" />
             <Input ref={searchInput} aria-label="Search this list" placeholder="Search this list" value={filter} onChange={event => setFilter(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') { setFilter(''); setSearchExpanded(false) } }} className="h-full w-40 border-0 bg-transparent px-0 text-sm focus-visible:ring-0 max-[800px]:w-full" />
             <button type="button" aria-label="Close list search" className="hidden max-[800px]:grid size-6 shrink-0 place-items-center text-muted-foreground" onClick={() => { setFilter(''); setSearchExpanded(false) }}><X className="size-3.5" /></button>

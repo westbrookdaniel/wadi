@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { isShortcutBlocked } from '@/lib/keyboard'
+import type { Buttons } from '@/features/controller/buttons'
 import type { Channel } from './channels'
 
 const DWELL_MS = 1000, LIST_MS = 4000
@@ -55,5 +56,13 @@ export function useChannelSurfing(channels: Channel[], tunedId: string, onTune: 
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [byHand, channels, listOpen, point, settle, target, tunedId])
 
-  return { highlighted: target ?? tunedId, listOpen, openList, closeList: () => { setListOpen(false); setTarget(null) }, choose: (id: string) => { setListOpen(false); settle(id) } }
+  const stepBy = (by: number) => { const at = channels.findIndex(channel => channel.id === (target ?? tunedId)); if (channels.length) point(channels[(at + by + channels.length) % channels.length].id) }
+  const closeList = () => { setListOpen(false); setTarget(null) }, choose = (id: string) => { setListOpen(false); settle(id) }
+  /** For a controller. `up` and `down` always change channel while nothing else needs them. */
+  const buttons: Buttons = {
+    up: { label: 'Channel', run: () => stepBy(-1) }, down: { run: () => stepBy(1) },
+    ...listOpen ? { a: { label: 'Watch', run: () => { if (target) choose(target); else closeList() } }, b: { label: 'Close', run: closeList } } : undefined,
+  }
+
+  return { buttons, highlighted: target ?? tunedId, listOpen, openList, closeList, choose }
 }

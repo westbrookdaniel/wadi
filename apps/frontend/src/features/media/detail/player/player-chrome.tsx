@@ -1,5 +1,6 @@
 import { ArrowLeft, Captions, Layers, Maximize, Pause, PictureInPicture2, Play, Volume1, Volume2, VolumeX } from 'lucide-react'
 import { useState } from 'react'
+import { buttons } from '@/features/controller/buttons'
 import { Button } from '@/components/ui/button'
 import { useIsPhone } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
@@ -62,7 +63,7 @@ export function PlayerChrome({
 
   return (
     <>
-      {skipPrompt.visible && skipSegment ? <div role="group" aria-label="Skip segment" className="absolute bottom-40 right-4 z-[6] flex gap-2 sm:right-6">
+      {skipPrompt.visible && skipSegment ? <div ref={buttons(() => ({ b: { label: 'Close', run: skipPrompt.dismiss } }))} data-lands="" role="group" aria-label="Skip segment" className="absolute bottom-40 right-4 z-[6] flex gap-2 sm:right-6">
         <Button className="bg-white text-black hover:bg-white/90" onClick={() => { skipPrompt.dismiss(); onSeek(skipSegment.end) }}>{skipLabels[skipSegment.type]}</Button>
         <Button variant="secondary" className="bg-black/70 text-white hover:bg-black/90" onClick={skipPrompt.dismiss}>Dismiss</Button>
       </div> : null}

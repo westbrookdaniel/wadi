@@ -141,7 +141,7 @@ function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: 
       {id ? <Button type="button" variant="ghost" className="-ml-4 text-destructive hover:text-destructive" onClick={() => setDeleting(true)}>Delete channel</Button> : null}
     </div></div>
 
-    <aside aria-label="Tonight" className="flex flex-col border-l border-border bg-card/60 px-10 py-[50px] max-[1100px]:border-t max-[1100px]:border-l-0 max-[800px]:px-[22px] max-[800px]:py-7 min-[1101px]:sticky min-[1101px]:top-0 min-[1101px]:h-svh">
+    <aside aria-label="Tonight" className="flex flex-col border-l border-border bg-card/60 px-10 py-[50px] max-[1100px]:border-t max-[1100px]:border-l-0 max-[800px]:px-[22px] max-[800px]:py-7 min-[1101px]:sticky min-[1101px]:top-0 min-[1101px]:h-[calc(100svh-var(--hint-bar))]">
       <div className="flex items-center justify-between gap-3"><h2 className="text-xl font-medium">{draft.mode === 'waits' ? 'Up next' : 'Tonight'}</h2>
         <Button type="button" variant="secondary" disabled={!shown?.items.length || draft.order !== 'shuffle' && !draft.slots.some(slot => slot.order === 'shuffle')} onClick={() => { setSeed(crypto.randomUUID()); setReshuffled(true) }}><Shuffle aria-hidden="true" /> Reshuffle</Button></div>
       <div className="mt-6 min-h-0 flex-1 overflow-y-auto">

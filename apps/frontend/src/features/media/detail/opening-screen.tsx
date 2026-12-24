@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Play } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { addonsQuery, defaultWatchState, findWatchState, watchDataQuery } from '@/api/queries'
+import { buttons } from '@/features/controller/buttons'
 import type { MediaPreview } from '@/api/types'
 import { AddonAvatar } from '@/components/addon-avatar'
 import { Button } from '@/components/ui/button'
@@ -68,7 +69,7 @@ function OpeningContent({ open, media, target, state, playsHere, onBack, onChang
   const status = state.message ?? (quiet ? '' : phaseLine(state.phase, addonName))
 
   return (
-    <div className="opening-screen absolute inset-0 z-30 flex flex-col justify-between" data-open={open} inert={!open}>
+    <div className="opening-screen absolute inset-0 z-30 flex flex-col justify-between" data-open={open} inert={!open} data-rest="" ref={buttons(() => ({ y: playsHere ? { label: 'Sources', run: onChangeSource } : undefined }))}>
       <Backdrop sources={[media.raw.background, media.poster]} />
       {/* The player's Back is centred against its two-line episode title. */}
       <div className="player-top-controls p-4 sm:p-6">

@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "./features/settings/settings.css";
+@import "./features/controller/controller.css";
 @source "./";
 
 @custom-variant dark (&:is(.dark *));
@@ -704,7 +705,7 @@ section:not(:has(.source-fold)) + section > .source-fold { margin-top: 1.25rem; 
 .title-action-icon { width: 46px; padding: 0; }
 :is(.title-back, .title-action, .title-description button, .title-side-button, .season-tabs button, .episode-earlier, .title-cast button):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
-.title-side { grid-area: 1 / 2 / span 2; position: sticky; top: 0; height: 100dvh; min-width: 0; overflow: clip; background: var(--sidebar); }
+.title-side { grid-area: 1 / 2 / span 2; position: sticky; top: 0; height: 100dvh; padding-bottom: var(--hint-bar); min-width: 0; overflow: clip; background: var(--sidebar); }
 .title-slide { position: relative; height: 100%; }
 .title-pane { display: flex; flex-direction: column; height: 100%; padding: 32px 20px 0; }
 .title-slide > .title-pane { position: absolute; inset: 0; }

@@ -21,6 +21,7 @@ import { normalizePlaybackPreferences } from '@/features/media/detail/stream-pla
 import { useSourcePick } from '@/features/media/detail/use-source-pick'
 import { useStreams } from '@/features/media/detail/use-streams'
 import { usePlayerFullscreen } from '@/lib/keyboard'
+import { buttons } from '@/features/controller/buttons'
 import { cn } from '@/lib/utils'
 import { storedPlayback } from '@/store/playback-settings'
 import { usePlaybackDefaults } from '@/store/use-playback-defaults'
@@ -163,8 +164,9 @@ function TunedProgramme({ tuned, channel, ...shared }: Shared & { tuned: Tuned; 
     // Its time may have run out on this screen. Joining at the end would only skip what they chose.
     setPlaying({ stream, startAt: channel.mode === 'going' && place >= item.end - item.start ? 0 : place })
   }
-  if (!playing || unavailable) return <Screen>
-    {unavailable || searched && !pick ? <Failure tuned={tuned} channel={channel} addons={addons} tried={unavailable ?? []} nothing={noSource(streams, item)} onSources={unavailable || streams.data.length ? () => setSourcesOpen(true) : undefined} {...shared} /> : <Cover channel={channel} title={item.media.name} detail={line} note="Tuning in…" onBack={shared.onBack} />}
+  const failed = unavailable || searched && !pick
+  if (!playing || unavailable) return <Screen surfing={shared.surfing} rests={!failed}>
+    {failed ? <Failure tuned={tuned} channel={channel} addons={addons} tried={unavailable ?? []} nothing={noSource(streams, item)} onSources={unavailable || streams.data.length ? () => setSourcesOpen(true) : undefined} {...shared} /> : <Cover channel={channel} title={item.media.name} detail={line} note="Tuning in…" onBack={shared.onBack} />}
     <ChannelList {...shared} open={shared.surfing.listOpen} />
     <Dialog open={sourcesOpen} onOpenChange={setSourcesOpen}>
       <ReturnFocusDialogContent sheet={phone} className="dark content-start sm:max-w-lg">
@@ -175,7 +177,7 @@ function TunedProgramme({ tuned, channel, ...shared }: Shared & { tuned: Tuned; 
     </Dialog>
   </Screen>
   const playback = {
-    startAt: playing.startAt, line: [`${channel.number} ${channel.name}`, item.video && item.label].filter(Boolean).join(', '), onEnded: () => void goOn(),
+    startAt: playing.startAt, line: [`${channel.number} ${channel.name}`, item.video && item.label].filter(Boolean).join(', '), onEnded: () => void goOn(), buttons: shared.surfing.buttons,
     render: (player: ChannelPlayer) => <Overlay player={player} tuned={tuned} channel={channel} startAt={playing.startAt} finishRemaining={settings.finishRemainingSeconds} send={send} onNotice={onNotice} onWatched={markWatched} onOver={goOn} addons={addons} {...shared} />,
   }
   return <ChannelPlaybackContext value={playback}>
@@ -231,7 +233,7 @@ function Overlay({ player, addons, tuned, channel, startAt, finishRemaining, sen
 
   const next = lineup(channel, now).find(entry => entry.id > item.id)
   const behind = channel.mode === 'going' && ready && now - item.start - position > 60
-  if (failed) return <><Failure problem={localFailure(state.error ?? '')} tuned={tuned} channel={channel} addons={addons} tried={failures.length ? failures : [{ stream, reason: state.error ?? '' }]} onSources={player.openSources} {...shared} /><ChannelList {...shared} open={shared.surfing.listOpen} /></>
+  if (failed) return <div ref={buttons(() => shared.surfing.listOpen ? shared.surfing.buttons : {})} className="contents"><Failure problem={localFailure(state.error ?? '')} tuned={tuned} channel={channel} addons={addons} tried={failures.length ? failures : [{ stream, reason: state.error ?? '' }]} onSources={player.openSources} {...shared} /><ChannelList {...shared} open={shared.surfing.listOpen} /></div>
   return <>
     {!begun ? <Cover channel={channel} title={item.media.name} detail={programmeLine(safe(item))} note="Tuning in…" onBack={shared.onBack} /> : null}
     <ChannelList {...shared} open={shared.surfing.listOpen} />
@@ -251,7 +253,8 @@ function Overlay({ player, addons, tuned, channel, startAt, finishRemaining, sen
 /** On a phone these can sit on the video itself, which may be white. */
 const overVideo = 'bg-white/15 text-white hover:bg-white/25 pointer-coarse:h-11 pointer-coarse:bg-[#2a2c30]/85'
 
-const Screen = ({ children }: { children: React.ReactNode }) => <div className="dark relative h-dvh overflow-hidden bg-black text-white">{children}</div>
+/** `rests` while there is nothing to choose on it. */
+const Screen = ({ children, surfing, rests = false }: { children: React.ReactNode; surfing?: Shared['surfing']; rests?: boolean }) => <div data-rest={rests ? '' : undefined} ref={buttons(() => surfing && (rests || surfing.listOpen) ? surfing.buttons : {})} className="dark relative h-dvh overflow-hidden bg-black text-white">{children}</div>
 
 function BackButton({ onBack }: { onBack: () => void }) {
   return <Button variant="ghost" size="icon-lg" type="button" aria-label="Back to the guide" onClick={onBack} className="player-top-controls absolute top-6 left-6 size-11 rounded-full bg-black/55 !p-0 text-white hover:bg-white/15 hover:text-white [&_svg]:size-[22px]"><ArrowLeft aria-hidden="true" /></Button>
