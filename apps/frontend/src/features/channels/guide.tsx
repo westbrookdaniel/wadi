@@ -10,7 +10,7 @@ import { useToast } from '@/components/ui/toast-context'
 import { useMadeForYou } from '@/features/for-you/preferences'
 import { cn } from '@/lib/utils'
 
-import { clockTime, keepChannel, lineup, numberColour, onNow, programmeLine, somethingElse, toMedia, updateGuide, useGuide, useNow, type Channel, type Programme } from './channels'
+import { clockTime, keepChannel, lineup, numberColour, onNow, programmeLine, refreshKey, somethingElse, toMedia, updateGuide, useGuide, useNow, type Channel, type Programme } from './channels'
 import type { MediaPreview } from '@/api/types'
 
 const HALF_HOUR = 1800, MINUTE_WIDTH = 8.2, HOURS = 12
@@ -40,7 +40,12 @@ function useChannelActions() {
   const client = useQueryClient()
   const { toast } = useToast()
   const failed = () => toast({ title: 'That did not work. Try again.', tone: 'error' })
-  const keep = useMutation({ mutationFn: (channel: Channel) => keepChannel(channel.id), onSuccess: saved => { updateGuide(client, saved); toast({ title: `${saved.name} is now one of your channels` }) }, onError: failed })
+  const keep = useMutation({ mutationFn: (channel: Channel) => keepChannel(channel.id), onSuccess: saved => {
+    updateGuide(client, saved)
+    toast({ title: `${saved.name} is now one of your channels` })
+    // Another made for you channel takes its place.
+    void client.invalidateQueries({ queryKey: refreshKey() })
+  }, onError: failed })
   const swap = useMutation({ mutationFn: (channel: Channel) => somethingElse(channel.id), onSuccess: saved => updateGuide(client, saved), onError: failed })
   return { keep, swap }
 }
@@ -192,8 +197,8 @@ function nextAfter(channel: Channel, item: Programme | undefined, now: number) {
 
 function NoChannels({ ready, onReady, onNew }: { ready: boolean; onReady: () => void; onNew: () => void }) {
   const { update, isSaving } = useMadeForYou()
-  return <div className="p-6"><EmptyState title="No channels yet" body={ready ? 'Install an addon with a catalog to get ready-made channels, or make your own from any shows and films.' : 'Make a channel from any shows and films. Ready-made channels are turned off for this profile.'}
-    action={<div className="mt-2 flex flex-wrap justify-center gap-2.5"><Button onClick={onNew}><Plus aria-hidden="true" /> New channel</Button>{!ready ? <Button variant="secondary" disabled={isSaving} onClick={() => update({ channels: true }, { onSuccess: onReady })}>Turn on ready-made channels</Button> : null}</div>} /></div>
+  return <div className="p-6"><EmptyState title="No channels yet" body={ready ? 'Install an addon with a catalog to get channels made for you, or make your own from any shows and films.' : 'Make a channel from any shows and films. Made for you channels are turned off for this profile.'}
+    action={<div className="mt-2 flex flex-wrap justify-center gap-2.5"><Button onClick={onNew}><Plus aria-hidden="true" /> New channel</Button>{!ready ? <Button variant="secondary" disabled={isSaving} onClick={() => update({ channels: true }, { onSuccess: onReady })}>Turn on made for you channels</Button> : null}</div>} /></div>
 }
 
 function GuideSkeleton({ phone }: { phone: boolean }) {

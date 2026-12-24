@@ -137,7 +137,7 @@ describe('guide', () => {
     channels = []; layout = { ...createDefaultBrowseLayout(), madeForYou: { search: true, channels: false } }
     mount(<GuidePage {...handlers()} />)
     expect(await screen.findByText('No channels yet')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Turn on ready-made channels' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on made for you channels' }))
     await waitFor(() => expect(sent('PUT /api/settings/browse-layout')[0][1].body).toMatchObject({ madeForYou: { search: true, channels: true } }))
     await waitFor(() => expect(sent('/channels/refresh')).toHaveLength(2))
   })

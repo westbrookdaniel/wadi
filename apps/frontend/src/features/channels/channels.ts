@@ -57,12 +57,13 @@ export async function moveOn(client: QueryClient, channel: Channel, item: Progra
   return moved
 }
 
+export const refreshKey = () => scopedKey(['channels-refresh', localDay()])
 /** The saved guide at once, then brought up to date in small steps while it is open. */
 export function useGuide() {
   const client = useQueryClient()
   const guide = useQuery(guideQuery())
   const refresh = useQuery({
-    queryKey: scopedKey(['channels-refresh', localDay()]),
+    queryKey: refreshKey(),
     queryFn: async () => {
       const fresh = await apiRequest<Guide>('/api/channels/refresh', { method: 'POST', body: { day: localDay() } })
       client.setQueryData(channelKeys.guide, fresh)
@@ -77,7 +78,7 @@ export function useGuide() {
     guide: guide.data, error: guide.error ?? (guide.data?.channels.length ? null : refresh.error),
     isLoading: guide.isLoading || Boolean(guide.data && !guide.data.channels.length && refresh.isPending && refresh.fetchStatus !== 'idle'),
     isFilling: Boolean(refresh.data?.pending),
-    refresh: () => (guide.error ? guide.refetch() : client.invalidateQueries({ queryKey: scopedKey(['channels-refresh', localDay()]) })),
+    refresh: () => (guide.error ? guide.refetch() : client.invalidateQueries({ queryKey: refreshKey() })),
   }
 }
 

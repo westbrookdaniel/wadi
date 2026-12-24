@@ -286,6 +286,19 @@ test('keeping a ready channel respects the limit', async t => {
   await request(`/api/channels/${ready[0].id}/keep`, 'POST', {}, 400);
 });
 
+test('keeping a ready channel brings another, and leaves the rest alone', async t => {
+  const { account } = await harness(t), { request, settle } = await account('a@example.com');
+  const before = (await settle()).channels, extras = before.filter(c => c.kind === 'ready' && !c.forYou);
+  await request(`/api/channels/${extras[0].id}/keep`, 'POST', {});
+  const after = (await settle()).channels, ready = after.filter(c => c.kind === 'ready' && !c.forYou);
+  assert.equal(ready.length, 3);
+  assert.equal(new Set(after.map(c => c.name)).size, after.length, 'the new one is a different kind');
+  assert.equal(new Set(after.map(c => c.colour)).size, after.length);
+  for (const old of extras.slice(1)) assert.deepEqual(shape(ready.find(c => c.id === old.id)), shape(old));
+  await request(`/api/channels/${extras[0].id}`, 'DELETE', undefined, 204);
+  assert.deepEqual((await settle()).channels.map(c => c.id).sort(), after.filter(c => c.id !== extras[0].id).map(c => c.id).sort());
+});
+
 test('a ready channel that can no longer be filled goes', async t => {
   const { db, account } = await harness(t), { request, settle } = await account('a@example.com');
   await settle();
