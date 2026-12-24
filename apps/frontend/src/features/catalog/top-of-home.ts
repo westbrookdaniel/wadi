@@ -33,11 +33,15 @@ export function topSummary(layout: BrowseLayout, candidates: BrowseRowCandidate[
   return on.length > 1 ? `${on.length} sources` : on.length ? describeSource(on[0].key, candidates).title : 'Nothing on top'
 }
 
-/** The rows below, without what is at the top when it was asked not to be in both places. */
+/** The rows below, without what is at the top when it was asked not to be in both places. The top shows only the films of a row of films and series, so its series stay. */
 export function withoutTopRows(rows: BrowseRowCandidate[], layout: BrowseLayout, candidates: BrowseRowCandidate[]) {
   if (layout.hero?.keepRows !== false) return rows
-  const top = new Set(sourcesOn(layout).map(({ key }) => describeSource(key, candidates).row))
-  return rows.filter(row => !top.has(row.key))
+  const top = new Map(sourcesOn(layout).map(({ key }) => describeSource(key, candidates)).map(({ row, entry }) => [row, entry]))
+  return rows.flatMap(row => {
+    if (!top.has(row.key)) return [row]
+    const rest = row.catalogEntries?.filter(entry => entry !== top.get(row.key))
+    return rest?.length ? [{ ...row, catalogEntries: rest }] : []
+  })
 }
 
 const fromList = (items: ListItem[]): MediaPreview[] => items.map(item => ({ id: item.media_id, type: item.media_type, name: item.title, poster: item.poster ?? undefined, background: stringValue(item.meta?.background), releaseInfo: item.release_info ?? undefined, raw: item.meta ?? {} }))

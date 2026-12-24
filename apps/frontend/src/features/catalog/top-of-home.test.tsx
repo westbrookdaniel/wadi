@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryKeys } from '@/api/queries'
 import type { BrowseLayout } from '@/api/types'
 import { topSources } from '../../../shared/top-of-home.js'
-import { createDefaultBrowseLayout } from './browse-layout'
+import { buildBrowseRowCandidates, createDefaultBrowseLayout, resolveVisibleBrowseRows } from './browse-layout'
 import { HomePage } from './home-page'
-import { writeTop } from './top-of-home'
+import { withoutTopRows, writeTop } from './top-of-home'
 
 const api = vi.fn()
 vi.mock('@/api/client', () => ({ apiRequest: (...args: unknown[]) => api(...args), ApiError: class ApiError extends Error {} }))
@@ -143,6 +143,14 @@ describe('the banner', () => {
     home(writeTop(layoutOf([key('one')], { keepRows: false }), { sources: [{ key: key('one'), on: false }] }))
     await waitFor(() => expect(rows()).toEqual(['Row one', 'Row two', 'List mine']))
     expect(screen.queryByRole('region', { name: 'Suggestions' })).toBeNull()
+  })
+  it('keeps the series of a row whose films are at the top', () => {
+    const candidates = buildBrowseRowCandidates(['movie', 'series'].map(type => ({ addon_id: 'a', addon_name: 'Example', catalog: { type, id: 'one', name: 'Popular' } })), [])
+    const types = (mode: 'combined' | 'movie' | 'series') => withoutTopRows(resolveVisibleBrowseRows(candidates, { order: [], hidden: ['continue_watching'], catalogModes: { [key('one')]: mode } }), layoutOf([key('one')], { keepRows: false }), candidates)
+      .map(row => row.catalogEntries?.map(entry => entry.catalog.type))
+    expect(types('combined')).toEqual([['series']])
+    expect(types('series')).toEqual([['series']])
+    expect(types('movie')).toEqual([])
   })
   it('moves on every eight seconds, past titles still on their way', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))

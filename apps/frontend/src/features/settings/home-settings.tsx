@@ -50,8 +50,8 @@ function HomeForm({ saved, candidates }: HomeData) {
       <PageHeader title="Home" />
       <Section title="Made for you">
         <LinkRow id="top-of-home" to="/settings/home/top" value={topSummary(layout, candidates)} />
-        <SettingRow id="search-suggestions" help="Shown before you type"><Switch checked={madeForYou.search} onChange={search => choose({ search })} /></SettingRow>
-        <SettingRow id="ready-channels" help="Your own channels are always in the guide"><Switch checked={madeForYou.channels} onChange={channels => choose({ channels })} /></SettingRow>
+        <SettingRow id="search-suggestions"><Switch checked={madeForYou.search} onChange={search => choose({ search })} /></SettingRow>
+        <SettingRow id="ready-channels"><Switch checked={madeForYou.channels} onChange={channels => choose({ channels })} /></SettingRow>
       </Section>
 
       <Section title="New episodes">
