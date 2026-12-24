@@ -134,5 +134,11 @@ export function startsCleanly(ts) {
 }
 
 const trackDetails = stream => ({ id: String(stream.index), label: stream.tags?.title ?? stream.tags?.language ?? '', language: stream.tags?.language ?? '' });
-export const describeAudio = plan => plan.audioTracks.map(stream => { const track = trackDetails(stream); return { ...track, label: track.label || `Audio ${track.id}` }; });
-export const describeSubtitles = plan => plan.subtitles.map(stream => ({ ...trackDetails(stream), forced: Boolean(stream.disposition?.forced) || /\bforced\b/i.test(stream.tags?.title ?? ''), text: plan.textSubtitles.includes(stream) }));
+const says = (stream, flag, pattern) => Boolean(stream.disposition?.[flag]) || pattern.test(stream.tags?.title ?? '');
+// The app shows what sets a track apart only where it is known.
+export const describeAudio = plan => plan.audioTracks.map(stream => {
+  const track = trackDetails(stream);
+  const kind = says(stream, 'comment', /\bcommentary\b/i) ? 'commentary' : says(stream, 'visual_impaired', /\b(audio descri\w*|descriptive)\b/i) ? 'description' : null;
+  return { ...track, label: track.label || `Audio ${track.id}`, ...(stream.channels ? { channels: stream.channels } : {}), ...(kind ? { kind } : {}) };
+});
+export const describeSubtitles = plan => plan.subtitles.map(stream => ({ ...trackDetails(stream), forced: says(stream, 'forced', /\bforced\b/i), ...(stream.disposition?.hearing_impaired ? { hearing: true } : {}), text: plan.textSubtitles.includes(stream) }));

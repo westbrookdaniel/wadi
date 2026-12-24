@@ -154,8 +154,8 @@ it('keeps the last frame visible through a desktop seek, then clears it', async 
 it('keeps the last frame visible through a desktop audio change', async () => {
   const view = await play()
   const change = holdStarts()
-  fireEvent.click(screen.getByRole('button', { name: 'Audio track' }))
-  fireEvent.click(await screen.findByText('Japanese audio'))
+  fireEvent.click(screen.getByRole('button', { name: /^Audio & subtitles/ }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Japanese' }))
   await waitFor(() => expect(mocks.starts.at(-1)?.audio).toBe('2'))
   expect(opening()).toBeNull()
   expect(frozen()).toBeVisible()

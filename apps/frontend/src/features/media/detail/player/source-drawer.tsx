@@ -1,9 +1,7 @@
-import { Captions, ChevronRight, Gauge, Languages, RotateCw, Shuffle, X, type LucideIcon } from 'lucide-react'
+import { Captions, ChevronRight, Gauge, Languages, RotateCw, Shuffle, type LucideIcon } from 'lucide-react'
 import { useMemo } from 'react'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogClose, DialogDescription, DialogTitle, ReturnFocusDialogContent } from '@/components/ui/dialog'
 import { SettingsSelect } from '@/components/ui/settings-select'
-import { useSourcesBelow } from '@/hooks/use-media-query'
 import type { RankedSource } from '../auto-pick'
 import { failureDetail } from '../provider-status'
 import { SourceList } from '../source-list'
@@ -11,6 +9,7 @@ import { SourceRow } from '../source-row'
 import { parseStreamMetadata, resolutionLabel } from '../stream-metadata'
 import type { PlaybackTarget, PlayableStream } from '../types'
 import type { Sources } from '../use-streams'
+import { PlayerPanel } from './player-panel'
 import { quickFixes } from './quick-fixes'
 
 type Props = {
@@ -34,13 +33,11 @@ type Props = {
 
 /** Every source for the video that is playing, beside it. */
 export function SourceDrawer(props: Props) {
-  const sheet = useSourcesBelow()
-  return <Dialog modal={false} open={props.open} onOpenChange={props.onOpenChange}>
-    {/* The video beside it stays in use, so pressing that doesn't close this. */}
-    <ReturnFocusDialogContent data-beside="" className="dark player-sheet source-drawer" sheet={sheet} showCloseButton={false} onInteractOutside={event => event.preventDefault()}>
-      <Contents {...props} />
-    </ReturnFocusDialogContent>
-  </Dialog>
+  const { sources } = props
+  return <PlayerPanel open={props.open} onOpenChange={props.onOpenChange} title="Sources" description="Another source carries on from the same place."
+    actions={<Button type="button" variant="ghost" size="icon" aria-label="Look for sources again" disabled={sources.isFetching} onClick={() => void sources.refetch()}><RotateCw aria-hidden="true" /></Button>}>
+    <Contents {...props} />
+  </PlayerPanel>
 }
 
 function Contents({ sources, ranked, playing, status, failures, language, quality, onQuality, keepRelease, onKeepRelease, target, onSelect, onSmaller, onTryAnother }: Props) {
@@ -51,12 +48,6 @@ function Contents({ sources, ranked, playing, status, failures, language, qualit
   const others = failures.filter(failure => failure.url !== playing.url)
   const { buffering, subtitles } = fixes
   return <>
-    <div className="source-drawer-title">
-      <DialogTitle>Sources</DialogTitle>
-      <Button type="button" variant="ghost" size="icon" aria-label="Look for sources again" disabled={sources.isFetching} onClick={() => void sources.refetch()}><RotateCw aria-hidden="true" /></Button>
-      <DialogClose asChild><Button type="button" variant="ghost" size="icon" aria-label="Close"><X aria-hidden="true" /></Button></DialogClose>
-    </div>
-    <DialogDescription className="sr-only">Another source carries on from the same place.</DialogDescription>
     <SourceRow stream={playing} addon={addonOf(playing)} note={status} />
     {buffering || fixes.language || subtitles || onTryAnother ? <section aria-label="Something wrong?" className="source-fixes">
       <h3 className="source-heading">Something wrong?</h3>

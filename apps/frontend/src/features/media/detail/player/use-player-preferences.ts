@@ -9,222 +9,101 @@ import {
   updatePlayerOverride,
   resetPlayerOverride,
 } from '@/api/queries'
-import { normalizeLanguage } from './subtitle-utils'
-import type { PlayerOverride } from '@/api/types'
+import type { PlayerOverride, PlayerPreferences } from '@/api/types'
 
-import {
-  initialLocalPlaybackState,
-  type LocalPlaybackState,
-} from './state'
+import { initialLocalPlaybackState, type LocalPlaybackState } from './state'
 
-export type SubtitleTrackOption = { id: string; language: string }
+type Key = keyof LocalPlaybackState
+/** What each setting is called where it is kept. */
+const stored = {
+  subtitlesEnabled: 'subtitles_enabled', preferredSubtitleLanguage: 'subtitle_language', subtitleDelay: 'subtitle_delay_seconds', subtitleSync: 'subtitle_sync',
+  subtitleSize: 'subtitle_size', subtitlePosition: 'subtitle_position', subtitleTextColor: 'subtitle_text_color',
+  subtitleBackgroundColor: 'subtitle_background_color', subtitleBackgroundOpacity: 'subtitle_background_opacity',
+  subtitleOutlineColor: 'subtitle_outline_color', subtitleOutlineWidth: 'subtitle_outline_width', subtitleOutlineStyle: 'subtitle_outline_style',
+  subtitleFontFamily: 'subtitle_font_family', subtitleOffsetX: 'subtitle_offset_x', subtitleOffsetY: 'subtitle_offset_y',
+  playbackSpeed: 'playback_speed', preferredAudioLanguage: 'preferred_audio_language', preferredAudioKind: 'preferred_audio_kind',
+  preferredAudioTrackId: 'preferred_audio_track_id', preferredAudioSource: 'preferred_audio_source',
+} as const satisfies Record<Key, keyof PlayerOverride>
+const keys = Object.keys(stored) as Key[]
+/** A look is made of all of these together, so a title that changes one keeps the rest as well. */
+const look = ['subtitleSize', 'subtitleTextColor', 'subtitleBackgroundColor', 'subtitleBackgroundOpacity', 'subtitleOutlineColor', 'subtitleOutlineWidth', 'subtitleOutlineStyle', 'subtitleFontFamily'] as const satisfies Key[]
+const place = ['subtitlePosition', 'subtitleOffsetX', 'subtitleOffsetY'] as const satisfies Key[]
+const styleKeys: readonly Key[] = [...look, ...place]
 
-type HydratedPreferenceSource = {
-  subtitles_enabled: boolean
-  subtitle_language: string | null
-  subtitle_delay_seconds: number
-  subtitle_size: number
-  subtitle_position: number
-  subtitle_text_color: string
-  subtitle_background_color: string
-  subtitle_background_opacity: number
-  subtitle_outline_color: string
-  subtitle_outline_width?: number
-  subtitle_outline_style: string
-  subtitle_font_family: string
-  subtitle_offset_x: number
-  subtitle_offset_y: number
-  playback_speed: number
-  preferred_audio_language: string | null
-  preferred_audio_track_id: string | null
-}
-
-export function usePlayerPreferences({
-  mediaType,
-  overrideMediaId,
-  streamSubtitleList,
-  streamSubtitlesLoading = false,
-}: {
-  mediaType: string
-  overrideMediaId: string
-  streamSubtitleList: SubtitleTrackOption[]
-  streamSubtitlesLoading?: boolean
-}) {
+export function usePlayerPreferences({ mediaType, overrideMediaId }: { mediaType: string; overrideMediaId: string }) {
   const profileId = useAppStore(state => state.activeProfileId)
   const queryClient = useQueryClient()
   const playerDefaults = useQuery(playerDefaultsQuery())
-  const playerOverride = useQuery(
-    playerOverrideQuery(mediaType, overrideMediaId, Boolean(overrideMediaId), profileId),
-  )
+  const playerOverride = useQuery(playerOverrideQuery(mediaType, overrideMediaId, Boolean(overrideMediaId), profileId))
   const [playbackState, setPlaybackState] = useState<LocalPlaybackState>(initialLocalPlaybackState)
-  const hydratedOverrideKeyRef = useRef<string | null>(null)
+  const [hydrated, setHydrated] = useState<string | null>(null)
   const playbackStateRef = useRef(playbackState)
+  const defaults = useMemo(() => playerDefaults.data ? hydrate(playerDefaults.data, {}) : null, [playerDefaults.data])
+  const title = JSON.stringify([profileId, mediaType, overrideMediaId])
+  const queryKey = queryKeys.playerOverride(mediaType, overrideMediaId, profileId)
 
-  const mergedPrefs = useMemo(() => playerDefaults.data && playerOverride.isSuccess
-    ? { ...playerDefaults.data, ...(playerOverride.data ?? {}), ...(playerOverride.data?.subtitle_outline_style && playerOverride.data.subtitle_outline_width === undefined ? { subtitle_outline_width: 1.5 } : {}) } satisfies HydratedPreferenceSource
-    : null, [playerDefaults.data, playerOverride.data, playerOverride.isSuccess])
-  const overrideHydrationKey = JSON.stringify([profileId, mediaType, overrideMediaId])
-
-  const updatePlaybackState = useCallback((patch: Partial<LocalPlaybackState>, persist = true) => {
-    const current = playbackStateRef.current
-    const next = { ...current, ...patch }
-    if (isLocalPlaybackStateEqual(current, next)) return
+  const apply = useCallback((next: LocalPlaybackState) => {
     playbackStateRef.current = next
-    // Commit deliberate edits in the event handler, before navigation or reload
-    // can interrupt React's render/effect cycle. Automatic selection is not saved.
-    if (persist && overrideMediaId) {
-      const payload = buildOverridePayload(next)
-      const value = updatePlayerOverride(mediaType, overrideMediaId, payload, profileId)
-      queryClient.setQueryData(queryKeys.playerOverride(mediaType, overrideMediaId, profileId), value)
-    }
     setPlaybackState(next)
-  }, [mediaType, overrideMediaId, profileId, queryClient])
+  }, [])
 
-  useEffect(() => {
-    if (!mergedPrefs || hydratedOverrideKeyRef.current === overrideHydrationKey) return
-    const next = hydrateLocalPlaybackState(playbackStateRef.current, mergedPrefs)
-    playbackStateRef.current = next
-    setPlaybackState(current => isLocalPlaybackStateEqual(current, next) ? current : next)
-    hydratedOverrideKeyRef.current = overrideHydrationKey
-  }, [mergedPrefs, overrideHydrationKey])
-
-  useEffect(() => {
-    const patch = resolveSubtitleSelectionState(
-      playbackState,
-      streamSubtitleList,
-      streamSubtitlesLoading,
-    )
-    if (patch) {
-      // Apply the preferred language after addon subtitle tracks arrive.
-      updatePlaybackState(patch, false)
+  const updatePlaybackState = useCallback((patch: Partial<LocalPlaybackState>) => {
+    const current = playbackStateRef.current, next = { ...current, ...patch }
+    const changed = keys.filter(key => !same(current[key], next[key]))
+    if (!changed.length) return
+    // Commit deliberate edits in the event handler, before navigation or reload can interrupt React's
+    // render/effect cycle. Only what was changed, so the rest still follows the settings.
+    if (overrideMediaId) {
+      const saved = look.some(key => changed.includes(key)) ? [...changed, ...look] : changed
+      queryClient.setQueryData(queryKeys.playerOverride(mediaType, overrideMediaId, profileId), updatePlayerOverride(mediaType, overrideMediaId, toStored(next, saved), profileId))
     }
-  }, [
-    playbackState,
-    streamSubtitlesLoading,
-    streamSubtitleList,
-    updatePlaybackState,
-  ])
+    apply(next)
+  }, [mediaType, overrideMediaId, profileId, queryClient, apply])
 
-  const resetToDefaults = useCallback(() => {
-    if (!playerDefaults.data) return
+  useEffect(() => {
+    if (!playerDefaults.data || !playerOverride.isSuccess || hydrated === title) return
+    // Read once for each title. After that, the edits above are the newest there is.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    apply(hydrate(playerDefaults.data, playerOverride.data ?? {}))
+    setHydrated(title)
+  }, [playerDefaults.data, playerOverride.data, playerOverride.isSuccess, hydrated, title, apply])
+
+  const reset = (which: readonly Key[]) => {
+    if (!defaults) return
+    const kept = keys.filter(key => !which.includes(key)), override = queryClient.getQueryData<PlayerOverride>(queryKey) ?? {}
     resetPlayerOverride(mediaType, overrideMediaId, profileId)
-    queryClient.setQueryData(queryKeys.playerOverride(mediaType, overrideMediaId, profileId), {})
-    const next = hydrateLocalPlaybackState({ ...playbackStateRef.current, selectedSubtitleId: null }, playerDefaults.data)
-    playbackStateRef.current = next
-    setPlaybackState(next)
-  }, [mediaType, overrideMediaId, profileId, playerDefaults.data, queryClient])
+    const left = Object.fromEntries(kept.flatMap(key => override[stored[key]] === undefined ? [] : [[stored[key], override[stored[key]]]])) as PlayerOverride
+    queryClient.setQueryData(queryKey, updatePlayerOverride(mediaType, overrideMediaId, left, profileId))
+    apply({ ...playbackStateRef.current, ...Object.fromEntries(which.map(key => [key, defaults[key]])) })
+  }
+  const differs = (which: readonly Key[]) => Boolean(defaults) && which.some(key => !same(playbackState[key], defaults![key]))
 
   return {
-    resetToDefaults,
     playbackState,
     updatePlaybackState,
+    /** False until this title's own choices are known. */
+    ready: hydrated === title,
+    /** Whether this title looks different from the viewer's settings. */
+    styled: differs(styleKeys),
+    /** Whether anything about this title does. */
+    customised: differs(keys),
+    resetStyle: () => reset(styleKeys),
+    resetToDefaults: () => reset(keys),
   }
 }
 
-function hydrateLocalPlaybackState(
-  current: LocalPlaybackState,
-  prefs: HydratedPreferenceSource,
-): LocalPlaybackState {
-  const languageChanged = current.preferredSubtitleLanguage !== (prefs.subtitle_language ?? null)
-  return {
-    subtitlesEnabled: prefs.subtitles_enabled,
-    preferredSubtitleLanguage: prefs.subtitle_language ?? null,
-    selectedSubtitleId: languageChanged ? null : current.selectedSubtitleId,
-    subtitleDelay: prefs.subtitle_delay_seconds,
-    subtitleSize: prefs.subtitle_size,
-    subtitlePosition: prefs.subtitle_position,
-    subtitleTextColor: prefs.subtitle_text_color,
-    subtitleBackgroundColor: prefs.subtitle_background_color,
-    subtitleBackgroundOpacity: prefs.subtitle_background_opacity,
-    subtitleOutlineColor: prefs.subtitle_outline_color,
-    subtitleOutlineWidth: prefs.subtitle_outline_width ?? 1.5,
-    subtitleOutlineStyle: prefs.subtitle_outline_style,
-    subtitleFontFamily: prefs.subtitle_font_family,
-    subtitleOffsetX: prefs.subtitle_offset_x,
-    subtitleOffsetY: prefs.subtitle_offset_y,
-    playbackSpeed: prefs.playback_speed,
-    preferredAudioLanguage: prefs.preferred_audio_language ?? null,
-    selectedAudioTrackId: prefs.preferred_audio_track_id ?? null,
-  }
+const same = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' ? a.toLowerCase() === b.toLowerCase() : JSON.stringify(a) === JSON.stringify(b)
+
+function hydrate(defaults: PlayerPreferences, override: PlayerOverride): LocalPlaybackState {
+  // A title styled before outlines had a width used this one.
+  const width = override.subtitle_outline_style && override.subtitle_outline_width === undefined ? { subtitle_outline_width: 1.5 } : {}
+  const source: PlayerOverride = { ...defaults, ...override, ...width,
+    // Older versions moved every episode by one amount, and kept a track's place in one file for all of them.
+    subtitle_delay_seconds: defaults.subtitle_delay_seconds,
+    ...(override.preferred_audio_source ? {} : { preferred_audio_track_id: null }) }
+  return Object.fromEntries(keys.map(key => [key, source[stored[key]] ?? initialLocalPlaybackState[key]])) as LocalPlaybackState
 }
 
-function selectPreferredSubtitleTrack(
-  tracks: SubtitleTrackOption[],
-  preferredLanguage: string | null,
-  selectedSubtitleId: string | null,
-) {
-  if (!tracks.length) {
-    return null
-  }
-  if (selectedSubtitleId && tracks.some((track) => track.id === selectedSubtitleId)) {
-    return selectedSubtitleId
-  }
-  if (preferredLanguage) {
-    const preferred = tracks.find((track) => normalizeLanguage(track.language) === normalizeLanguage(preferredLanguage))
-    if (preferred) {
-      return preferred.id
-    }
-  }
-  return null
-}
-
-export function resolveSubtitleSelectionState(
-  playbackState: Pick<LocalPlaybackState, 'selectedSubtitleId' | 'subtitlesEnabled' | 'preferredSubtitleLanguage'>,
-  tracks: SubtitleTrackOption[],
-  streamSubtitlesLoading: boolean,
-): Partial<LocalPlaybackState> | null {
-  if (streamSubtitlesLoading) {
-    return null
-  }
-  if (!tracks.length) {
-    return playbackState.selectedSubtitleId === null ? null : { selectedSubtitleId: null }
-  }
-  if (!playbackState.subtitlesEnabled) {
-    if (playbackState.selectedSubtitleId !== null) {
-      return { selectedSubtitleId: null }
-    }
-    return null
-  }
-  const nextSubtitleId = selectPreferredSubtitleTrack(
-    tracks,
-    playbackState.preferredSubtitleLanguage,
-    playbackState.selectedSubtitleId,
-  )
-  if (nextSubtitleId !== playbackState.selectedSubtitleId) {
-    return { selectedSubtitleId: nextSubtitleId }
-  }
-  return null
-}
-
-function buildOverridePayload(state: LocalPlaybackState): PlayerOverride {
-  // Track availability and automatic selection must not become user intent.
-  const subtitlesEnabled = state.subtitlesEnabled
-  const selectedSubtitleLanguage = state.preferredSubtitleLanguage
-  return {
-    subtitles_enabled: subtitlesEnabled,
-    subtitle_language: selectedSubtitleLanguage,
-    subtitle_delay_seconds: state.subtitleDelay,
-    subtitle_size: state.subtitleSize,
-    subtitle_position: state.subtitlePosition,
-    subtitle_text_color: state.subtitleTextColor,
-    subtitle_background_color: state.subtitleBackgroundColor,
-    subtitle_background_opacity: state.subtitleBackgroundOpacity,
-    subtitle_outline_color: state.subtitleOutlineColor,
-    subtitle_outline_width: state.subtitleOutlineWidth,
-    subtitle_outline_style: state.subtitleOutlineStyle,
-    subtitle_font_family: state.subtitleFontFamily,
-    subtitle_offset_x: state.subtitleOffsetX,
-    subtitle_offset_y: state.subtitleOffsetY,
-    playback_speed: state.playbackSpeed,
-    preferred_audio_language: state.preferredAudioLanguage,
-    preferred_audio_track_id: state.selectedAudioTrackId,
-  }
-}
-
-function stableSerializeOverridePayload<T>(payload: T) {
-  return JSON.stringify(payload)
-}
-
-function isLocalPlaybackStateEqual(left: LocalPlaybackState, right: LocalPlaybackState) {
-  return stableSerializeOverridePayload(left) === stableSerializeOverridePayload(right)
+function toStored(state: LocalPlaybackState, which: readonly Key[]): PlayerOverride {
+  return Object.fromEntries(which.map(key => [stored[key], state[key]]))
 }

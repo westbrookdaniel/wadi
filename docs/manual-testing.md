@@ -30,6 +30,8 @@ The desktop development build and sign-in window were opened, and the web login 
 - Turn the network off for ten seconds and for a minute while playing. Confirm the first is hidden or shows Reconnecting, and the second returns to the same position.
 - Let the computer sleep during playback and while paused, then resume.
 - Try a file with embedded text subtitles, one with picture subtitles, and an HDR file with conversion on and off.
+- Open Audio & subtitles with a file that has several tracks. Pick a commentary track and subtitles in a second language, then change source and episode. Confirm the language and kind are kept, and a sync change is not.
+- Try an older subtitle file that isn't UTF-8 and an ASS file from an addon.
 
 ## Web and external playback
 

@@ -127,22 +127,27 @@ try {
       consecutive=sample.db>-70&&Math.abs(sample.hz-expected)<20?consecutive+1:0;return consecutive;
     },{timeout:15000,intervals:[100,200,300]}).toBeGreaterThanOrEqual(3);
   }
-  const option=(kind,name)=>page.getByRole('menu',{name:kind,exact:true}).getByRole(name.source.startsWith('^Default')?'menuitem':'menuitemradio',{name});
+  const panel=page.getByRole('dialog',{name:'Audio & subtitles',exact:true});
+  const openTracks=async()=>{await reveal();await button(/^Audio & subtitles/).click();await expect(panel).toBeVisible();};
+  const closeTracks=async()=>{await page.keyboard.press('Escape');await expect(panel).toBeHidden();await expect(button(/^Audio & subtitles/)).toBeFocused();};
+  const track=(kind,name)=>panel.getByRole('region',{name:kind,exact:true}).getByRole('button',{name,exact:true});
+  async function chosen(kind,name) {await openTracks();await expect(track(kind,name)).toHaveAttribute('aria-pressed','true');await closeTracks();}
+  async function speed(name) {await reveal();await button(/^Playback speed/).click();await page.getByRole('menuitemradio',{name}).click();}
   async function audio(name,hz,playing=true) {
-    await reveal();await button('Audio track').click();await option('Audio tracks',name).click();
-    await expect(page.getByRole('menu',{name:'Audio tracks',exact:true})).toBeHidden();
-    await reveal();await button('Audio track').click();// Default is an action; the resolved first stream remains checked.
-    await expect(option('Audio tracks',name.source.startsWith('^Default')?/^English.*440/:name)).toHaveAttribute('aria-checked','true');await page.keyboard.press('Escape');
-    await expect(button('Audio track')).toBeFocused();
+    await openTracks();await track('Audio',name).click();await expect(track('Audio',name)).toHaveAttribute('aria-pressed','true');await closeTracks();
     await expect(page.getByRole('status',{name:'Loading stream',exact:true})).toBeHidden();
     if(playing) await frequency(hz);
   }
-  async function subtitle(name,text) {
-    await reveal();await button('Subtitles').click();await option('Subtitles',name).click();await page.keyboard.press('Escape');
+  // `other` is one of the tracks that open under a language with several.
+  async function subtitle(name,text,other) {
+    await openTracks();
+    if(other) {await track('Subtitles','2 tracks in English').click();await track('Subtitles',other).click();await expect(track('Subtitles',other)).toHaveAttribute('aria-pressed','true');}
+    else await track('Subtitles',name).click();
+    await expect(track('Subtitles',name)).toHaveAttribute('aria-pressed','true');await closeTracks();
     if(text) await expect(page.getByText(text,{exact:true})).toBeVisible();
     else {for(const caption of ['ENGLISH QA CAPTION','FRENCH QA CAPTION','ALTERNATE ENGLISH QA CAPTION'])await expect(page.getByText(caption,{exact:true})).toBeHidden();}
-    await reveal();await button('Subtitles').click();await expect(option('Subtitles',name)).toHaveAttribute('aria-checked','true');await page.keyboard.press('Escape');
   }
+  const english=()=>subtitle(/^English/,'ENGLISH QA CAPTION','With this source'),alternate=()=>subtitle(/^English/,'ALTERNATE ENGLISH QA CAPTION','With this source 2');
   const clipboard = async()=> engine==='native'?execFileSync('/usr/bin/pbpaste',{encoding:'utf8'}):passive(()=>navigator.clipboard.readText());
   const source=id=>`${origin}/multitrack.webm?token=synthetic-only&source=${id}`;
   await phase('production player starts synthetic resume with decoded English',async()=>{
@@ -154,7 +159,7 @@ try {
   });
   await phase('repeated pointer choices update menu AND decoded output',async()=>{
     const before=await position();
-    await audio(/^Japanese/,880);await audio(/^English.*440/,440);await audio(/^English.*alternate/,660);await audio(/^Default audio/,440);await audio(/^Japanese/,880);await audio(/^Default audio/,440);
+    await audio(/^Japanese/,880);await audio(/^English.*440/,440);await audio(/^English.*alternate/,660);await audio(/^Japanese/,880);await audio(/^English.*440/,440);
     expect(await position()).toBeGreaterThanOrEqual(before-1);
   });
   await phase('pause seek switch retains position volume mute speed and resumes chosen output',async()=>{
@@ -167,21 +172,21 @@ try {
     await volume.focus();await page.keyboard.press('Home');await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');
     const selectedVolume=await mediaProperties();
     expect(engine==='native'?selectedVolume.volume:selectedVolume.gain).toBeGreaterThan(0);
-    await button('Playback speed').click();await button('1.25x').click();
+    await speed('1.25×');
     await button('Mute').click();
     await audio(/^Japanese/,880,false);
-    await expect(button('Play')).toBeEnabled();await expect(button('Unmute')).toBeVisible();await expect.poll(position).toBe(65);await expect(button('Playback speed')).toContainText('1.25x');if(engine==='native')expect(await mediaProperties()).toMatchObject({muted:true,speed:1.25});
+    await expect(button('Play')).toBeEnabled();await expect(button('Unmute')).toBeVisible();await expect.poll(position).toBe(65);await expect(button(/^Playback speed/)).toContainText('1.25×');if(engine==='native')expect(await mediaProperties()).toMatchObject({muted:true,speed:1.25});
     await button('Unmute').click();await expect.poll(mediaProperties).toMatchObject(engine==='native'?{volume:selectedVolume.volume,muted:false,speed:1.25}:{gain:selectedVolume.gain});await startPlaying();
     // Preservation is proved above. Restore normal volume and speed through
     // the UI before measuring decoded output at the fixed amplitude floor.
     await volume.focus();await page.keyboard.press('End');
-    await button('Playback speed').click();await button('1x').click();await frequency(880);seekWindow.finished=Date.now();
+    await speed(/^1×/);await frequency(880);seekWindow.finished=Date.now();
   });
   await phase('real captions repeated language alternative off on and keyboard close',async()=>{
-    await subtitle(/^French/,'FRENCH QA CAPTION');await subtitle(/^English.*Stream · 2|^English.*Stream 2/,'ENGLISH QA CAPTION');
-    await subtitle(/^English.*Stream · 1|^English.*Stream 1/,'ALTERNATE ENGLISH QA CAPTION');await subtitle(/^No subtitles/,null);await subtitle(/^French/,'FRENCH QA CAPTION');
-    await reveal();await button('Audio track').click();await page.keyboard.press('Home');await expect(option('Audio tracks',/^Default audio/)).toBeFocused();await page.keyboard.press('End');await expect(option('Audio tracks',/^English.*alternate/)).toBeFocused();await page.keyboard.press('Escape');await expect(button('Audio track')).toBeFocused();
-    await button('Audio track').click();await page.mouse.click(600,200);await expect(page.getByRole('menu',{name:'Audio tracks',exact:true})).toBeHidden();
+    await subtitle(/^French/,'FRENCH QA CAPTION');await english();
+    await alternate();await subtitle('Off',null);await subtitle(/^French/,'FRENCH QA CAPTION');
+    // The panel leaves the video in use, so pressing that doesn't close it.
+    await openTracks();await page.mouse.click(400,200);await expect(panel).toBeVisible();await track('Audio',/^Japanese/).focus();await closeTracks();
     // Clicking the media surface also toggles playback; restore via real UI.
     await startPlaying();
   });
@@ -192,22 +197,22 @@ try {
     // CDP Escape does not invoke Chromium's browser-level fullscreen accelerator.
     // Wadi's real F shortcut deterministically exercises its exit handler.
     await page.keyboard.press('f');await expect.poll(()=>passive(()=>Boolean(document.fullscreenElement))).toBe(false);
-    if(engine==='web'){await page.setViewportSize({width:390,height:844});await reveal();await button('Subtitles').click();await expect(option('Subtitles',/^French/)).toHaveAttribute('aria-checked','true');await page.keyboard.press('Escape');await page.setViewportSize({width:1280,height:800});}
+    if(engine==='web'){await page.setViewportSize({width:390,height:844});await chosen('Subtitles',/^French/);await page.setViewportSize({width:1280,height:800});}
   });
   await phase('delayed stale subtitle and HTTP failure leave no stale cues',async()=>{
-    await subtitle(/^English.*Stream · 2|^English.*Stream 2/,'ENGLISH QA CAPTION');
+    await english();
     await control({rules:{'/french.srt':{hold:true}}});
-    await reveal();await button('Subtitles').click();await option('Subtitles',/^French/).click();await page.keyboard.press('Escape');
+    await openTracks();await track('Subtitles',/^French/).click();await closeTracks();
     await expect.poll(async()=> (await state()).pending).toContain('/french.srt');
     await expect(page.getByText('ENGLISH QA CAPTION',{exact:true})).toBeHidden();
-    await subtitle(/^English.*Stream · 2|^English.*Stream 2/,'ENGLISH QA CAPTION');
+    await english();
     await control({rules:{'/french.srt':{}},release:'/french.srt'});
     await expect(page.getByText('FRENCH QA CAPTION',{exact:true})).toBeHidden();
     await control({rules:{'/french.srt':{status:503}}});
-    await reveal();await button('Subtitles').click();await option('Subtitles',/^French/).click();await page.keyboard.press('Escape');
-    const subtitleError=page.getByRole('alert').filter({hasText:'Could not load subtitles'});
-    await expect(subtitleError).toContainText('Could not load subtitles');
-    await control({rules:{'/french.srt':{}}});await subtitle(/^English.*Stream · 2|^English.*Stream 2/,'ENGLISH QA CAPTION');await expect(subtitleError).toBeHidden();
+    await openTracks();await track('Subtitles',/^French/).click();await closeTracks();
+    await expect(page.getByText("Couldn't load French subtitles")).toBeVisible();
+    await openTracks();await expect(track('Subtitles',/^French.*Couldn't load$/)).toHaveAttribute('aria-pressed','false');await closeTracks();
+    await control({rules:{'/french.srt':{}}});await english();await subtitle(/^French/,'FRENCH QA CAPTION');
   });
   await phase('real clipboard pointer and keyboard preserve source query exactly',async()=>{
     await reveal();await button('Copy link').click();await expect(page.getByRole('status').filter({hasText:'Link copied.'})).toBeVisible();expect(await clipboard()).toBe(source(1));
@@ -215,7 +220,7 @@ try {
     const reloadWindow={started:Date.now()};(evidence.navigationWindows??=[]).push(reloadWindow);
     await page.reload();await expect(seek).toHaveAttribute('aria-disabled','false');await startPlaying();
     if(engine==='native')await attachNative();
-    await frequency(880);reloadWindow.finished=Date.now();await reveal();await button('Audio track').click();await expect(option('Audio tracks',/^Japanese/)).toHaveAttribute('aria-checked','true');await page.keyboard.press('Escape');
+    await frequency(880);reloadWindow.finished=Date.now();await chosen('Audio',/^Japanese/);
     const sourceWindow={started:Date.now()};evidence.navigationWindows.push(sourceWindow);
     await page.goto(engine==='native'?'wadi://app/media/movie/qa-film?playback=qa-session-b':origin+'/media/movie/qa-film?playback=qa-session-b');
     await expect(seek).toHaveAttribute('aria-disabled','false');await startPlaying();if(engine==='native')await attachNative();await frequency(880);sourceWindow.finished=Date.now();
@@ -238,7 +243,7 @@ try {
     await page.getByRole('button').filter({has:page.getByText('QA 2',{exact:true})}).click();
     await expect(seek).toHaveAttribute('aria-disabled','false');await startPlaying();if(engine==='native')await attachNative();await frequency(880);
     expect(await position()).toBeGreaterThanOrEqual(64);expect(await position()).toBeLessThan(75);
-    await reveal();await button('Audio track').click();await expect(option('Audio tracks',/^Japanese/)).toHaveAttribute('aria-checked','true');await page.keyboard.press('Escape');
+    await chosen('Audio',/^Japanese/);
     await button('Copy link').click();await expect(page.getByRole('status').filter({hasText:'Link copied.'})).toBeVisible();expect(await clipboard()).toBe(source(2));
     backWindow.finished=Date.now();
   });

@@ -1,7 +1,6 @@
 import { SourceList } from '../source-list'
 import { useSourcePick } from '../use-source-pick'
 import { useStreams, prefetchStreams } from '../use-streams'
-import { useSubtitleTrack } from './use-subtitle-track'
 import { CopyStreamLink } from './copy-stream-link'
 import { formatTimestamp } from './format-timestamp'
 import { ProgressScrubber } from './progress-scrubber'
@@ -15,8 +14,12 @@ import type { OpeningState } from '../opening-screen'
 import { FailedScreen } from '../failed-screen'
 import { useMediabunnyPlayer } from './use-mediabunny-player'
 import { usePlaybackResume } from './use-playback-resume'
-import { captionStyle, captionBackgroundStyle } from './caption-style'
-import { SubtitlePreview } from './subtitle-appearance'
+import { PlayerCaptions } from './captions'
+import { SpeedMenu } from './speed-menu'
+import { TooltipButton } from './tooltip-button'
+import { TrackPanel, type TrackPage } from './track-panel'
+import { useAudioChoice, useAudioTrack } from './use-audio-track'
+import { useSubtitles } from './use-subtitles'
 import { useSkipPrompt } from './use-skip-prompt'
 import { introDbPreferencesQuery } from '@/api/introdb'
 import { activeSegment, skipLabels, skipSegmentsQuery, type SkipSegment } from './skip-segments'
@@ -46,14 +49,11 @@ import {
   Captions,
   ChevronLeft,
   ChevronRight,
-  Languages,
   Layers,
   LoaderCircle,
   Maximize,
   Pause,
   Play,
-  Settings2,
-  Timer,
   Volume1,
   Volume2,
   VolumeX,
@@ -71,20 +71,13 @@ import {
 
 import {
   queryKeys,
-  type SubtitleQueryContext,
-  subtitlesQuery,
   updateWatchProgress,
 } from '@/api/queries'
 import type { MediaPreview, WatchState } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { toggleAppFullscreen } from '@/lib/keyboard'
 import { cn } from '@/lib/utils'
 import { stateBlock } from '@/lib/styles'
@@ -94,8 +87,8 @@ import { formatEpisodeReleaseDate, saveLastSeason } from '../series-url-state'
 import { getChromecastTransport } from '../chromecast'
 import { buildStreamProxyUrl } from '../stream-playback'
 import type { Episode, PlaybackTarget, PlayableStream } from '../types'
-import { acknowledgePlaybackPosition, clearSubtitleChoice, readSubtitleChoice, saveSubtitleChoice, savePlaybackPosition } from '../playback-session'
-import { defaultSubtitleForAudio, languageName, normalizeLanguage, mergeSubtitleTracks } from './subtitle-utils'
+import { acknowledgePlaybackPosition, savePlaybackPosition } from '../playback-session'
+import { languageName, normalizeLanguage } from './subtitle-utils'
 import { usePlayerKeyboardShortcuts } from './use-player-keyboard-shortcuts'
 import { usePlayerPreferences } from './use-player-preferences'
 import { canControlPlayback, type CastStateData, type PlayerState } from './state'
@@ -157,27 +150,6 @@ export function MediaPlayerPage({
   const setConversionEnabled = useDeviceStore(state => state.setConversionEnabled)
   const proxiedStreamUrl = desktop ? undefined : streamUrl ? buildStreamProxyUrl(streamUrl) : undefined
   const resume = usePlaybackResume(activeTarget)
-  const subtitleRequestId = activeTarget.videoId ?? activeTarget.mediaId
-  const subtitleQueryContext = useMemo<SubtitleQueryContext>(() => {
-    const behaviorHints = activeStream.behaviorHints && typeof activeStream.behaviorHints === 'object'
-      ? activeStream.behaviorHints
-      : undefined
-    return {
-      videoId: activeTarget.videoId,
-      videoHash: typeof behaviorHints?.videoHash === 'string' ? behaviorHints.videoHash : null,
-      videoSize: Number.isFinite(behaviorHints?.videoSize)
-        ? Number(behaviorHints?.videoSize)
-        : null,
-      filename: typeof behaviorHints?.filename === 'string' ? behaviorHints.filename : null,
-    }
-  }, [activeStream.behaviorHints, activeTarget.videoId])
-  const subtitleTracks = useQuery(
-    subtitlesQuery(activeTarget.mediaType, subtitleRequestId, {
-      enabled: Boolean(activeTarget.mediaType && subtitleRequestId),
-      context: subtitleQueryContext,
-    }),
-  )
-  const channelSubtitlesLoading = Boolean(channel) && subtitleTracks.isLoading
   const overrideMediaId = activeTarget.overrideMediaId ?? activeTarget.mediaId
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
@@ -205,30 +177,8 @@ export function MediaPlayerPage({
 
 
 
-  // The player finds these once it opens the file, and only the desktop app can read them.
-  const [fileSubtitles, setFileSubtitles] = useState<PlayerState['subtitleTracks']>()
-  const streamSubtitleList = useMemo(() => {
-    const inFile = (forced: boolean) => (fileSubtitles ?? []).flatMap(track => track.url && track.forced === forced
-      ? [{ id: `file-${track.id}`, language: track.language, url: track.url, source: forced ? 'In this file, signs only' : 'In this file', growing: true }] : [])
-    const others = mergeSubtitleTracks(
-      activeStream.subtitles,
-      'Stream',
-      (subtitleTracks.data ?? []).map((track) => ({
-        ...track,
-        source: 'Addon',
-      })),
-    )
-    // The first match in a language is chosen automatically. A file's own full subtitles always fit its timing.
-    return [...inFile(false), ...others, ...inFile(true)]
-  }, [activeStream.subtitles, subtitleTracks.data, fileSubtitles])
-  const pictureSubtitles = [...new Set((fileSubtitles ?? []).filter(track => !track.url).map(track => languageName(track.language)))]
-
-  const { playbackState, updatePlaybackState, resetToDefaults } = usePlayerPreferences({
-    mediaType: activeTarget.mediaType,
-    overrideMediaId,
-    streamSubtitleList,
-    streamSubtitlesLoading: subtitleTracks.isLoading,
-  })
+  const { playbackState, updatePlaybackState, ...preferences } = usePlayerPreferences({ mediaType: activeTarget.mediaType, overrideMediaId })
+  const audioChoice = useAudioChoice(activeStream, playbackState, autoSettings.language === 'any' ? null : autoSettings.language)
 
   const progress = useMutation({
     scope: { id: JSON.stringify([profileId, activeTarget.mediaType, activeTarget.mediaId, activeTarget.videoId]) },
@@ -297,19 +247,25 @@ export function MediaPlayerPage({
     savedPosition: sourceResume && sourceResume.url === streamUrl ? sourceResume.position : resume.savedPosition,
     watched: sourceResume && sourceResume.url === streamUrl ? false : resume.watched,
     autoPlay: sourceResume && sourceResume.url === streamUrl ? sourceResume.playing : true,
-    preferredAudioLanguage: playbackState.preferredAudioLanguage,
-    selectedAudioTrackId: playbackState.selectedAudioTrackId,
+    preferredAudioLanguage: audioChoice.language,
+    selectedAudioTrackId: audioChoice.id,
     initialPlaybackSpeed: playbackState.playbackSpeed,
     onProgressCommit: saveProgress,
     onEnded,
     onTeardown: freezeFrame,
   })
 
-  const desktopPlayer = useDesktopPlayer({ audioLanguage: playbackState.preferredAudioLanguage, providerStream: activeStream, videoRef, source: desktop && resume.ready ? streamUrl : undefined, hints: activeStream.behaviorHints, savedPosition: sourceResume && sourceResume.url === streamUrl ? sourceResume.position : resume.savedPosition, watched: sourceResume && sourceResume.url === streamUrl ? false : resume.watched, autoPlay: sourceResume && sourceResume.url === streamUrl ? sourceResume.playing : true, onProgressCommit: saveProgress, onEnded, onTeardown: freezeFrame })
+  const desktopPlayer = useDesktopPlayer({ audioLanguage: audioChoice.language, providerStream: activeStream, videoRef, source: desktop && resume.ready ? streamUrl : undefined, hints: activeStream.behaviorHints, savedPosition: sourceResume && sourceResume.url === streamUrl ? sourceResume.position : resume.savedPosition, watched: sourceResume && sourceResume.url === streamUrl ? false : resume.watched, autoPlay: sourceResume && sourceResume.url === streamUrl ? sourceResume.playing : true, onProgressCommit: saveProgress, onEnded, onTeardown: freezeFrame })
   const player = desktop ? desktopPlayer : webPlayer
-  if (player.state.subtitleTracks !== fileSubtitles) setFileSubtitles(player.state.subtitleTracks)
-  const automaticAudioRef = useRef<string | null>(null)
-  const manualSubtitleRef = useRef(false)
+  const audio = useAudioTrack(audioChoice, player.state, activeStream, player.setAudioTrack)
+  const addons = useQuery(addonsQuery())
+  const subtitles = useSubtitles({
+    target: activeTarget, stream: activeStream, state: player.state, ready: preferences.ready !== false, audio: audio.selected?.language ?? null,
+    addons: addons.data, preferences: playbackState, onChange: updatePlaybackState, time: castConnected ? Number(castState.currentTime ?? 0) : player.state.currentTime,
+  })
+  const [trackPage, setTrackPage] = useState<TrackPage | null>(null)
+  // One panel at a time.
+  if (sourceSheetOpen && trackPage) setTrackPage(null)
   const failedSources = useRef(new Set<string>())
   const onSourceFailure = useCallback((failed: PlayableStream) => {
     if (!autoSettings.learnSourceReliability || !failed.url || failedSources.current.has(failed.url)) return
@@ -321,14 +277,11 @@ export function MediaPlayerPage({
     savePlaybackPosition(activeTarget, position)
     if (player.state.duration > 0) saveProgress(position, player.state.duration)
     setSourceResume({ url: next.url, position, playing })
-    updatePlaybackState({ selectedAudioTrackId: null }, false)
-    automaticAudioRef.current = null
-    manualSubtitleRef.current = false
     setActiveStream(next)
     setSourceSheetOpen(false)
     if (keepFamily) rememberFamily(profileId, activeTarget, next)
     onPlaybackChange?.(next, activeTarget)
-  }, [streamUrl, castConnected, activeTarget, player.state.duration, saveProgress, updatePlaybackState, setSourceSheetOpen, keepFamily, rememberFamily, profileId, onPlaybackChange])
+  }, [streamUrl, castConnected, activeTarget, player.state.duration, saveProgress, setSourceSheetOpen, keepFamily, rememberFamily, profileId, onPlaybackChange])
   const episodeKey = `${profileId}:${activeTarget.mediaType}:${activeTarget.mediaId}:${activeTarget.videoId}`
   const canRecover = defaultsReady && !asking && autoSettings.autoRecover && !castConnected && resume.ready
   const alternativesReady = currentSources.isSuccess && (sourceCandidates.some(candidate => candidate.url && candidate.url !== streamUrl) || !currentSources.isFetching)
@@ -347,12 +300,12 @@ export function MediaPlayerPage({
   const failed = Boolean(player.state.error) && !recovering
   const opening = Boolean(streamUrl) && shownEpisode !== episodeKey && !failed && !castConnected
   if (failed && !needsSources) setNeedsSources(true)
+  const tracksOpen = trackPage !== null && !sourceSheetOpen && !opening && !failed && !asking
   const waiting = !opening && !failed && (recovering || !player.state.hasFrame)
   const buffering = !waiting && !opening && !failed && !castConnected && Boolean(player.state.buffering)
   // A new source for the same video starts out with no length or position of its own.
   const [known, setKnown] = useState({ episodeKey, duration: 0 })
   if (player.state.duration > 0 && (known.episodeKey !== episodeKey || known.duration !== player.state.duration)) setKnown({ episodeKey, duration: player.state.duration })
-  const addons = useQuery(addonsQuery())
   const { switching } = recovery
   const recoveryMessage = switching && !recovery.exhausted
     ? recoveryLine(switching.reason, streamAddon(addons.data, switching.from).name, streamAddon(addons.data, switching.to).name)
@@ -419,29 +372,11 @@ export function MediaPlayerPage({
   useEffect(() => {
     if (player.state.status === 'ready' && (!player.state.sourceUrl || player.state.sourceUrl === streamUrl)) savePlaybackPosition(activeTarget, checkpointSecond)
   }, [activeTarget, checkpointSecond, player.state.status, player.state.sourceUrl, streamUrl])
-  useEffect(() => { automaticAudioRef.current = null; manualSubtitleRef.current = false }, [activeTarget.mediaType, activeTarget.mediaId, activeTarget.videoId])
-  useEffect(() => {
-    const audio = player.state.audioTracks.find(track => track.id === player.state.selectedAudioTrackId)
-    if (!audio || subtitleTracks.isLoading || player.state.status !== 'ready') return
-    const selectionKey = JSON.stringify([audio.id, playbackState.subtitlesEnabled, playbackState.preferredSubtitleLanguage, streamSubtitleList])
-    if (automaticAudioRef.current === selectionKey) return
-    automaticAudioRef.current = selectionKey
-    if (manualSubtitleRef.current) return
-    const savedChoice = readSubtitleChoice(activeTarget)
-    const savedTrack = savedChoice?.language ? streamSubtitleList.find(track => track.id === savedChoice.id) ?? streamSubtitleList.find(track => normalizeLanguage(track.language) === normalizeLanguage(savedChoice.language ?? '')) : undefined
-    const id = !playbackState.subtitlesEnabled ? null : savedChoice ? savedTrack?.id ?? null : defaultSubtitleForAudio(audio.language, streamSubtitleList, { enabled: playbackState.subtitlesEnabled, language: playbackState.preferredSubtitleLanguage })
-    updatePlaybackState({ selectedSubtitleId: id }, false)
-  }, [activeTarget, player.state.audioTracks, player.state.selectedAudioTrackId, player.state.status, streamSubtitleList, subtitleTracks.isLoading, playbackState.subtitlesEnabled, playbackState.preferredSubtitleLanguage, updatePlaybackState])
-
-  const { setPlaybackSpeed, setAudioTrack, pause: pauseLocal } = player
+  const { setPlaybackSpeed, pause: pauseLocal } = player
   useEffect(() => { if (asking && player.state.playing) pauseLocal() }, [asking, player.state.playing, pauseLocal])
   useEffect(() => {
     setPlaybackSpeed(playbackState.playbackSpeed)
   }, [setPlaybackSpeed, playbackState.playbackSpeed])
-
-  useEffect(() => {
-    if (playbackState.selectedAudioTrackId) void setAudioTrack(playbackState.selectedAudioTrackId)
-  }, [setAudioTrack, playbackState.selectedAudioTrackId])
 
   useEffect(() => {
     const receiverAppId = process.env.NEXT_PUBLIC_CHROMECAST_RECEIVER_APP_ID || 'CC1AD845'
@@ -486,6 +421,8 @@ export function MediaPlayerPage({
     }
   }, [castTransport])
 
+  const streamSubtitleList = subtitles.tracks, channelSubtitlesLoading = Boolean(channel) && subtitles.loading
+  const selectedSubtitleId = subtitles.selected?.id ?? null
   useEffect(() => {
     // The next programme on a channel opens with the TV already connected. Without its subtitles it would be sent twice.
     if (!castConnected || !activeStream.url || channelSubtitlesLoading) {
@@ -535,34 +472,9 @@ export function MediaPlayerPage({
     void castTransport.sendMessage({
       type: "setProp",
       propName: "selectedSubtitlesTrackId",
-      propValue: playbackState.selectedSubtitleId,
+      propValue: selectedSubtitleId,
     })
-  }, [castConnected, castTransport, playbackState.selectedSubtitleId])
-
-  const activeSubtitleTrack = useMemo(
-    () => streamSubtitleList.find((track) => track.id === playbackState.selectedSubtitleId),
-    [playbackState.selectedSubtitleId, streamSubtitleList],
-  )
-
-  const { cues: subtitleCues, error: subtitleDebugError } = useSubtitleTrack(activeSubtitleTrack?.url, activeSubtitleTrack?.growing)
-
-  const subtitleText = useMemo(() => {
-    if (!playbackState.selectedSubtitleId || !subtitleCues.length) {
-      return ""
-    }
-    const baseTime = castConnected
-      ? Number(castState.currentTime ?? 0)
-      : player.state.currentTime
-    const time = baseTime - playbackState.subtitleDelay
-    return subtitleCues.filter(candidate => time >= candidate.start && time < candidate.end).map(cue => cue.text).join("\n")
-  }, [
-    castConnected,
-    castState.currentTime,
-    playbackState.subtitleDelay,
-    playbackState.selectedSubtitleId,
-    player.state.currentTime,
-    subtitleCues,
-  ])
+  }, [castConnected, castTransport, selectedSubtitleId])
 
   const changeEpisode = useCallback((nextStream: PlayableStream) => {
     if (!pendingEpisode) return
@@ -714,7 +626,7 @@ export function MediaPlayerPage({
       <div className="min-h-dvh bg-black">
         <div
           className="dark player-viewport group/player relative grid h-dvh overflow-hidden bg-black text-white"
-          data-sources-open={sourceSheetOpen || undefined}
+          data-panel-open={sourceSheetOpen || tracksOpen || undefined}
           onPointerMove={revealControls}
           onPointerDown={revealControls}
           onClick={(event) => {
@@ -781,48 +693,11 @@ export function MediaPlayerPage({
             channelLine={channel?.line}
             episodeContext={activeTarget.episodeContext ?? null}
             hasEpisodeSwapper={Boolean(activeTarget.seriesEpisodes?.length)}
-            forceVisible={controlsVisible || !player.state.playing || episodeSheetOpen || sourceSheetOpen}
+            forceVisible={controlsVisible || !player.state.playing || episodeSheetOpen || sourceSheetOpen || tracksOpen}
             onOpenEpisodeSwapper={() => { setUpNext(null); setEpisodeSheetOpen(true) }}
-            subtitleTracks={streamSubtitleList}
-            pictureSubtitles={pictureSubtitles}
-            selectedSubtitleId={playbackState.selectedSubtitleId}
-            onSelectSubtitle={(id) => {
-              manualSubtitleRef.current = true
-              saveSubtitleChoice(activeTarget, { id, language: streamSubtitleList.find(track => track.id === id)?.language ?? null })
-              updatePlaybackState({ selectedSubtitleId: id, subtitlesEnabled: id !== null, preferredSubtitleLanguage: streamSubtitleList.find(track => track.id === id)?.language ?? null })
-              if (castConnected) {
-                void castTransport.sendMessage({
-                  type: "setProp",
-                  propName: "selectedSubtitlesTrackId",
-                  propValue: id,
-                })
-              }
-            }}
-            subtitleDelay={playbackState.subtitleDelay}
-            onSubtitleDelayChange={(value) => updatePlaybackState({ subtitleDelay: value })}
-            subtitleSize={playbackState.subtitleSize}
-            onSubtitleSizeChange={(value) => updatePlaybackState({ subtitleSize: value })}
-            subtitlePosition={playbackState.subtitlePosition}
-            onSubtitlePositionChange={(value) => updatePlaybackState({ subtitlePosition: value })}
-            subtitleTextColor={playbackState.subtitleTextColor}
-            onSubtitleTextColorChange={(value) => updatePlaybackState({ subtitleTextColor: value })}
-            subtitleBackgroundColor={playbackState.subtitleBackgroundColor}
-            onSubtitleBackgroundColorChange={(value) => updatePlaybackState({ subtitleBackgroundColor: value })}
-            subtitleBackgroundOpacity={playbackState.subtitleBackgroundOpacity}
-            onSubtitleBackgroundOpacityChange={(value) => updatePlaybackState({ subtitleBackgroundOpacity: value })}
-            subtitleOutlineWidth={playbackState.subtitleOutlineWidth}
-            onSubtitleOutlineWidthChange={value => updatePlaybackState({ subtitleOutlineWidth: value })}
-            onUseDefaults={() => { manualSubtitleRef.current = false; automaticAudioRef.current = null; clearSubtitleChoice(activeTarget); void resetToDefaults() }}
-            subtitleOutlineColor={playbackState.subtitleOutlineColor}
-            onSubtitleOutlineColorChange={(value) => updatePlaybackState({ subtitleOutlineColor: value })}
-            subtitleOutlineStyle={playbackState.subtitleOutlineStyle}
-            onSubtitleOutlineStyleChange={(value) => updatePlaybackState({ subtitleOutlineStyle: value })}
-            subtitleFontFamily={playbackState.subtitleFontFamily}
-            onSubtitleFontFamilyChange={(value) => updatePlaybackState({ subtitleFontFamily: value })}
-            subtitleOffsetX={playbackState.subtitleOffsetX}
-            onSubtitleOffsetXChange={(value) => updatePlaybackState({ subtitleOffsetX: value })}
-            subtitleOffsetY={playbackState.subtitleOffsetY}
-            onSubtitleOffsetYChange={(value) => updatePlaybackState({ subtitleOffsetY: value })}
+            onOpenTracks={() => { setSourceSheetOpen(false); setTrackPage(tracksOpen ? null : 'tracks') }}
+            tracksOpen={tracksOpen}
+            subtitleLabel={subtitles.selected ? languageName(subtitles.selected.language) : 'Off'}
             playbackSpeed={playbackState.playbackSpeed}
             onPlaybackSpeedChange={onChangeSpeed}
             castReady={!desktop && castReady}
@@ -841,35 +716,18 @@ export function MediaPlayerPage({
             onSeek={onSeek}
             onVolumeChange={onVolume}
             onToggleMute={onToggleMute}
-            onSelectAudioTrack={(id) => {
-              if (castConnected) return
-              updatePlaybackState({ selectedAudioTrackId: id, preferredAudioLanguage: id ? effectiveState.audioTracks.find(track => track.id === id)?.language ?? null : null })
-              player.setAudioTrack(id)
-            }}
           />}
 
-          {subtitleText ? (
-            <div
-              className="player-captions pointer-events-none absolute inset-x-6 z-[4] text-center"
-              style={{
-                bottom: `calc(${"var(--player-caption-bottom, max(6vh, 28px))"} + ${playbackState.subtitlePosition * 100 + playbackState.subtitleOffsetY}px + env(safe-area-inset-bottom))`,
-                transform: `translateX(${playbackState.subtitleOffsetX}px)`,
-                ...captionStyle(playbackState),
-              }}
-            >
-              <span
-                style={captionBackgroundStyle(playbackState)}
-              >
-                {subtitleText}
-              </span>
-            </div>
-          ) : null}
+          <PlayerCaptions text={subtitles.text || (tracksOpen && trackPage === 'style' ? 'This is how subtitles look.' : '')} value={playbackState} />
 
-          {subtitleDebugError ? (
-            <div role="alert" className="pointer-events-none absolute right-4 top-24 z-[6] rounded bg-black/70 px-2 py-1 text-sm text-white/80">
-              {subtitleDebugError}
-            </div>
-          ) : null}
+          <TrackPanel page={tracksOpen ? trackPage : null} onPage={setTrackPage} subtitles={subtitles} preferences={playbackState} onChange={updatePlaybackState}
+            audio={castConnected ? null : { ...audio, onSelect: track => { updatePlaybackState(audio.choose(track)); player.setAudioTrack(track.id) } }}
+            onResetStyle={preferences.styled ? preferences.resetStyle : undefined}
+            title={activeTarget.channel ? 'channel' : activeTarget.mediaType === 'series' ? 'show' : 'film'}
+            onForget={preferences.customised || subtitles.chosen ? () => {
+              subtitles.forget(); preferences.resetToDefaults()
+              if (playbackState.preferredAudioLanguage) player.setAudioTrack(null)
+            } : undefined} />
 
           <SourceDrawer open={sourceSheetOpen} onOpenChange={setSourceSheetOpen} target={activeTarget} sources={currentSources} ranked={rankedSources}
             playing={describedStream} status={failed ? "Didn't play" : opening ? 'Opening' : 'Playing now'} failures={recovery.failures}
@@ -881,7 +739,7 @@ export function MediaPlayerPage({
             keepRelease={activeTarget.mediaType === 'series' && parseStreamMetadata(describedStream).bingeGroup.value ? keepFamily : null}
             onKeepRelease={keep => { setFamilyChoice(profileId, activeTarget, keep); if (keep) rememberFamily(profileId, activeTarget, activeStream) }} />
           {recovery.exhausted && !failed && !opening ? <div className="absolute inset-x-4 top-24 z-[6] rounded bg-black/80 p-3 text-sm" role="status">{recovery.notice}<Button className="ml-3" onClick={() => setSourceSheetOpen(true)}>Choose source</Button></div> : null}
-          {upNext && autoSettings.autoplayNext && externalPreferences.data?.stream_action === 'internal' ? asking ? <StillWatching next={`Next: S${upNext.season} E${upNext.episode}, ${upNext.title}`} back="Back to the show" onKeep={startNext} onBack={leave} /> : <NextEpisodePrompt key={upNext.id} sourcesOpen={sourceSheetOpen} episode={upNext} seconds={autoSettings.countdownSeconds} paused={autoSettings.nextEpisodeLeadSeconds > 0 && player.state.currentTime < player.state.duration - 2 && (!player.state.playing || player.state.status !== 'ready')} onCancel={() => setUpNext(null)} onContinue={() => { if (shouldAsk(autoSettings)) setAskFirst(true); else startNext() }} /> : null}
+          {upNext && autoSettings.autoplayNext && externalPreferences.data?.stream_action === 'internal' ? asking ? <StillWatching next={`Next: S${upNext.season} E${upNext.episode}, ${upNext.title}`} back="Back to the show" onKeep={startNext} onBack={leave} /> : <NextEpisodePrompt key={upNext.id} sourcesOpen={sourceSheetOpen || tracksOpen} episode={upNext} seconds={autoSettings.countdownSeconds} paused={autoSettings.nextEpisodeLeadSeconds > 0 && player.state.currentTime < player.state.duration - 2 && (!player.state.playing || player.state.status !== 'ready')} onCancel={() => setUpNext(null)} onContinue={() => { if (shouldAsk(autoSettings)) setAskFirst(true); else startNext() }} /> : null}
           {channel?.render({ state: castConnected && castUrl !== activeStream.url ? { ...player.state, duration: 0 } : effectiveState, seek: onSeek, controlsVisible: controlsVisible || !player.state.playing, failed: failed || recovery.exhausted, casting: castConnected })}
           <Dialog open={episodeSheetOpen} onOpenChange={open => { setEpisodeSheetOpen(open); if (!open) setPendingEpisode(null) }}>
             <DialogContent
@@ -925,35 +783,6 @@ export function PlayerChrome({
   hasEpisodeSwapper,
   forceVisible,
   onOpenEpisodeSwapper,
-  subtitleTracks,
-  pictureSubtitles = [],
-  selectedSubtitleId,
-  onSelectSubtitle,
-  subtitleDelay,
-  onSubtitleDelayChange,
-  subtitleSize,
-  onSubtitleSizeChange,
-  subtitlePosition,
-  onSubtitlePositionChange,
-  subtitleTextColor,
-  onSubtitleTextColorChange,
-  subtitleBackgroundColor,
-  onSubtitleBackgroundColorChange,
-  subtitleBackgroundOpacity,
-  onSubtitleBackgroundOpacityChange,
-  subtitleOutlineWidth,
-  onSubtitleOutlineWidthChange,
-  onUseDefaults,
-  subtitleOutlineColor,
-  onSubtitleOutlineColorChange,
-  subtitleOutlineStyle,
-  onSubtitleOutlineStyleChange,
-  subtitleFontFamily,
-  onSubtitleFontFamilyChange,
-  subtitleOffsetX,
-  onSubtitleOffsetXChange,
-  subtitleOffsetY,
-  onSubtitleOffsetYChange,
   playbackSpeed,
   onPlaybackSpeedChange,
   castReady,
@@ -965,7 +794,9 @@ export function PlayerChrome({
   onSeek,
   onVolumeChange,
   onToggleMute,
-  onSelectAudioTrack,
+  onOpenTracks,
+  tracksOpen,
+  subtitleLabel,
   onOpenSources,
   sourceLabel,
   sourcesOpen,
@@ -987,36 +818,6 @@ export function PlayerChrome({
   forceVisible: boolean
   onOpenEpisodeSwapper: () => void
   streamLink?: string | null
-  subtitleTracks: Array<{ id: string; language: string; source: string }>
-  /** Languages the file only has as pictures, which cannot be drawn over the video. */
-  pictureSubtitles?: string[]
-  selectedSubtitleId: string | null
-  onSelectSubtitle: (id: string | null) => void
-  subtitleDelay: number
-  onSubtitleDelayChange: (value: number) => void
-  subtitleSize: number
-  onSubtitleSizeChange: (value: number) => void
-  subtitlePosition: number
-  onSubtitlePositionChange: (value: number) => void
-  subtitleTextColor: string
-  onSubtitleTextColorChange: (value: string) => void
-  subtitleBackgroundColor: string
-  onSubtitleBackgroundColorChange: (value: string) => void
-  subtitleBackgroundOpacity: number
-  onSubtitleBackgroundOpacityChange: (value: number) => void
-  subtitleOutlineWidth: number
-  onSubtitleOutlineWidthChange: (value: number) => void
-  onUseDefaults: () => void
-  subtitleOutlineColor: string
-  onSubtitleOutlineColorChange: (value: string) => void
-  subtitleOutlineStyle: string
-  onSubtitleOutlineStyleChange: (value: string) => void
-  subtitleFontFamily: string
-  onSubtitleFontFamilyChange: (value: string) => void
-  subtitleOffsetX: number
-  onSubtitleOffsetXChange: (value: number) => void
-  subtitleOffsetY: number
-  onSubtitleOffsetYChange: (value: number) => void
   playbackSpeed: number
   onPlaybackSpeedChange: (value: number) => void
   castReady: boolean
@@ -1028,64 +829,18 @@ export function PlayerChrome({
   onSeek: (seconds: number) => void
   onVolumeChange: (volume: number) => void
   onToggleMute: () => void
-  onSelectAudioTrack: (id: string | null) => void
+  onOpenTracks: () => void
+  tracksOpen?: boolean
+  /** The subtitles that are on, such as "English" or "Off". */
+  subtitleLabel: string
 }) {
   const phone = useIsPhone()
   const skipPrompt = useSkipPrompt(skipSegment)
   const disabled = !canControlPlayback(state)
   const actualVolume = state.muted ? 0 : state.volume
   const VolumeIcon = state.muted || state.volume === 0 ? VolumeX : state.volume < 0.5 ? Volume1 : Volume2
-  const [audioMenuOpen, setAudioMenuOpen] = useState(false)
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false)
-  const [subtitleMenuOpen, setSubtitleMenuOpen] = useState(false)
-  const [subtitleSettingsOpen, setSubtitleSettingsOpen] = useState(false)
-  const audioTriggerRef = useRef<HTMLButtonElement>(null)
-  const subtitleTriggerRef = useRef<HTMLButtonElement>(null)
-  const controlsLayerRef = useRef<HTMLDivElement | null>(null)
-  const selectedAudioTrack =
-    state.audioTracks.find((track) => track.id === state.selectedAudioTrackId) ?? null
-  const audioLabel = selectedAudioTrack ? languageName(selectedAudioTrack.language) : 'Audio'
-  const speedLabel = `${formatSpeedLabel(playbackSpeed)}x`
-  const controlsPinnedOpen = state.status === 'loading' || state.status === 'idle' || forceVisible || audioMenuOpen || speedMenuOpen || subtitleMenuOpen || subtitleSettingsOpen
-
-  useEffect(() => {
-    if (!audioMenuOpen && !speedMenuOpen && !subtitleMenuOpen) {
-      return
-    }
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node | null
-      if (controlsLayerRef.current?.contains(target ?? null)) {
-        return
-      }
-      setAudioMenuOpen(false)
-      setSpeedMenuOpen(false)
-      setSubtitleMenuOpen(false)
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') {
-        return
-      }
-      if (audioMenuOpen) audioTriggerRef.current?.focus()
-      if (subtitleMenuOpen) subtitleTriggerRef.current?.focus()
-      setAudioMenuOpen(false)
-      setSpeedMenuOpen(false)
-      setSubtitleMenuOpen(false)
-    }
-    window.addEventListener('pointerdown', onPointerDown)
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown)
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [audioMenuOpen, speedMenuOpen, subtitleMenuOpen])
-
-  useEffect(() => {
-    const label = audioMenuOpen ? 'Audio tracks' : subtitleMenuOpen ? 'Subtitles' : null
-    if (!label) return
-    const menu = controlsLayerRef.current?.querySelector<HTMLElement>(`[role="menu"][aria-label="${label}"]`)
-    const option = menu?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ?? menu?.querySelector<HTMLButtonElement>('button')
-    option?.focus()
-  }, [audioMenuOpen, subtitleMenuOpen])
+  const controlsPinnedOpen = state.status === 'loading' || state.status === 'idle' || forceVisible || speedMenuOpen
 
   return (
     <>
@@ -1094,7 +849,6 @@ export function PlayerChrome({
         <Button variant="secondary" className="bg-black/70 text-white hover:bg-black/90" onClick={skipPrompt.dismiss}>Dismiss</Button>
       </div> : null}
     <div
-      ref={controlsLayerRef}
       data-visible={controlsPinnedOpen}
       className={cn(
         "player-chrome pointer-events-none absolute inset-x-0 top-0 bottom-0 z-[5] flex translate-y-1 flex-col justify-between opacity-0 transition-[opacity,transform] duration-200",
@@ -1178,110 +932,7 @@ export function PlayerChrome({
           </div>
 
             <div className="ml-auto flex items-center gap-1 @max-[760px]:col-span-3 @max-[760px]:col-start-1 @max-[760px]:row-start-2 @max-[760px]:w-full @max-[760px]:justify-between @max-[760px]:gap-0 @max-[320px]:flex-wrap @max-[320px]:justify-start">
-              {!castConnected ? <>
-              <div className="relative">
-                <TooltipButton label="Playback speed">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 rounded-full text-white hover:bg-white/14 focus-visible:ring-white/30"
-                    type="button"
-                    onClick={() => {
-                      setSpeedMenuOpen((value) => !value)
-                      setAudioMenuOpen(false)
-                      setSubtitleMenuOpen(false)
-                    }}
-                    aria-label="Playback speed"
-                  >
-                    <Timer aria-hidden="true" className="size-3.5 @max-[340px]:hidden" />
-                    <span className="text-[11px]">{speedLabel}</span>
-                  </Button>
-                </TooltipButton>
-                {speedMenuOpen ? (
-                  <div className="player-menu absolute left-0 bottom-full z-20 mb-2 grid min-w-[120px] gap-1 rounded-md border border-white/18 bg-black/88 p-1 text-xs shadow-lg backdrop-blur">
-                    {[0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((speed) => (
-                      <button
-                        key={String(speed)}
-                        type="button"
-                        className={cn(
-                          "rounded px-2 py-1 text-left text-white/90 hover:bg-white/14",
-                          playbackSpeed === speed && "bg-white/20",
-                        )}
-                        onClick={() => {
-                          onPlaybackSpeedChange(speed)
-                          setSpeedMenuOpen(false)
-                        }}
-                      >
-                        {formatSpeedLabel(speed)}x
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-
-              <div className="relative min-w-0">
-                <TooltipButton label="Audio track">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 max-w-full rounded-full text-white hover:bg-white/14 focus-visible:ring-white/30"
-                    type="button"
-                    onClick={() => {
-                      setAudioMenuOpen((value) => !value)
-                      setSpeedMenuOpen(false)
-                      setSubtitleMenuOpen(false)
-                    }}
-                    ref={audioTriggerRef}
-                    aria-haspopup="menu"
-                    aria-expanded={audioMenuOpen}
-                    aria-label="Audio track"
-                  >
-                    <Languages aria-hidden="true" className="size-3.5 shrink-0" />
-                    <span className="max-w-[90px] truncate @max-[380px]:hidden text-[11px]">{audioLabel}</span>
-                  </Button>
-                </TooltipButton>
-                {audioMenuOpen ? (
-                  <div role="menu" aria-label="Audio tracks" onKeyDown={navigateTrackMenu} className="player-menu absolute left-0 bottom-full z-20 mb-2 grid min-w-[220px] gap-1 rounded-md border border-white/18 bg-black/88 p-1 text-xs shadow-lg backdrop-blur">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={cn(
-                        "rounded px-2 py-1 text-left text-white/90 hover:bg-white/14",
-                        !state.selectedAudioTrackId && "bg-white/20",
-                      )}
-                      onClick={() => {
-                        onSelectAudioTrack(null)
-                        setAudioMenuOpen(false)
-                        audioTriggerRef.current?.focus()
-                      }}
-                    >
-                      Default audio
-                    </button>
-                    {state.audioTracks.map((track) => (
-                      <button
-                        key={track.id}
-                        role="menuitemradio"
-                        aria-checked={state.selectedAudioTrackId === track.id}
-                        type="button"
-                        className={cn(
-                          "rounded px-2 py-1 text-left text-white/90 hover:bg-white/14",
-                          state.selectedAudioTrackId === track.id && "bg-white/20",
-                        )}
-                        onClick={() => {
-                          onSelectAudioTrack(track.id)
-                          setAudioMenuOpen(false)
-                          audioTriggerRef.current?.focus()
-                        }}
-                      >
-                        {track.label}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-
-              </> : null}
-
+              {!castConnected ? <SpeedMenu speed={playbackSpeed} onChange={onPlaybackSpeedChange} open={speedMenuOpen} onOpenChange={setSpeedMenuOpen} /> : null}
               <TooltipButton label={castUnavailableReason ?? (castConnected ? "Stop casting" : "Cast")}>
                 <Button
                   variant="ghost"
@@ -1298,52 +949,12 @@ export function PlayerChrome({
                   <Cast aria-hidden="true" />
                 </Button>
               </TooltipButton>
-              <div className="relative">
-                <TooltipButton label="Subtitles">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="rounded-full text-white hover:bg-white/14 focus-visible:ring-white/30"
-                    type="button"
-                    onClick={() => {
-                      setSubtitleMenuOpen((value) => !value)
-                      setSpeedMenuOpen(false)
-                      setAudioMenuOpen(false)
-                    }}
-                    ref={subtitleTriggerRef}
-                    aria-haspopup="menu"
-                    aria-expanded={subtitleMenuOpen}
-                    aria-label="Subtitles"
-                  >
-                    <Captions aria-hidden="true" />
-                  </Button>
-                </TooltipButton>
-                {subtitleMenuOpen ? (
-                  <div role="menu" aria-label="Subtitles" onKeyDown={navigateTrackMenu} className="player-menu absolute right-0 bottom-full z-20 mb-2 grid min-w-[250px] gap-2 rounded-md border border-white/18 bg-black/88 p-2 text-xs shadow-lg backdrop-blur">
-                    <div className="px-2 py-1 text-xs font-medium text-white/50">Subtitles</div>
-                    <div role="group" aria-label="Subtitle tracks" className="grid max-h-[min(300px,40dvh)] gap-0.5 overflow-y-auto">
-                      <button type="button" role="menuitemradio" aria-checked={!selectedSubtitleId} className="player-track-option" onClick={() => onSelectSubtitle(null)}>No subtitles{!selectedSubtitleId ? ' ✓' : ''}</button>
-                      {[...subtitleTracks].sort((a, b) => (languageName(a.language) === 'English' ? -1 : languageName(b.language) === 'English' ? 1 : languageName(a.language).localeCompare(languageName(b.language)))).map((track, index, tracks) => (
-                        <button type="button" role="menuitemradio" key={track.id} aria-checked={selectedSubtitleId === track.id} className="player-track-option" onClick={() => onSelectSubtitle(track.id)}>
-                          <span>{languageName(track.language)}{selectedSubtitleId === track.id ? ' ✓' : ''}</span>
-                          <span className="text-[11px] text-white/45">{track.source}{tracks.filter(t => t.language === track.language).length > 1 ? ` · ${tracks.slice(0, index + 1).filter(t => t.language === track.language).length}` : ''}</span>
-                        </button>
-                      ))}
-                    </div>
-                    {pictureSubtitles.length ? <p className="max-w-[250px] px-2 text-[11px] leading-snug text-white/55">{pictureSubtitleNote(pictureSubtitles)}</p> : null}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="h-8 justify-start text-white hover:bg-white/12"
-                      role="menuitem"
-                      onClick={() => { setSubtitleMenuOpen(false); setSubtitleSettingsOpen(true) }}
-                    >
-                      <Settings2 className="size-3.5" />
-                      Subtitle settings
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
+              <TooltipButton label="Audio & subtitles">
+                <Button variant="ghost" size="sm" type="button" onClick={onOpenTracks} aria-label={`Audio & subtitles, subtitles ${subtitleLabel === 'Off' ? 'off' : `in ${subtitleLabel}`}`} aria-haspopup="dialog" aria-expanded={Boolean(tracksOpen)}
+                  className="h-8 rounded-full text-white hover:bg-white/14 focus-visible:ring-white/30 aria-expanded:text-primary">
+                  <Captions aria-hidden="true" className="size-4" /><span className="max-w-[110px] truncate text-[11px] @max-[760px]:hidden">{subtitleLabel}</span>
+                </Button>
+              </TooltipButton>
               {onOpenSources ? <TooltipButton label="Sources">
                 <Button variant="ghost" size="sm" type="button" onClick={onOpenSources} aria-label="Sources" aria-haspopup="dialog" aria-expanded={Boolean(sourcesOpen)}
                   className="h-8 rounded-full text-white hover:bg-white/14 focus-visible:ring-white/30 aria-expanded:text-primary">
@@ -1367,55 +978,6 @@ export function PlayerChrome({
           </div>
         </div>
       </div>
-      <Dialog open={subtitleSettingsOpen} onOpenChange={setSubtitleSettingsOpen}>
-        <DialogContent
-          showCloseButton
-          className="dark player-sheet top-0 right-0 left-auto h-dvh max-h-none w-[min(430px,100vw)] translate-x-0 translate-y-0 content-start overflow-y-auto rounded-none p-5 data-open:slide-in-from-right-full data-closed:slide-out-to-right-full data-open:zoom-in-100 data-closed:zoom-out-100"
-        >
-          <DialogTitle className="flex items-center gap-2">
-            <Captions className="size-4" />
-            Subtitle settings
-          </DialogTitle>
-          <SubtitlePreview value={{ subtitleSize, subtitleTextColor, subtitleBackgroundColor, subtitleBackgroundOpacity, subtitleOutlineColor, subtitleOutlineWidth, subtitleOutlineStyle, subtitleFontFamily }} />
-          <Button type="button" onClick={onUseDefaults}>Use my defaults</Button>
-          <div className="grid gap-2 text-xs">
-            <div className="grid grid-cols-2 gap-2">
-              <LabeledNumberInput label="Delay" value={subtitleDelay} step={0.1} min={-30} max={30} onChange={onSubtitleDelayChange} />
-              <LabeledNumberInput label="Outline weight" value={subtitleOutlineWidth} step={0.5} min={0} max={6} onChange={onSubtitleOutlineWidthChange} />
-              <LabeledNumberInput label="Size" value={subtitleSize} step={0.05} min={0.5} max={3} onChange={onSubtitleSizeChange} />
-              <LabeledNumberInput label="Position" value={subtitlePosition} step={0.05} min={-1} max={1} onChange={onSubtitlePositionChange} />
-              <LabeledNumberInput label="Bg Opacity" value={subtitleBackgroundOpacity} step={0.05} min={0} max={1} onChange={onSubtitleBackgroundOpacityChange} />
-              <LabeledNumberInput label="Offset X" value={subtitleOffsetX} step={1} min={-100} max={100} onChange={onSubtitleOffsetXChange} />
-              <LabeledNumberInput label="Offset Y" value={subtitleOffsetY} step={1} min={-100} max={100} onChange={onSubtitleOffsetYChange} />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <input value={subtitleTextColor} onChange={(event) => onSubtitleTextColorChange(event.target.value)} className="h-8 rounded border border-border bg-background px-2 text-foreground" aria-label="Subtitle text color" />
-              <input value={subtitleBackgroundColor} onChange={(event) => onSubtitleBackgroundColorChange(event.target.value)} className="h-8 rounded border border-border bg-background px-2 text-foreground" aria-label="Subtitle background color" />
-              <input value={subtitleOutlineColor} onChange={(event) => onSubtitleOutlineColorChange(event.target.value)} className="h-8 rounded border border-border bg-background px-2 text-foreground" aria-label="Subtitle outline color" />
-              <Select value={subtitleOutlineStyle} onValueChange={onSubtitleOutlineStyleChange}>
-                <SelectTrigger className="h-8">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="dark">
-                  <SelectItem value="outline">Outline</SelectItem>
-                  <SelectItem value="shadow">Shadow</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select value={subtitleFontFamily} onValueChange={onSubtitleFontFamilyChange}>
-                <SelectTrigger className="h-8">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="dark">
-                  <SelectItem value="sans-serif">Sans</SelectItem>
-                  <SelectItem value="serif">Serif</SelectItem>
-                  <SelectItem value="monospace">Monospace</SelectItem>
-                  <SelectItem value="system-ui">System</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
     </div>
     </>
   )
@@ -1429,60 +991,6 @@ function reportHeight(controls: HTMLDivElement | null) {
   // Their padding counts too: Safari's bars and turning a phone change that on its own.
   size.observe(controls, { box: 'border-box' })
   return () => size.disconnect()
-}
-
-function pictureSubtitleNote(languages: string[]) {
-  const names = languages.length > 3 ? `${languages.slice(0, 3).join(', ')} and ${languages.length - 3} more` : languages.join(', ')
-  return `This file also has ${names} as picture subtitles, which can't be shown here.`
-}
-
-function navigateTrackMenu(event: React.KeyboardEvent<HTMLDivElement>) {
-  if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
-  event.preventDefault(); event.stopPropagation()
-  const options = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
-  const index = options.indexOf(document.activeElement as HTMLButtonElement)
-  const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : (index + (event.key === 'ArrowUp' ? -1 : 1) + options.length) % options.length
-  options[next]?.focus()
-}
-
-function TooltipButton({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent className="dark">{label}</TooltipContent>
-    </Tooltip>
-  )
-}
-
-function LabeledNumberInput({
-  label,
-  value,
-  min,
-  max,
-  step,
-  onChange,
-}: {
-  label: string
-  value: number
-  min: number
-  max: number
-  step: number
-  onChange: (value: number) => void
-}) {
-  return (
-    <label className="grid gap-1 text-[11px] text-white/75">
-      <span>{label}</span>
-      <input
-        type="number"
-        value={Number.isFinite(value) ? String(value) : "0"}
-        min={min}
-        max={max}
-        step={step}
-        onChange={(event) => { if (event.target.value && event.target.validity.valid) onChange(Number(event.target.value)) }}
-        className="h-8 rounded border border-white/20 bg-black/40 px-2 text-white"
-      />
-    </label>
-  )
 }
 
 function EpisodeSwapper({
@@ -1621,11 +1129,6 @@ const toggleFullscreen = () => void toggleAppFullscreen().catch(() => { /* This 
 
 function finiteDuration(duration: number) {
   return Number.isFinite(duration) && duration > 0 ? duration : null
-}
-
-function formatSpeedLabel(speed: number) {
-  const rounded = Number.isInteger(speed) ? String(speed) : speed.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")
-  return rounded
 }
 
 function formatDuration(duration: number) {

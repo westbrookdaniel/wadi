@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { converterArgs, createPlan, describeSubtitles } from './plan.mjs';
+import { converterArgs, createPlan, describeAudio, describeSubtitles } from './plan.mjs';
 const video = (codec_name, extra) => ({ index: 0, codec_type: 'video', codec_name, pix_fmt: 'yuv420p', height: 1080, ...extra });
 const audio = (codec_name, extra) => ({ index: 1, codec_type: 'audio', codec_name, channels: 6, ...extra });
 const plan = (format_name, streams, input = {}, source) => createPlan({ format: { format_name, duration: '60' }, streams }, { canPlay: [], ...input }, source);
@@ -39,4 +39,10 @@ test('scales and tone maps what it has to convert, and keeps surround only when 
 test('lists picture subtitles without offering them as text', () => {
   const made = plan('matroska', [video('h264'), { index: 4, codec_type: 'subtitle', codec_name: 'hdmv_pgs_subtitle', tags: { language: 'eng', title: 'Forced' } }]);
   assert.deepEqual(describeSubtitles(made), [{ id: '4', label: 'Forced', language: 'eng', forced: true, text: false }]);
+});
+
+test('says what sets a track apart only where the file does', () => {
+  const made = plan('matroska', [video('h264'), audio('aac', { index: 1, channels: 6, tags: { language: 'eng' } }), audio('aac', { index: 2, channels: 2, tags: { language: 'eng', title: 'Commentary with the crew' } }), audio('aac', { index: 3, channels: undefined, disposition: { visual_impaired: 1 } }), { index: 4, codec_type: 'subtitle', codec_name: 'subrip', tags: { language: 'eng' }, disposition: { hearing_impaired: 1 } }]);
+  assert.deepEqual(describeAudio(made), [{ id: '1', label: 'eng', language: 'eng', channels: 6 }, { id: '2', label: 'Commentary with the crew', language: 'eng', channels: 2, kind: 'commentary' }, { id: '3', label: 'Audio 3', language: '', kind: 'description' }]);
+  assert.equal(describeSubtitles(made)[0].hearing, true);
 });
