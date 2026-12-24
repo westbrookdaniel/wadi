@@ -12,7 +12,8 @@ import { ProtectedRoute } from './protected-route'
 
 const api = vi.hoisted(() => vi.fn())
 vi.mock('@/api/client', async original => ({ ...await original<object>(), apiRequest: api }))
-vi.mock('@tanstack/react-router', () => ({ Navigate: ({ to }: { to: string }) => <p>Go to {to}</p> }))
+const { navigate, home } = vi.hoisted(() => ({ navigate: vi.fn(), home: { pathname: '/home' } }))
+vi.mock('@tanstack/react-router', () => ({ useLocation: () => home, useNavigate: () => navigate }))
 
 const profiles = (...ids: string[]) => ({ items: ids.map(id => ({ id, name: id, avatar_key: 'avatar-1', theme_color: null })) })
 const mounts = vi.fn()
@@ -89,8 +90,9 @@ it('goes to sign-in as soon as the session is refused', async () => {
   useAppStore.getState().setActiveProfileId('alice')
   answer({ me: never, profiles: never })
   render(<App />)
+  expect(navigate).not.toHaveBeenCalled()
   act(() => useAppStore.getState().setToken(null))
-  expect(screen.getByText('Go to /login')).toBeInTheDocument()
+  expect(navigate).toHaveBeenCalledExactlyOnceWith({ to: '/login', replace: true })
 })
 it('offers a retry when nothing is known and the server cannot be reached', async () => {
   answer({ me: new ApiError(503, null), profiles: new ApiError(503, null) })
