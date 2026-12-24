@@ -140,18 +140,12 @@ it('tells the page how tall the controls are as they change', () => {
   }
 })
 
-it('says in plain words what a phone can’t play, with one way out', () => {
-  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)')
-  const onClick = vi.fn()
-  const { container } = render(<TooltipProvider><PlayerChrome {...props()} warning="Unsupported audio codec (ac3). " wayOut={{ label: 'Open in VLC', onClick }} /></TooltipProvider>)
-  expect(screen.getByText('This source has sound your phone can’t play.')).toBeInTheDocument(); expect(container.textContent).not.toContain('ac3')
-  fireEvent.click(screen.getByRole('button', { name: 'Open in VLC' })); expect(onClick).toHaveBeenCalledOnce()
-  vi.restoreAllMocks()
-})
-
-it('passes on other warnings as they are, without a way out', () => {
-  render(<TooltipProvider><PlayerChrome {...props()} warning="Playback was interrupted." wayOut={{ label: 'Open in VLC', onClick: vi.fn() }} /></TooltipProvider>)
-  expect(screen.getByText('Playback was interrupted.')).toBeInTheDocument(); expect(screen.queryByRole('button', { name: 'Open in VLC' })).toBeNull()
+it('shows a problem with the video, and picture in picture only where the browser has it', () => {
+  const onPictureInPicture = vi.fn()
+  const view = render(<TooltipProvider><PlayerChrome {...props()} warning="This browser can't play that sound track. Choose another one." /></TooltipProvider>)
+  expect(screen.getByText(/can't play that sound track/)).toBeInTheDocument(); expect(screen.queryByRole('button', { name: 'Picture in picture' })).toBeNull()
+  view.rerender(<TooltipProvider><PlayerChrome {...props()} onPictureInPicture={onPictureInPicture} /></TooltipProvider>)
+  fireEvent.click(screen.getByRole('button', { name: 'Picture in picture' })); expect(onPictureInPicture).toHaveBeenCalledOnce()
 })
 
 it('puts the channel under the title on a phone, and keeps the episode there on a wide screen', () => {

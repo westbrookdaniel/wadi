@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { codecProblem, placeholderReason, recoveryLine } from './provider-status'
+import { failureDetail, placeholderReason, recoveryLine } from './provider-status'
 it('rejects short provider notices while preserving full videos and unknown short videos', () => {
   expect(placeholderReason({ name: 'Comet [TB⬇️]' }, 8)).toContain('not cached yet')
   expect(placeholderReason({ description: '1 GB' }, 8)).toContain('short provider notice')
@@ -20,8 +20,8 @@ it('does not name the same addon twice or invent a missing name', () => {
   expect(recoveryLine('timed out')).toBe("That source didn't respond, so we're trying another source")
 })
 
-it('says which part of a video can’t play here, and leaves other warnings alone', () => {
-  expect(codecProblem('Unsupported audio codec (ac3). ')).toBe('This source has sound this device can’t play.')
-  expect(codecProblem('Unable to decode the video track codec (hevc). ')).toBe('This source has a picture this device can’t play.')
-  expect(codecProblem('Reconnecting')).toBeNull()
-})
+it.each([
+  ["This browser can't decode the sound in this video (Dolby TrueHD).", "This device can't play its sound"],
+  ["This browser can't decode the picture in this video (HEVC).", "This device can't play its format"],
+  ['The browser blocked this link because it is not secure.', "The browser blocked its link, which isn't secure"],
+])('puts "%s" in a few words beside the source', (reason, words) => expect(failureDetail(reason)).toBe(words))

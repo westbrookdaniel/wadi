@@ -2,25 +2,23 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StreamPlaybackPage } from '../stream-playback-page'
-import { MediaPlayerPage } from './media-player-page'
 import { initialLocalPlaybackState, initialPlayerState } from './state'
 import { useAutoPlayback } from '@/store/auto-playback'
 import { useAppStore } from '@/store/app-store'
 import { noteInput } from './still-watching'
 import { useSourceHistory } from '@/store/source-history'
 
-const mocks = vi.hoisted(() => ({ request: vi.fn(), options: vi.fn(), update: vi.fn(), time: 42, playing: false, failed: false, warning: null as string | null, open: vi.fn(async () => {}) }))
+const mocks = vi.hoisted(() => ({ request: vi.fn(), options: vi.fn(), update: vi.fn(), time: 42, playing: false, failed: false }))
 const sources = [{ url: 'https://example.test/1080', title: '1080p H.264', behaviorHints: { bingeGroup: 'release-a' } }, { url: 'https://example.test/720', title: '720p H.264', behaviorHints: { bingeGroup: 'release-a' } }]
 vi.mock('@/api/client', () => ({ apiRequest: mocks.request, ApiError: Error }))
 vi.mock('@/lib/desktop', () => ({ desktopBridge: () => undefined }))
-vi.mock('../external-players', async original => ({ ...await original<object>(), openExternalPlayback: mocks.open }))
 vi.mock('./use-player-preferences', () => ({ usePlayerPreferences: () => ({ playbackState: initialLocalPlaybackState, updatePlaybackState: mocks.update, resetToDefaults: mocks.update }) }))
-vi.mock('./use-mediabunny-player', () => ({ useMediabunnyPlayer: (options: { url?: string; savedPosition: number; onEnded?: () => void }) => {
+vi.mock('./use-web-player', () => ({ useWebPlayer: (options: { source?: string; savedPosition: number; onEnded?: () => void }) => {
   mocks.options(options)
-  return { state: { ...initialPlayerState, status: options.url ? mocks.failed && options.url === sources[0].url ? 'error' : 'ready' : 'idle', sourceUrl: options.url, warning: mocks.warning, duration: options.url ? 1000 : 0, currentTime: options.url === sources[1].url ? options.savedPosition : mocks.time, playing: mocks.playing, hasVideo: true, hasFrame: Boolean(options.url) }, play: mocks.update, pause: mocks.update, seek: mocks.update, setVolume: mocks.update, setAudioTrack: mocks.update, setPlaybackSpeed: mocks.update, toggleMute: mocks.update, toggle: mocks.update }
+  return { state: { ...initialPlayerState, status: options.source ? mocks.failed && options.source === sources[0].url ? 'error' : 'ready' : 'idle', sourceUrl: options.source, duration: options.source ? 1000 : 0, currentTime: options.source === sources[1].url ? options.savedPosition : mocks.time, playing: mocks.playing, hasVideo: true, hasFrame: Boolean(options.source) }, play: mocks.update, pause: mocks.update, seek: mocks.update, setVolume: mocks.update, setAudioTrack: mocks.update, setPlaybackSpeed: mocks.update, toggleMute: mocks.update, toggle: mocks.update }
 } }))
 beforeEach(() => {
-  mocks.time = 42; mocks.playing = false; mocks.failed = false; mocks.warning = null
+  mocks.time = 42; mocks.playing = false; mocks.failed = false
   useAutoPlayback.getState().reset()
   mocks.request.mockImplementation(async (path: string, options?: { body?: unknown }) => {
     if (path.includes('playback-settings')) return { settings: null }
@@ -49,38 +47,19 @@ function show(series = false) {
 
 it('switches to the requested resolution at the paused position and retains the playback session', async () => {
   const view = show()
-  await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ url: sources[0].url })))
+  await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ source: sources[0].url })))
   fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
   const quality = await screen.findByRole('combobox', { name: 'Playback quality' })
   await waitFor(() => expect(quality).toBeEnabled())
   fireEvent.change(quality, { target: { value: '720' } })
-  await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ url: sources[1].url, savedPosition: 42, watched: false, autoPlay: false })))
+  await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ source: sources[1].url, savedPosition: 42, watched: false, autoPlay: false })))
   expect(view.change).toHaveBeenCalledWith(expect.objectContaining({ url: sources[1].url }), expect.objectContaining({ mediaId: 'film' }))
-  view.unmount(); view.client.clear()
-})
-
-it('offers the player chosen in Settings when the sound can’t play here, from the same place', async () => {
-  mocks.warning = 'Unsupported audio codec (ac3). '; mocks.playing = true
-  const original = mocks.request.getMockImplementation()!
-  mocks.request.mockImplementation((path: string, options?: { body?: unknown }) => path.includes('/settings/playback') ? Promise.resolve({ stream_action: 'external', external_player_preset: 'vlc', external_player_template: '' }) : original(path, options))
-  // A film goes straight to that player, so this is a channel someone chose to play in Wadi.
-  render(<QueryClientProvider client={new QueryClient()}><MediaPlayerPage media={{ id: 'film', type: 'movie', name: 'Film', raw: {} }} stream={sources[0]} sourcesOpen={false} onSourcesOpenChange={vi.fn()} onOpeningChange={vi.fn()} target={{ mediaType: 'movie', mediaId: 'film', videoId: null, channel: true }} onBack={vi.fn()} /></QueryClientProvider>)
-  const leave = await screen.findByRole('button', { name: 'Open in VLC', hidden: true }); mocks.update.mockClear(); fireEvent.click(leave)
-  expect(mocks.open).toHaveBeenCalledExactlyOnceWith(sources[0].url, expect.objectContaining({ external_player_preset: 'vlc' }), 42); expect(mocks.update).toHaveBeenCalledOnce()
-})
-
-it('offers another source for the same problem when everything plays in Wadi', async () => {
-  mocks.warning = 'Unsupported audio codec (ac3). '
-  const view = show()
-  await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ url: sources[0].url })))
-  expect(mocks.open).not.toHaveBeenCalled(); fireEvent.click(await screen.findByRole('button', { name: 'Choose another source' }))
-  expect(await screen.findByRole('dialog', { name: 'Sources' })).toBeInTheDocument()
   view.unmount(); view.client.clear()
 })
 
 it('offers the sources beside the video, with the one playing first and a fix that keeps the place', async () => {
   const view = show()
-  await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ url: sources[0].url })))
+  await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ source: sources[0].url })))
   const open = screen.getByRole('button', { name: 'Sources' })
   open.focus(); fireEvent.click(open)
   const drawer = within(await screen.findByRole('dialog', { name: 'Sources' }))
@@ -92,14 +71,14 @@ it('offers the sources beside the video, with the one playing first and a fix th
   expect(drawer.getByRole('button', { name: 'Something else: Next best match' })).toBeInTheDocument()
   expect(drawer.queryByRole('button', { name: /Wrong language|Subtitles/ })).toBeNull()
   fireEvent.click(drawer.getByRole('button', { name: 'Keeps buffering: 720p' }))
-  await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ url: sources[1].url, savedPosition: 42, autoPlay: false })))
+  await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ source: sources[1].url, savedPosition: 42, autoPlay: false })))
   expect(screen.queryByRole('dialog', { name: 'Sources' })).toBeNull()
   view.unmount(); view.client.clear()
 })
 
 it('keeps the player\'s keys working beside the open sources, but not from inside them', async () => {
   const view = show()
-  await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ url: sources[0].url })))
+  await waitFor(() => expect(mocks.options).toHaveBeenLastCalledWith(expect.objectContaining({ source: sources[0].url })))
   fireEvent.click(screen.getByRole('button', { name: 'Sources' }))
   const drawer = await screen.findByRole('dialog', { name: 'Sources' })
   mocks.update.mockClear()
@@ -138,7 +117,7 @@ it('prefetches next-episode sources near the end once, without opening another p
   await waitFor(() => expect(mocks.request).toHaveBeenCalledWith('/api/streams/series/two?addon_id=provider', expect.objectContaining({ signal: expect.any(AbortSignal) })))
   expect(mocks.request.mock.calls.filter(([path]) => path === '/api/streams/series/two?addon_id=provider')).toHaveLength(1)
   expect(view.change).not.toHaveBeenCalled()
-  expect(mocks.options.mock.calls.every(([options]) => !options.url || options.url === sources[0].url)).toBe(true)
+  expect(mocks.options.mock.calls.every(([options]) => !options.source || options.source === sources[0].url)).toBe(true)
   view.unmount(); view.client.clear()
 })
 
@@ -184,7 +163,7 @@ describe('are you still watching', () => {
     view.unmount(); view.client.clear()
   })
   it('goes back to the show', async () => {
-    useAutoPlayback.getState().update({ autoplayNext: true }); idle(4)
+    useAutoPlayback.getState().update({ autoplayNext: true }); mocks.time = 1000; idle(4)
     const view = show(true); await waitFor(() => expect(requested('/streams/series/one')).toBe(1)); end()
     fireEvent.click(screen.getByRole('button', { name: 'Back to the show' }))
     expect(view.back).toHaveBeenCalledOnce(); expect(requested('/streams/series/two')).toBe(0)
@@ -206,7 +185,7 @@ describe('are you still watching', () => {
     view.unmount(); view.client.clear()
   })
   it('asks after a countdown that the computer slept through', async () => {
-    useAutoPlayback.getState().update({ autoplayNext: true, countdownSeconds: 3 })
+    useAutoPlayback.getState().update({ autoplayNext: true, countdownSeconds: 3, prefetchNext: false }); mocks.time = 1000
     const view = show(true); await waitFor(() => expect(requested('/streams/series/one')).toBe(1)); end()
     expect(screen.getByRole('region', { name: 'Up next' })).toBeInTheDocument()
     idle(8)

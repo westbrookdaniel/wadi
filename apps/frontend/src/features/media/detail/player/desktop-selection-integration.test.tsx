@@ -17,7 +17,6 @@ vi.mock('hls.js', () => ({ default: class {
   attachMedia() { queueMicrotask(() => this.listeners.get('ready')?.()) }
   destroy() {}
 } }))
-vi.mock('mediabunny', () => ({ ALL_FORMATS: [], UrlSource: class {}, Input: class {}, CanvasSink: class {}, AudioBufferSink: class {} }))
 const defaults = {
   subtitles_enabled: true, subtitle_language: null, subtitle_delay_seconds: 0, subtitle_size: 1,
   subtitle_position: 0, subtitle_text_color: '#FFFFFF', subtitle_background_color: '#000000',

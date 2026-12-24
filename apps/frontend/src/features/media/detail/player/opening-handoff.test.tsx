@@ -28,7 +28,6 @@ vi.mock('hls.js', () => ({ default: class {
   attachMedia() { queueMicrotask(() => this.listeners.get('ready')?.()) }
   destroy() {}
 } }))
-vi.mock('mediabunny', () => ({ ALL_FORMATS: [], UrlSource: class {}, Input: class {}, CanvasSink: class {}, AudioBufferSink: class {} }))
 
 const streams = [
   { url: 'https://example.invalid/one.mkv', name: 'MediaFusion', title: 'Film 2160p DV', addon_id: 'mf' },

@@ -7,8 +7,7 @@ import { formatTimestamp } from './format-timestamp'
 import { ProgressScrubber } from './progress-scrubber'
 import { useFrozenFrame } from './use-frozen-frame'
 import { streamAddon } from '../addon-name'
-import { codecProblem, localFailure, recoveryLine } from '../provider-status'
-import { externalPlayerName, openExternalPlayback } from '../external-players'
+import { localFailure, recoveryLine } from '../provider-status'
 import { toast } from '@/components/ui/toast-context'
 import { useIsPhone } from '@/hooks/use-media-query'
 import type { OpeningState } from '../opening-screen'
@@ -150,7 +149,6 @@ export function MediaPlayerPage({
   const describedStream = currentSources.data.includes(activeStream) ? activeStream : currentSources.data.find(candidate => candidate.url === streamUrl) ?? activeStream
   const externalPreferences = useQuery(playbackPreferencesQuery)
   /** Set when videos usually play in another app. */
-  const elsewhere = externalPreferences.data?.stream_action === 'external' ? normalizePlaybackPreferences(externalPreferences.data) : null
   const desktop = desktopBridge()
   const conversionEnabled = useDeviceStore(state => state.conversionEnabled)
   const setConversionEnabled = useDeviceStore(state => state.setConversionEnabled)
@@ -260,8 +258,10 @@ export function MediaPlayerPage({
     progressMutateRef.current = progress.mutate
   }, [progress.mutate])
 
+  // A place reached as one profile says nothing about another that is switched to meanwhile.
+  const [openedBy] = useState(profileId)
   const saveProgress = useCallback((position: number, duration: number) => {
-    if (activeTarget.channel) return
+    if (activeTarget.channel || profileId !== openedBy) return
     if (profileId !== useAppStore.getState().activeProfileId) return
     if (!Number.isFinite(position) || !Number.isFinite(duration) || duration <= 0) {
       return
@@ -269,7 +269,7 @@ export function MediaPlayerPage({
     const submittedAt = savePlaybackPosition(activeTarget, position) ?? Date.now()
     lastSavedRef.current = position
     progressMutateRef.current?.({ position, duration: finiteDuration(duration), target: activeTarget, submittedAt, profileId })
-  }, [activeTarget, profileId])
+  }, [activeTarget, profileId, openedBy])
 
   const nextEpisode = nextReleasedEpisode(releaseCatalog.data?.items ?? activeTarget.seriesEpisodes ?? [], activeTarget.videoId)
   // The countdown is part of the wait, since the next episode starts when it ends.
@@ -622,13 +622,6 @@ export function MediaPlayerPage({
             mediaName={media.name}
             state={effectiveState}
             warning={effectiveState.warning}
-            wayOut={elsewhere && activeStream.url ? {
-              label: elsewhere.external_player_preset === 'm3u' ? 'Download playlist' : `Open in ${externalPlayerName(elsewhere) ?? 'your player'}`,
-              onClick: () => {
-                if (player.state.playing) onTogglePlay()
-                void openExternalPlayback(activeStream.url!, elsewhere, player.state.currentTime).catch(error => toast({ title: error instanceof Error ? error.message : 'Could not open that player.' }))
-              },
-            } : { label: 'Choose another source', onClick: () => setSourceSheetOpen(true) }}
             channelLine={channel?.line}
             episodeContext={activeTarget.episodeContext ?? null}
             hasEpisodeSwapper={Boolean(activeTarget.seriesEpisodes?.length)}
@@ -754,7 +747,6 @@ export function PlayerChrome({
   mediaName,
   state,
   warning,
-  wayOut,
   channelLine,
   episodeContext,
   hasEpisodeSwapper,
@@ -811,7 +803,6 @@ export function PlayerChrome({
   state: PlayerState
   warning: string | null
   /** What to do about a format that can't be played here. */
-  wayOut?: { label: string; onClick: () => void }
   /** A channel's own second line, on a phone. */
   channelLine?: string
   episodeContext: PlaybackTarget["episodeContext"]
@@ -949,8 +940,7 @@ export function PlayerChrome({
         </div>
 
         {warning ? <div className="player-problem flex items-center justify-between gap-3 rounded-xl bg-[#1c1e22]/90 px-3 text-[13px] leading-snug text-white/90">
-          <p role="status" className="min-w-0 py-2.5">{codecProblem(warning) ?? warning}</p>
-          {wayOut && codecProblem(warning) ? <button type="button" onClick={wayOut.onClick} className="min-h-11 shrink-0 rounded-md font-semibold text-primary focus-visible:outline-2 focus-visible:outline-white">{wayOut.label}</button> : null}
+          <p role="status" className="min-w-0 py-2.5">{warning}</p>
         </div> : null}
       </div>
 
