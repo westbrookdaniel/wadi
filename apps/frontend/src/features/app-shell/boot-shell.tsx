@@ -1,8 +1,9 @@
+import { Fragment } from 'react'
 import { HomeSkeleton } from '@/components/status'
 import { appBackground, appBell, appNavigation, appNavigationItem, appNavigationList, appPage, pagePadding } from '@/lib/styles'
 import { cn } from '@/lib/utils'
-import { Bell } from 'lucide-react'
-import { navItems } from './nav-items'
+import { Bell, LayoutGrid } from 'lucide-react'
+import { navItems, PHONE_MIDDLE, shortcutPaths } from './nav-items'
 
 /**
  * The app frame as plain HTML, on screen while the scripts load. It is hidden unless
@@ -14,7 +15,10 @@ export function BootShell() {
     <div className={appNavigation}>
       <div className={appBell} aria-hidden="true"><span className={cn('inline-flex items-center justify-center', appNavigationItem)}><Bell /></span></div>
       <nav className={appNavigationList} aria-hidden="true">
-        {navItems.map(({ path, icon: Icon }) => <span key={path} data-boot-path={path} className={cn('inline-flex items-center justify-center', appNavigationItem)}><Icon /></span>)}
+        {navItems.map(({ path, icon: Icon }, index) => <Fragment key={path}>
+          {index === PHONE_MIDDLE ? <span className={cn('inline-flex items-center justify-center min-[801px]:hidden', appNavigationItem)}><LayoutGrid /></span> : null}
+          <span data-boot-path={path} className={cn('inline-flex items-center justify-center', shortcutPaths.includes(path) && 'max-[800px]:hidden', appNavigationItem)}><Icon /></span>
+        </Fragment>)}
       </nav>
     </div>
     <main className={cn(appPage, pagePadding)} aria-busy="true" aria-label="Opening Wadi"><div data-boot-home><HomeSkeleton /></div></main>

@@ -11,7 +11,7 @@ Exact timestamps normalize to UTC. Date-only releases retain their date and are 
 Provider failures retain previously fetched episodes and mark the response stale. First-time failures return empty source entries with an error. 
 ## New episodes
 
-The bell at the top of the navigation lists episodes that came out lately from saved shows (`apps/frontend/src/features/catalog/new-episodes*.ts*`, `release-provider.tsx`, `release-feed.ts`).
+The bell at the top of the navigation lists episodes that came out lately from saved shows. On a phone the list is behind the middle button of the bar (`apps/frontend/src/features/app-shell/shortcuts.tsx`) and opens as a sheet, without headings for the days, where a line can also be swiped away (`apps/frontend/src/features/catalog/new-episodes*.ts*`, `release-provider.tsx`, `release-feed.ts`).
 
 - **What is listed.** Episodes that are out, by the date rules above, within the chosen number of days, not watched and not cleared. Upcoming episodes never are. Episodes with conflicting dates aren't either, and specials only when that is on. Each show is one line, on the day of its newest episode, and opens the first unwatched one.
 - **What is new.** Shows with an episode that came out after the list was last opened. They make up the count and have a dot, which stays until the list closes.

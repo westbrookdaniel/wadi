@@ -31,10 +31,10 @@ export const appNavigation =
 /** At the very top, apart from the links. index.css moves it in line with them when there is no room. */
 export const appBell = "app-bell absolute top-[22px] left-[26px] max-[800px]:hidden";
 
-export const appNavigationList = "grid gap-3 max-[800px]:flex max-[800px]:gap-1.5";
+export const appNavigationList = "grid gap-3 max-[800px]:flex max-[800px]:gap-[min(14px,(100vw-276px)/4)]";
 
 export const appNavigationItem =
-  "size-13 rounded-full text-muted-foreground transition-[color,background-color,transform] duration-200 ease-out hover:bg-muted hover:text-foreground max-[800px]:size-12 [&_svg]:size-6 [&_svg]:transition-[transform,stroke-width] [&_svg]:duration-200 [&_svg]:ease-out";
+  "size-13 rounded-full text-muted-foreground transition-[color,background-color,transform] duration-200 ease-out hover:bg-muted hover:text-foreground max-[800px]:size-[52px] [&_svg]:size-6 [&_svg]:transition-[transform,stroke-width] [&_svg]:duration-200 [&_svg]:ease-out";
 
 // Settings fill the page and set their own widths.
 export const settingsPadding = "px-7 py-9 max-[800px]:p-[22px]";

@@ -1,7 +1,6 @@
 import { skipToken, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type ReactNode } from 'react'
 import { browseLayoutQuery, episodesQuery, queryKeys } from '@/api/queries'
-import { useIsPhone } from '@/hooks/use-media-query'
 import { useAppStore } from '@/store/app-store'
 import { NEW_EPISODES_ROW_KEY, normalizeBrowseLayout } from './browse-layout'
 import { clearedIn, episodeLibraryQuery, type Bell } from './new-episodes-state'
@@ -11,12 +10,11 @@ import { defaultReleasePreferences, ReleaseContext, selectReleases, withReleaseS
 export function ReleaseProvider({ children, browsing, navigation }: { children: ReactNode; browsing: boolean; navigation: boolean }) {
   const profileId = useAppStore(state => state.activeProfileId)
   const revision = useAppStore(state => state.authRevision)
-  const phone = useIsPhone()
   const layout = useQuery(browseLayoutQuery())
   const preferences = { ...defaultReleasePreferences, ...layout.data?.newEpisodes }
   const on = !normalizeBrowseLayout(layout.data).pages.home.hidden.includes(NEW_EPISODES_ROW_KEY)
   const refreshes = browsing && Boolean(profileId) && (preferences.showBadges || on)
-  const bellOnly = !browsing && navigation && !phone && Boolean(profileId && layout.data) && on
+  const bellOnly = !browsing && navigation && Boolean(profileId && layout.data) && on
   const client = useQueryClient()
   const options = episodeLibraryQuery(preferences.listId)
   const library = useQuery({ ...options, enabled: query => refreshes || bellOnly && query.state.data === undefined })

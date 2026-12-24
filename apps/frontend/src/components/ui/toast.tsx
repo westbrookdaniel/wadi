@@ -25,8 +25,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, [])
   return <>
     {children}
-    {/* Each message is read by itself. A press on one must not close the dialog behind it, and none may cover a sheet. */}
-    <div role="status" aria-atomic="false" data-toasts="" onPointerDown={event => event.stopPropagation()} className="pointer-events-none fixed right-5 bottom-5 z-[60] grid justify-items-end gap-2 max-[800px]:inset-x-4 max-[800px]:justify-items-center max-[800px]:bottom-[calc(84px+env(safe-area-inset-bottom))] [body:has([data-sheet])_&]:top-[calc(1rem+env(safe-area-inset-top))] [body:has([data-sheet])_&]:bottom-auto">
+    {/* Each message is read by itself. A press on one must not close the dialog behind it, and none may cover a sheet. Saying it is live keeps a sheet from hiding it, and its Undo, from screen readers. */}
+    <div role="status" aria-live="polite" aria-atomic="false" data-toasts="" onPointerDown={event => event.stopPropagation()} className="pointer-events-none fixed right-5 bottom-5 z-[60] grid justify-items-end gap-2 max-[800px]:inset-x-4 max-[800px]:justify-items-center max-[800px]:bottom-[calc(84px+env(safe-area-inset-bottom))] [body:has([data-sheet])_&]:top-[calc(1rem+env(safe-area-inset-top))] [body:has([data-sheet])_&]:bottom-auto">
       {items.map(item => <Toast key={item.id} item={item} />)}
     </div>
   </>

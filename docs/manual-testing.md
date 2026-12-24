@@ -85,6 +85,14 @@ The desktop development build and sign-in window were opened, and the web login 
 - Try it at 900 pixels wide, in a window under 560 pixels high (the bell joins the links), with fifty shows, with none, with very long names, in both themes, and on Settings and a title's page.
 - Turn off **Show new episodes** in Home settings: the bell goes, also while Wadi loads, and the +1 badges stay. A profile that had hidden the old row starts like that.
 
+## The bar on a phone
+
+- The bar has Home, Search, the middle button, Watchlists and the profile picture. Press the middle one: Channels, New episodes and Discover spring out of it, and go back in with the X, a press beside them, Back, Escape or another button of the bar. Press again halfway through either way: they turn around without a jump.
+- Press the middle button, slide to a choice and let go there, on a real iPhone and Android phone as well. Let go beside the choices: they stay. Swipe home from the bottom edge starting on the button: they go.
+- With something new there is a dot on the button and a count on New episodes, and both go once the list has been open. On Channels, Discover and titles opened from them the middle button is the current one. Turn off **Show new episodes**: the other two come out, evenly.
+- In the list, swipe a line left and right, clear one with its X, clear everything, and use Undo each time without the list closing. Pull the sheet down on its handle, its title and a line. With fifty shows it scrolls, and scrolling never clears a line. On an iPhone, swipe back from the left edge over a line: the line stays.
+- Repeat at 320 pixels, on its side, installed on a phone with a home indicator, with larger text, in both themes, with reduced motion (a fade only) and with VoiceOver or TalkBack. Up to 800 pixels wide a mouse gets the same bar, and from 801 the rail and its bell are as before.
+
 ## Top of Home
 
 - Before updating, choose For you, First catalog, one catalog, one watchlist and Nothing on different profiles. After it each shows the same as before, and the page lists that choice.
