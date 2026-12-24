@@ -4,7 +4,7 @@ Use the exact CI artifact and its REVISION. Verify the outer web-player-qa.SHA25
 
 Open `/qa/bootstrap?tracks=1&detail=1&auto=1` on the isolated loopback fixture server. Repeat with `auto=0`. Both show Synthetic QA film details and description without playing, even with legacy skip-selection enabled. There is no Watch action. Sources are always visible: one chip for each addon sits above the full list, and choosing a source starts playback directly. Check keyboard Enter and the 390px layout.
 
-Choose QA 2. Copy link must equal the source URL with `token=synthetic-only&source=2`. Back returns to details; choose QA 2 again to resume at the saved position. There is no separate selected-stream state to restore. For series, the episode chooser (Back) and episode title share one row above the chips.
+Choose QA 2. Copy link must equal the source URL with `token=synthetic-only&source=2`. Back returns to details; choose QA 2 again to resume at the saved position. There is no separate selected-stream state to restore. For series, **Back to episodes** and the episode's name share one row above the chips.
 
 Home exposes Synthetic QA film (QA 1/2), Synthetic second film (QA 3/4), and Synthetic QA show. Episode 1 in Season 1 uses QA 5/6; episode 2 in Season 2 uses QA 7/8. Choose QA 8 directly, then Back: Season 2 remains active. Change to Season 1 and verify only QA 5/6 appear. Progress must be saved against the correct episode.
 

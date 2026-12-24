@@ -33,7 +33,7 @@ The page is `apps/frontend/src/features/channels`, in its own file and loaded on
 
 A channel plays any combination of whole watchlists, single titles and up to four **mixes**. A time slot takes lists and titles only.
 
-A mix is a set of rules and the up to 24 titles they found. Two rules of a kind mean either will do (Comedy, Horror). Rules of different kinds must all fit (Comedy, 1990s, From Japan). Two genres can also be one rule: "romcom" wants both at once. **Leave out** always wins. **Like** a title filters nothing. It puts what is close to that title first. A rule about length, year or rating leaves out titles that do not say.
+A mix is a set of rules and the up to 24 titles they found. Two rules of a kind mean either will do (Comedy, Horror). Rules of different kinds must all fit (Comedy, 1990s, From Japan). Two genres can also be one rule: "romcom" wants both at once. **Leave out** always wins. **Like** a title filters nothing. It puts what is close to that title first. **Make a channel like this**, in the ⋯ menu on a title's page, starts a new channel with that rule; nothing is saved until **Save channel**. A rule about length, year or rating leaves out titles that do not say.
 
 - **Anime** is animation whose first country is Japan, or whatever an addon calls anime itself. When a Western country is named too, someone in it must have a Japanese name, because some American films list Japan first.
 - **Country** is the first one named, where a title is mainly from.

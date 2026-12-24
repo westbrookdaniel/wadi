@@ -47,7 +47,7 @@ export function parseSeasonValue(value: string) {
 
 export function seasonLabel(season: number | null) {
   if (season === 0) {
-    return "Special";
+    return "Specials";
   }
   return season === null ? "Extras" : `Season ${season}`;
 }

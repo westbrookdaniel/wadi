@@ -64,8 +64,12 @@ The desktop development build and sign-in window were opened, and the web login 
 
 ## Detail pages and stream providers
 
-- Open a movie with legacy skip-selection on and off. Details and the full source list should stay visible until choosing a source, with a chip for each addon above the list. Choosing a row starts playback directly.
-- Open a series, choose a season/episode and confirm its title and sources. Back above the sources returns to episode selection.
+- Open a film with legacy skip-selection on and off. The page and the full source list should stay visible until choosing a source, with a chip for each addon above the list. Choosing a row starts playback directly.
+- Open a show you are partway through. It should open on that episode, highlighted and in view, without the page moving. Repeat with a finished episode (the next one), a new show, a link to one episode, and a show with only specials. Slow the watch history down by a few seconds: the page opens on a guess and corrects itself, but not once you have scrolled, pressed something or pointed at an episode.
+- Press an episode, then Back: the list is where it was and the episode has the focus. Press Back halfway through the slide, and repeat with reduced motion (no slide).
+- Mark an episode watched and not watched with a mouse, by touch and with the keyboard.
+- Try a show with 30 seasons, a season with 200 episodes, a title without artwork, and a very long name, at 320, 390, 768, 1100 and 1440 pixels in both themes. On a phone the first episodes or sources are on the first screen, and nothing hides under the bottom bar.
+- Scroll down to Cast and More like this, press a person, open one of their titles and go Back. In the network panel, nothing is asked for before you get there.
 - Refresh a populated list. Existing rows must remain clickable until that addon's new results arrive; on a refresh error they stay visible. A successful empty result should remove only that addon's old rows.
 - Delay one addon while another responds quickly. Fast results should appear immediately, and late ones must not move the row under the pointer or the focused row; a hung addon should fail after its own ten-second timeout.
 - Fail one provider (including TorBox), then all providers. Confirm named non-blocking messages, a reason where known, and a retry for each failed addon. Retry should not refetch successful addons, and working/cached streams should remain usable. Repeat in the Sources drawer and the player's episode picker.

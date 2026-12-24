@@ -64,6 +64,18 @@ it('goes back from a title to the channel it was on, without starting the progra
   expect(router.state.location.search).toEqual({ channel: 'c1' })
 })
 
+it('goes back through the titles opened from one another, then to where it all began', async () => {
+  const at = () => [router.state.location.pathname, (router.state.location.search as { episode?: string }).episode]
+  const from = '/media/series/show?from=%2Fdiscover%3Ftype%3Dmovie&episode=e2'
+  await act(() => router.navigate({ to: '/media/$type/$id', params: { type: 'movie', id: 'film' }, search: { from } }))
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: 'Back' }))
+  await waitFor(() => expect(at()).toEqual(['/media/series/show', 'e2']))
+  fireEvent.click(await screen.findByRole('button', { name: 'Back' }))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/discover'))
+  expect(router.state.location.search).toMatchObject({ type: 'movie' })
+})
+
 it('leaves the page over a channel being made the way it came, so Back goes on to the guide', async () => {
   request.mockImplementation((path: string) => path in answers ? Promise.resolve(answers[path]) : path === '/api/channels' ? Promise.resolve({ now: 0, ready: true, pending: 0, channels: [] }) : new Promise(() => {}))
   await act(() => router.navigate({ to: '/channels' })); await act(() => router.navigate({ to: '/channels/$', params: { _splat: 'new' } }))

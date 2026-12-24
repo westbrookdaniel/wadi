@@ -53,9 +53,9 @@ export function PosterSkeletonRow({ count = 8 }: { count?: number }) {
 }
 
 /** Matches a MediaCard, so titles arrive without moving the page. */
-export function PosterSkeleton() {
+export function PosterSkeleton({ nameOnly = false }: { nameOnly?: boolean }) {
   return (
-    <div className="grid gap-2.5 max-[800px]:gap-1.5"><Skeleton className="aspect-[2/3] rounded-lg" /><div><Skeleton className="h-[23px] w-3/4 rounded-md max-[800px]:h-[18px]" /><Skeleton className="mt-1 h-5 w-1/2 rounded-md max-[800px]:h-[15px]" /></div></div>
+    <div className="grid gap-2.5 max-[800px]:gap-1.5"><Skeleton className="aspect-[2/3] rounded-lg" /><div><Skeleton className="h-[23px] w-3/4 rounded-md max-[800px]:h-[18px]" />{nameOnly ? null : <Skeleton className="mt-1 h-5 w-1/2 rounded-md max-[800px]:h-[15px]" />}</div></div>
   );
 }
 
