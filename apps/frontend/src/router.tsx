@@ -28,6 +28,7 @@ import { ErrorState } from '@/components/status'
 import { ProtectedRoute } from '@/features/app-shell/protected-route'
 import { AuthPage } from '@/features/auth/auth-pages'
 import { discoverSearchSchema, type DiscoverSearch } from '@/features/catalog/discover'
+import { forgetRemembered } from '@/features/channels/opened-channel'
 import { HomePage } from '@/features/catalog/home-page'
 import { DetailShellSkeleton } from '@/features/media/detail/detail-skeleton'
 import { StreamPlaybackPage } from '@/features/media/detail/stream-playback-page'
@@ -210,6 +211,8 @@ const routeTree = rootRoute.addChildren([
 ])
 
 export const router = createRouter({ routeTree, scrollRestoration: true })
+// Whoever goes to any other page has left the channel they were watching in another app. Loading a page early doesn't come through here.
+router.subscribe('onBeforeLoad', ({ toLocation }) => { if (toLocation.pathname !== '/channels/watch') forgetRemembered() })
 
 declare module '@tanstack/react-router' {
   interface HistoryState {

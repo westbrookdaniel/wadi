@@ -33,13 +33,15 @@ function save(key: string, value: unknown) {
   } catch { pending.add(key) }
 }
 export const playbackKey = 'wadi.device.playback.v1'
+/** Null until this device has a choice of its own. */
+export const storedPlayback = () => playbackSchema.safeParse(read(playbackKey)).data ?? null
 export async function devicePlayback(loadLegacy: () => Promise<PlaybackPreferences>) {
-  const stored = playbackSchema.safeParse(read(playbackKey))
-  if (stored.success) return stored.data
+  const stored = storedPlayback()
+  if (stored) return stored
   const imported = normalizePlaybackPreferences(await loadLegacy())
   // A settings save can finish while the legacy request is in flight.
-  const latest = playbackSchema.safeParse(read(playbackKey))
-  if (latest.success) return latest.data
+  const latest = storedPlayback()
+  if (latest) return latest
   save(playbackKey, imported)
   return imported
 }

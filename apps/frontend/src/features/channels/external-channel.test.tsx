@@ -5,9 +5,11 @@ import { StrictMode, useEffect, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ToastProvider } from '@/components/ui/toast'
+import { useAppStore } from '@/store/app-store'
 
 import type { Channel, Programme } from './channels'
 import { ChannelsArea } from './channels-area'
+import { readRemembered } from './opened-channel'
 
 const api = vi.fn(), open = vi.fn()
 let navigate: (to: unknown) => void = () => {}
@@ -254,6 +256,69 @@ describe('when the programme ended while the viewer was away', () => {
   })
 })
 
+describe('after the phone closed Wadi', () => {
+  const phone = () => vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)')
+  const kept = () => JSON.parse(localStorage.getItem('wadi.last-channel') ?? 'null')
+  /** The tab's own storage is gone, and Wadi starts on the channel. */
+  const closed = (id: string) => { sessionStorage.clear(); load(address(id)) }
+  beforeEach(() => { phone(); useAppStore.setState({ token: 'session', activeProfileId: 'alice' }) })
+  afterEach(() => useAppStore.setState({ token: null, activeProfileId: null }))
+
+  it('only the channel, the programme and the time stay on the device', async () => {
+    await tap('Harbour'); await opened(); await button('Back to IINA')
+    expect(kept()).toEqual({ profile: 'alice', channel: 'c2', item: 1, live: true, at: expect.any(Number), until: now + 40 * 60, keep: now + 70 * 60 })
+  })
+  it('nothing is kept on a computer, where Wadi stays open', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Macintosh)')
+    await tap('Harbour'); await opened(); await button('Back to IINA'); expect(kept()).toBeNull()
+  })
+  it('is kept for half an hour past the end, and never more than six hours', async () => {
+    await tap('Orchard'); await opened(); await button('Back to IINA')
+    later(69); expect(readRemembered()?.channel).toBe('c3'); later(71); expect(readRemembered()).toBeNull()
+    vi.useRealTimers(); channels[1].items[0].end += 20 * 3600; await tap('Orchard'); await opened(2); await button('Back to IINA')
+    later(359); expect(readRemembered()?.channel).toBe('c3'); later(361); expect(readRemembered()).toBeNull()
+  })
+  it('belongs to one profile, and needs somebody signed in', async () => {
+    await tap('Harbour'); await opened(); await button('Back to IINA'); expect(readRemembered()?.channel).toBe('c2')
+    useAppStore.setState({ activeProfileId: 'bob' }); expect(readRemembered()).toBeNull()
+    useAppStore.setState({ token: null, activeProfileId: 'alice' }); expect(readRemembered()).toBeNull()
+  })
+  it('shows the programme, and looks for a source and opens the player only on a press', async () => {
+    await tap('Harbour'); await opened(); await button('Back to IINA'); const asked = sent('/api/stream').length
+    closed('c2'); const main = await button('Open in IINA'); expect(screen.getByRole('heading', { name: 'Harbour' })).toBeInTheDocument()
+    hide(true); hide(false); await act(() => client.invalidateQueries()); await wait(200)
+    expect(open).toHaveBeenCalledTimes(1); expect(sent('/api/stream')).toHaveLength(asked)
+    skipped += 1000; await userEvent.click(main); await opened(2); expect(await button('Back to IINA')).toBeInTheDocument()
+  })
+  it('asks for one more press when the phone refused to open the player', async () => {
+    await tap('Harbour'); await opened(); await button('Back to IINA'); closed('c2'); await press('Open in IINA'); await opened(2); const asked = sent('/api/stream').length
+    expect(await screen.findByRole('alert', {}, { timeout: 4000 })).toHaveTextContent('IINA doesn’t seem to have opened.')
+    await press('Try again'); await opened(3); expect(sent('/api/stream')).toHaveLength(asked)
+  }, 9000)
+  it('asks a waiting channel’s question when it is due, and only a yes counts', async () => {
+    await tap('Orchard'); await opened(); await button('Back to IINA')
+    later(39); closed('c3'); await button('Open in IINA'); expect(screen.queryByText('Did you finish it?')).toBeNull()
+    later(41); closed('c3'); expect(await screen.findByText('Did you finish it?')).toBeInTheDocument(); expect(await button('Open in IINA')).toBeInTheDocument()
+    await wait(200); expect(open).toHaveBeenCalledTimes(1); expect([sent('/playing'), sent('/watch-state')]).toEqual([[], []])
+    await press('Yes, play S1 E7'); await opened(2); await waitFor(() => expect(sent('/watch-state')[0]?.[1].body).toMatchObject({ video_id: 'Orchard:6', watched: true }))
+    expect(kept()).toMatchObject({ channel: 'c3', item: 7 })
+  })
+  it('shows what is on now once the live programme is over', async () => {
+    await tap('Harbour'); await opened(); await button('Back to IINA'); later(45); closed('c2')
+    expect(await screen.findByRole('heading', { name: 'Glass Hill' })).toBeInTheDocument(); expect(await button('Play in IINA')).toBeInTheDocument()
+  })
+  it('gets the link again where links are copied', async () => {
+    settings = { ...settings, stream_action: 'copy' }; await tap('Orchard'); await button('Copy link')
+    closed('c3'); await button('Get the link'); later(41); closed('c3'); await screen.findByText('Did you finish it?'); await press('Get the link'); expect(await button('Copy link')).toBeInTheDocument()
+  })
+  it('is forgotten for another channel, or when it plays in Wadi after all', async () => {
+    await tap('Harbour'); await opened(); await button('Back to IINA'); expect(kept()).not.toBeNull()
+    streams = []; await press(/^4 ?Night Ferry/); await screen.findByRole('alert'); expect(kept()).toBeNull()
+    streams = [source('first')]; await press('Try again'); await opened(2); await screen.findByRole('alert', {}, { timeout: 4000 }); expect(kept()).toMatchObject({ channel: 'c4' })
+    await press('Play in Wadi'); await screen.findByTestId('player'); expect(kept()).toBeNull()
+  }, 9000)
+})
+
 describe('where to start', () => {
   it('gives a waiting channel its saved place, or says where to skip to', async () => {
     channels[1].position = 600; await tap('Orchard'); await opened(); expect(open.mock.calls[0][2]).toBe(600)
@@ -303,7 +368,7 @@ describe('other choices in Settings', () => {
   })
   it('downloads a playlist', async () => { settings = { ...settings, external_player_preset: 'm3u' }; await tap('Harbour'); await opened(); expect(await button('Download playlist')).toBeInTheDocument() })
   it('copies the link on a press of its own', async () => {
-    const writeText = vi.fn(async () => {}); vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } } }))
+    const writeText = vi.fn(async () => {}); vi.stubGlobal('navigator', Object.create(navigator, { clipboard: { value: { writeText } }, userAgent: { value: '' }, platform: { value: '' } }))
     settings = { ...settings, stream_action: 'copy' }; await tap('Harbour'); const copy = await button('Copy link')
     expect(writeText).not.toHaveBeenCalled(); fireEvent.click(copy); await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://media.example/first.mp4'))
     expect(await button('Link copied')).toBeInTheDocument(); expect(open).not.toHaveBeenCalled(); expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull()

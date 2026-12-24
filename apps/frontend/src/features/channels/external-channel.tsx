@@ -23,7 +23,7 @@ import { cn } from '@/lib/utils'
 import { usePlaybackDefaults } from '@/store/use-playback-defaults'
 
 import { clockTime, joinAt, lineup, moveOn, numberColour, onNow, programmeLine, toTarget, useGuide, useNow, type Channel, type Programme } from './channels'
-import { readOpened, saveOpened, type Opened, type Showing } from './opened-channel'
+import { forgetRemembered, readOpened, readRemembered, saveOpened, type Opened, type Showing } from './opened-channel'
 import { useChannelSurfing } from './use-channel-surfing'
 import { markWatched } from './use-programme-reports'
 
@@ -51,7 +51,8 @@ export function ExternalChannel({ id, startOver, asked, preferences, onTuned, on
   const player = copying ? null : externalPlayerName(preferences), playerName = player ?? 'your player'
 
   const [tunedId, setTunedId] = useState(id)
-  const [opened, setOpened] = useState<Opened | null>(readOpened)
+  const [saved, setOpened] = useState<Opened | null>(readOpened)
+  const [remembered] = useState(readRemembered)
   const [wanted, setWanted] = useState<Wanted | null>(null)
   const [phase, setPhase] = useState<Phase>('idle')
   const [arriving, setArriving] = useState(asked)
@@ -60,10 +61,13 @@ export function ExternalChannel({ id, startOver, asked, preferences, onTuned, on
 
   const channels = useMemo(() => (guide?.channels ?? []).filter(entry => entry.items.length), [guide])
   const channel = guide?.channels.find(entry => entry.id === tunedId)
+  // After a cold start the guide says which programme it was. The source has to be found again.
+  const kept = saved ? undefined : channel?.items.find(entry => entry.id === remembered?.item)
+  const opened = remembered && kept ? { ...remembered, item: kept, stream: undefined } : saved
   // What is in the other app, while it is still this channel's programme.
   const record = opened && channel && opened.channel === tunedId && (channel.mode === 'going' || channel.items[0]?.id === opened.item.id) ? opened : null
   const timetabled = (showing: Showing) => showing.live && channel?.mode === 'going'
-  const over = record ? now >= (timetabled(record) ? record.item.end : record.at + record.item.end - record.item.start - record.startAt) : false
+  const over = record ? now >= record.until : false
   const waits = channel?.mode === 'waits'
   const current = !channel ? undefined : waits ? channel.items[0] : onNow(channel, now)
   const busy = phase === 'finding' || phase === 'opening' || phase === 'moving'
@@ -94,7 +98,7 @@ export function ExternalChannel({ id, startOver, asked, preferences, onTuned, on
         if (!url) throw new Error('This source has no link to play.')
         if (!copying) await openExternalPlayback(url, preferences, startAt)
         if (mine !== turn.current) return
-        const next = what.again && record ? { ...record, stream } : { channel: what.channel, item: what.item, live: what.live, at: unixTime(), startAt: place, stream }
+        const next = what.again && record ? { ...record, stream } : { channel: what.channel, item: what.item, live: what.live, at: unixTime(), until: on.mode === 'going' && what.live ? what.item.end : unixTime() + what.item.end - what.item.start - place, stream }
         saveOpened(next); setOpened(next); setWanted(null); setCovering(!copying && !playlist && isHandheld())
       } finally { if (mine === turn.current) setPhase('idle') }
     })
@@ -155,7 +159,7 @@ export function ExternalChannel({ id, startOver, asked, preferences, onTuned, on
     if (doubled(next)) return
     if (next === tunedId) { play(); return }
     const to = channels.find(entry => entry.id === next), on = to && (to.mode === 'waits' ? to.items[0] : onNow(to, unixTime()))
-    setTunedId(next); onTuned(next)
+    setTunedId(next); onTuned(next); forgetRemembered()
     if (on) begin({ channel: next, item: on, live: true })
     else { ++turn.current; dismiss(); setWanted(null); setPhase('idle') }
   }
@@ -187,17 +191,19 @@ export function ExternalChannel({ id, startOver, asked, preferences, onTuned, on
     else { setWanted(null); setPhase('idle') }
   }
 
-  const link = useCopyLink(copying && again ? getStreamUrl(again.stream) : null)
+  const link = useCopyLink(copying && again?.stream ? getStreamUrl(again.stream) : null)
   const failed = !busy && (failure?.message || uncovered && `${sentence(playerName)} doesn’t seem to have opened. Try again, or check that it’s installed.`)
   const problem = phase === 'stuck' ? 'Wadi couldn’t save that. Check your connection and try again.'
     : missing ? phase === 'offline' ? offline : noSource(streams, item) : failed || null
   const opening = copying ? 'Getting the link' : playlist ? 'Getting the playlist' : `Opening ${playerName}`
+  // Without its source the player can only be opened again, perhaps with another one.
+  const back = again?.stream ? `Back to ${playerName}` : `Open in ${playerName}`
   const main = busy ? { icon: <LoaderCircle className="animate-spin motion-reduce:[animation-duration:5s]" />, label: opening, onClick: play }
     : asking ? { icon: <SkipForward />, label: following ? `Yes, play ${nextName(following, item!)}` : 'Yes', onClick: () => void next() }
     : missing || failed ? { icon: <RotateCw />, label: 'Try again', onClick: play }
-    : copying ? again ? { icon: <Copy />, label: link.status === 'copied' ? 'Link copied' : 'Copy link', onClick: () => void link.copy() } : { icon: <Copy />, label: 'Get the link', onClick: play }
+    : copying ? again?.stream ? { icon: <Copy />, label: link.status === 'copied' ? 'Link copied' : 'Copy link', onClick: () => void link.copy() } : { icon: <Copy />, label: 'Get the link', onClick: play }
     : playlist ? { icon: <Download />, label: 'Download playlist', onClick: play }
-    : { icon: <ExternalLink />, label: again ? `Back to ${playerName}` : `Play in ${playerName}`, onClick: play }
+    : { icon: <ExternalLink />, label: again ? back : `Play in ${playerName}`, onClick: play }
 
   const openSources = () => { if (phase === 'finding') setPhase('idle'); setArriving(false); setSourcesOpen(true) }
   const place = channel && showing && !asking ? timetabled(showing) ? Math.max(0, now - item!.start) : showing.live ? joinAt(channel, item!, true) : 0 : 0
@@ -222,11 +228,11 @@ export function ExternalChannel({ id, startOver, asked, preferences, onTuned, on
         <div className="channel-actions">
           <Button className="channel-main" aria-disabled={busy || undefined} onClick={() => { if (!busy && !doubled('main')) main.onClick() }}>{main.icon}<span className="truncate">{main.label}</span></Button>
           {missing ? <>{choose}{goNext}</> : failed ? <>{choose}<Choice icon={<Play />} label="Play in Wadi" onClick={() => onPlayHere({ channel: showing.channel, item, live: showing.live })} /></>
-            : asking ? <><Choice icon={copying ? <Copy /> : <ExternalLink />} label={copying ? 'Copy link' : playlist ? 'Playlist' : `Back to ${playerName}`} disabled={phase === 'moving'} onClick={copying ? () => void link.copy() : () => { if (!doubled('back')) play() }} />{startAgain}</>
+            : asking ? <><Choice icon={copying ? <Copy /> : <ExternalLink />} label={copying ? again?.stream ? 'Copy link' : 'Get the link' : playlist ? 'Playlist' : back} disabled={phase === 'moving'} onClick={copying && again?.stream ? () => void link.copy() : () => { if (!doubled('back')) play() }} />{startAgain}</>
             : <>{startAgain}{goNext}</>}
         </div>
-        {link.status === 'fallback' ? <CopyByHand url={getStreamUrl(again!.stream)} onClose={link.reset} /> : null}
-        <p role="status" className="sr-only">{busy ? opening : link.status === 'copied' ? 'Link copied' : again && !asking && !problem && !copying ? playlist ? 'Playlist downloaded' : `Opened in ${playerName}` : ''}</p>
+        {link.status === 'fallback' ? <CopyByHand url={getStreamUrl(again!.stream!)} onClose={link.reset} /> : null}
+        <p role="status" className="sr-only">{busy ? opening : link.status === 'copied' ? 'Link copied' : again?.stream && !asking && !problem && !copying ? playlist ? 'Playlist downloaded' : `Opened in ${playerName}` : ''}</p>
       </> : <>
         <h1>{!guide ? 'Opening the guide…' : channel ? 'Nothing on this channel yet' : 'This channel isn’t there any more'}</h1>
         {guide ? <p className="text-sm text-muted-foreground">Choose another channel, or go back to the guide.</p> : null}

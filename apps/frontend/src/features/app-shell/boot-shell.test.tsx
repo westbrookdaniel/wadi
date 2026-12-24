@@ -30,6 +30,15 @@ it('stays hidden for visitors, pages of their own and anything that opens differ
   sessionStorage.setItem('wadi.profile.selected_token', 'session'); expect(boot()).toBe('home')
   useAppStore.getState().setToken(null); expect(boot()).toBeUndefined()
 })
+it('starts on the channel the phone closed Wadi on, without Home’s frame, also when it first asks who is watching', () => {
+  const now = Date.now() / 1000, before = history.length
+  localStorage.setItem('wadi.last-channel', JSON.stringify({ profile: 'alice', channel: 'a&b', at: now - 60, keep: now + 60 }))
+  localStorage.setItem('wadi.device.playback.v1', JSON.stringify({ stream_action: 'external' }))
+  for (const path of ['/', '/home']) { expect(boot(path)).toBe('channel'); expect(location.pathname + location.search).toBe('/channels/watch?channel=a%26b') }
+  expect(history.length).toBe(before + 2)
+  expect(boot('/settings')).toBe('app'); expect(location.pathname).toBe('/settings')
+  useDeviceStore.setState({ askForProfile: true }); expect(boot('/')).toBe('channel')
+})
 it('starts on the opening screen background only when a saved stream is being opened', () => {
   expect(boot('/media/movie/film?manual=true&playback=key')).toBeUndefined()
   sessionStorage.setItem('wadi.playback.alice.key', '{}')
