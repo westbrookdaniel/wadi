@@ -431,6 +431,10 @@ html body[data-scroll-locked] { margin-right: calc(var(--removed-body-scroll-bar
 .desktop-app:fullscreen body { padding-top: 0; }
 .desktop-app:fullscreen .desktop-drag-region { display: none; }
 
+/* The bell too stays below the native window buttons, which keep their size at every zoom. */
+@media (height > 560px) { .desktop-app:not(:fullscreen) .app-bell { top: calc(38px / var(--size)); } }
+@media (min-width: 801px) and (max-height: 560px) { .desktop-app:not(:fullscreen) .app-navigation:has(.app-bell) { padding-top: calc(32px / var(--size)); } }
+
 /* Keep playback navigation below the native desktop window buttons. */
 .desktop-app .player-top-controls { padding-top: max(calc(52px / var(--size)), env(safe-area-inset-top)); }
 .desktop-app:fullscreen .player-top-controls { padding-top: max(1rem, env(safe-area-inset-top)); }
