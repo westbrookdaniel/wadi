@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export type MetadataValue<T> = { value: T; source: 'structured' | 'filename' | 'description' | 'title' } | { value: null; source: 'unknown' }
+type MetadataValue<T> = { value: T; source: 'structured' | 'filename' | 'description' | 'title' } | { value: null; source: 'unknown' }
 const unknownValue = <T>(): MetadataValue<T> => ({ value: null, source: 'unknown' })
 export type StreamMetadata = ReturnType<typeof parse>
 

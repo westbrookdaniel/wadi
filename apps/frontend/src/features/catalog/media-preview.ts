@@ -1,41 +1,20 @@
 import type { ContinueWatchingItem, MediaPreview } from '@/api/types'
+import { stringValue } from '@/lib/utils'
 
-export function mediaPreviewFromMeta(
-  item: ContinueWatchingItem,
-  data: unknown,
-): MediaPreview | null {
-  const responses =
-    data &&
-    typeof data === 'object' &&
-    'responses' in data &&
-    Array.isArray(data.responses)
-      ? data.responses
-      : []
+/** What each addon said about a title, in the order they answered. */
+export function metasIn(data: unknown): Array<Record<string, unknown>> {
+  const responses = data && typeof data === 'object' && 'responses' in data && Array.isArray(data.responses) ? data.responses as unknown[] : []
+  return responses.flatMap(item => {
+    const body = item && typeof item === 'object' && 'response' in item ? item.response : null
+    const meta = body && typeof body === 'object' && 'meta' in body ? body.meta : null
+    return meta && typeof meta === 'object' ? [meta as Record<string, unknown>] : []
+  })
+}
 
-  for (const response of responses) {
-    if (!response || typeof response !== 'object') {
-      continue
-    }
-
-    const body = 'response' in response ? response.response : null
-    const meta =
-      body &&
-      typeof body === 'object' &&
-      'meta' in body &&
-      body.meta &&
-      typeof body.meta === 'object'
-        ? (body.meta as Record<string, unknown>)
-        : null
-
-    if (!meta) {
-      continue
-    }
-
+export function mediaPreviewFromMeta(item: ContinueWatchingItem, data: unknown): MediaPreview | null {
+  for (const meta of metasIn(data)) {
     const name = stringValue(meta.name) ?? stringValue(meta.title)
-    if (!name) {
-      continue
-    }
-
+    if (!name) continue
     return {
       id: stringValue(meta.id) ?? item.media_id,
       type: stringValue(meta.type) ?? item.media_type,
@@ -47,11 +26,5 @@ export function mediaPreviewFromMeta(
       raw: meta,
     }
   }
-
   return null
-}
-
-
-function stringValue(value: unknown) {
-  return typeof value === 'string' && value.trim() ? value : undefined
 }

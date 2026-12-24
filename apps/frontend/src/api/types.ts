@@ -1,5 +1,3 @@
-export type Page = 'home' | 'search' | 'watchlists' | 'movies' | 'series' | 'settings'
-
 export type User = {
   id: string
   email: string
@@ -84,7 +82,7 @@ export type AddonManifest = {
   [key: string]: unknown
 }
 
-export type CatalogDecl = {
+type CatalogDecl = {
   type: string
   id: string
   name?: string
@@ -215,7 +213,7 @@ export type BrowseLayout = {
   pages: { home: BrowseLayoutPage }
 }
 
-export type TitleFacts = {
+type TitleFacts = {
   id: string
   type: 'movie' | 'series'
   name: string

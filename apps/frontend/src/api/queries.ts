@@ -1,5 +1,6 @@
 import { episodeCatalogSchema } from '@/features/media/detail/episode-catalog'
 import { resetDeviceOverride, devicePlayback, saveDevicePlayback, devicePlayer, rememberSubtitleStyle, rememberedSubtitleStyle, subtitleStyleOf, deviceOverride, saveDeviceOverride } from '@/store/playback-settings'
+import { stringValue } from '@/lib/utils'
 import { useAppStore } from '@/store/app-store'
 import type { PlayerOverride, PlayerPreferences, SubtitleInfo, SubtitleStyle, WatchProgressRequest } from './types'
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
@@ -459,10 +460,6 @@ function flattenMediaResponses(
       }
     }),
   )
-}
-
-function stringValue(value: unknown) {
-  return typeof value === 'string' && value.trim() ? value : undefined
 }
 
 export type SubtitleQueryContext = {

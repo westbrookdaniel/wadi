@@ -29,7 +29,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * to the last one the server accepted. It outlives the page, so leaving never drops a change: `save` must
  * be bound to the profile it was made for.
  */
-export class Autosave<T> {
+class Autosave<T> {
   private draft: { value: T } | null = null
   private undo: { key: string; value: T } | null = null
   private timer: ReturnType<typeof setTimeout> | undefined

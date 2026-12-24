@@ -39,7 +39,6 @@ export function usePlaybackDefaults() {
     key: JSON.stringify(key),
     ready: !profileId || !profile.isPending,
     profileId,
-    hasProfileDefaults: Boolean(profile.data?.settings),
     /** Only when there is nothing to show; a failed refresh keeps what was loaded. */
     profileError: profile.data ? null : profile.error,
     retryProfile: () => profile.refetch(),

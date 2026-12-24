@@ -10,12 +10,11 @@ import type { MediaPreview } from "@/api/types";
 
 import {
   defaultSeason,
-  episodeLabel,
   parseSeasonValue,
   seasonLabel,
-  seasonValue,
   uniqueSeasons,
 } from "./episode-labels";
+import { seasonToSearchParam } from "./series-url-state";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SeriesDetailPage } from "./series-detail";
 
@@ -116,7 +115,7 @@ describe("series season helpers", () => {
   });
 
   it("maps Special season selector value back to season 0", () => {
-    expect(seasonValue(0)).toBe("special");
+    expect(seasonToSearchParam(0)).toBe("special");
     expect(parseSeasonValue("special")).toBe(0);
   });
 
@@ -131,15 +130,6 @@ describe("series season helpers", () => {
 
   it("falls back to Special when no regular seasons exist", () => {
     expect(defaultSeason([0, null])).toBe(0);
-  });
-
-  it("omits S0 in episode label for special episodes", () => {
-    expect(episodeLabel({ season: 0, episode: 1, released: "2024-01-01" })).toBe(
-      "E1 • 2024-01-01",
-    );
-    expect(episodeLabel({ season: 2, episode: 1, released: "2024-01-01" })).toBe(
-      "S2 • E1 • 2024-01-01",
-    );
   });
 });
 

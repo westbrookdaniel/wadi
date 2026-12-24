@@ -12,12 +12,12 @@ export const PROFILE_AVATAR_OPTIONS = [
   { key: 'avatar-6', color: '#886287', name: 'Plum' },
 ] as const
 
-export function colorForAvatar(avatarKey: string, themeColor: string | null) {
+function colorForAvatar(avatarKey: string, themeColor: string | null) {
   if (themeColor) return themeColor
   return PROFILE_AVATAR_OPTIONS.find((value) => value.key === avatarKey)?.color ?? '#334155'
 }
 
-export function profileInitial(name: string) {
+function profileInitial(name: string) {
   const value = name.trim()
   return value ? value.slice(0, 1).toUpperCase() : '?'
 }

@@ -8,7 +8,7 @@ import { normalizeLanguage } from './subtitle-utils'
 const OFFLINE = 'This computer is offline.'
 
 /** What an engine found once the source was open. Times are in the film, and `offset` is where the element's clock starts. */
-export type OpenedMedia = Pick<PlayerState, 'duration' | 'hasVideo' | 'hasAudio' | 'audioTracks' | 'selectedAudioTrackId' | 'subtitleTracks'> & {
+type OpenedMedia = Pick<PlayerState, 'duration' | 'hasVideo' | 'hasAudio' | 'audioTracks' | 'selectedAudioTrackId' | 'subtitleTracks'> & {
   offset: number
   live: boolean
   /** Where to begin, when that is not the position that was asked for. */
@@ -235,8 +235,7 @@ export function useVideoPlayer({ open, videoRef, source, sourceKey = source, sav
     }
   }, [source, sourceKey, generation, videoRef, update, open, restart, commit])
 
-  const pause = useCallback((_commit = false) => {
-    void _commit
+  const pause = useCallback(() => {
     playing.current = false
     videoRef.current?.pause()
     update({ playing: false })
@@ -257,8 +256,7 @@ export function useVideoPlayer({ open, videoRef, source, sourceKey = source, sav
       try { await videoRef.current.play() } catch { if (engine.current === current) { playing.current = false; update({ playing: false }) } }
     } else if (stateRef.current.status !== 'loading') restart()
   }, [videoRef, update, restart])
-  const seek = useCallback(async (seconds: number, _commit = false) => {
-    void _commit
+  const seek = useCallback(async (seconds: number) => {
     if (stateRef.current.live) return
     const target = Math.max(0, Math.min(seconds, stateRef.current.duration || seconds))
     const video = videoRef.current, current = session.current
@@ -324,7 +322,7 @@ export function useVideoPlayer({ open, videoRef, source, sourceKey = source, sav
     if (videoRef.current) videoRef.current.muted = muted
     update({ muted })
   }, [videoRef, update])
-  const toggle = useCallback(() => { if (stateRef.current.playing) pause(true); else void play() }, [pause, play])
+  const toggle = useCallback(() => { if (stateRef.current.playing) pause(); else void play() }, [pause, play])
   const retry = useCallback(() => {
     thorough.current = false
     recoveries.current = { count: 0, at: 0 }

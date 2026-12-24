@@ -1,5 +1,5 @@
 # Wadi application
 
-The Next.js app, browser player and Node/SQLite API live here. Use the root [README](../../README.md) for self-hosted setup, Tailscale and hardware guidance.
+The Next.js app, the browser player and the account API live here. The root [README](../../README.md) covers setup, and [Development & deployment](../../docs/development.md) the rest.
 
-Run development commands from the repository root. `pnpm start` there uses the production launcher and persistent OS data directory. `pnpm dev` uses this app's local `data/wadi.sqlite` unless `DATABASE_URL` is set.
+Run development commands from the repository root.

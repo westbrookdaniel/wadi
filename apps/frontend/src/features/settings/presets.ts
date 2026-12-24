@@ -14,7 +14,7 @@ export const presets: Record<PresetId, { label: string; values: Pick<AutoPlaybac
 export const presetIds: PresetId[] = ['best', 'balanced', 'small']
 
 /** Options on Fine tuning that count as "changed". The rest are ordinary choices on the Playback page. */
-export const fineKeys = [
+const fineKeys = [
   ...presetKeys, 'codec', 'allowHdr', 'preferredAddon', 'cachedIndicator', 'excludeCam', 'allowUnknown', 'excludedWords',
   'recoveryAttempts', 'startupTimeoutSeconds', 'preferCompatible', 'learnSourceReliability',
   'prefetchNext', 'preferBingeGroup', 'nextEpisodeLeadSeconds', 'askStillWatching', 'ignoreStartSeconds', 'finishRemainingSeconds',
@@ -25,7 +25,7 @@ export type FineKey = typeof fineKeys[number]
 export function currentPreset(settings: AutoPlaybackSettings): PresetId | null {
   return settings.preset ?? presetIds.find(id => presetKeys.every(key => settings[key] === presets[id].values[key])) ?? null
 }
-export function startingValues(settings: AutoPlaybackSettings): AutoPlaybackSettings {
+function startingValues(settings: AutoPlaybackSettings): AutoPlaybackSettings {
   const preset = currentPreset(settings)
   return { ...defaultAutoPlayback, ...(preset ? presets[preset].values : {}) }
 }

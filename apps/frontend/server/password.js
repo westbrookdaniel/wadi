@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { authClientIp, limitKey, rateLimiter } from './auth-throttle.js';
 import { challengeInput, checkCode, codeExpiry, codeInput, digest, newChallenge, newCode, refuseCode, sendMail } from './email-codes.js';
 
-export const sendResetCode = ({ email, code }) => sendMail({ to: email, subject: 'Reset your Wadi password', text: `Your Wadi password reset code is ${code}.\n\nEnter it in Wadi to choose a new password. This code expires in 15 minutes.\n\nIf you did not request this, ignore this email. Your password has not changed. Do not share the code with anyone.` });
-export const sendPasswordChanged = ({ email }) => sendMail({ to: email, subject: 'Your Wadi password was changed', text: 'Your Wadi password was just changed with a code sent to this email. All your other devices were signed out, and API keys and connected apps no longer have access.\n\nIf this was not you, choose "Forgot password?" on the Wadi sign-in page to set a new one, and check who can read your email.' });
+const sendResetCode = ({ email, code }) => sendMail({ to: email, subject: 'Reset your Wadi password', text: `Your Wadi password reset code is ${code}.\n\nEnter it in Wadi to choose a new password. This code expires in 15 minutes.\n\nIf you did not request this, ignore this email. Your password has not changed. Do not share the code with anyone.` });
+const sendPasswordChanged = ({ email }) => sendMail({ to: email, subject: 'Your Wadi password was changed', text: 'Your Wadi password was just changed with a code sent to this email. All your other devices were signed out, and API keys and connected apps no longer have access.\n\nIf this was not you, choose "Forgot password?" on the Wadi sign-in page to set a new one, and check who can read your email.' });
 
 /**
  * Sets a new password and ends all access gained with the old one, except the session that asked.

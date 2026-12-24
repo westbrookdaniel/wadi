@@ -2,12 +2,12 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import express from "express";
 import { z } from "zod";
 import { fail } from "./integration-library.js";
-export const digest = (value) =>
+const digest = (value) =>
   createHash("sha256").update(value).digest("hex");
 const secret = (prefix) => prefix + randomBytes(32).toString("base64url");
 const now = () => new Date().toISOString();
 const after = (seconds) => new Date(Date.now() + seconds * 1000).toISOString();
-export const scopes = ["library:read", "library:write"];
+const scopes = ["library:read", "library:write"];
 const parseScope = (value) => {
   const list = [
     ...new Set(z.string().max(200).parse(value).split(" ").filter(Boolean)),

@@ -188,7 +188,7 @@ export function resolveBackdropPosterSource(
   return visible[0]?.source ?? usable[0]?.source ?? null
 }
 
-export async function extractPosterAccentRgb(
+async function extractPosterAccentRgb(
   sourceUrl: string,
   signal: AbortSignal,
 ) {

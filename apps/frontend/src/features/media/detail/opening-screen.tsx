@@ -15,7 +15,7 @@ import type { PlaybackTarget, PlayableStream } from './types'
 const quietMs = 3000
 const fadeMs = 400
 
-export type OpeningPhase = 'settings' | 'player' | 'position' | 'source' | 'starting'
+type OpeningPhase = 'settings' | 'player' | 'position' | 'source' | 'starting'
 /** What the player reports to the opening screen while it works towards a first frame. */
 export type OpeningState = {
   active: boolean

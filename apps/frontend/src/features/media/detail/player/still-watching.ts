@@ -1,4 +1,6 @@
+import { useEffect } from 'react'
 import type { AutoPlaybackSettings } from '@/store/auto-playback'
+import type { PlayerState } from './state'
 
 const LIMIT_MS = 3 * 60 * 60_000
 // Kept outside React because the player is built again for every programme and episode. Wall time also counts sleep.
@@ -25,3 +27,13 @@ if (typeof window !== 'undefined') {
 
 /** Whether to ask before anything starts by itself. `ahead` is how many seconds from now that would be. */
 export const shouldAsk = (settings: AutoPlaybackSettings, ahead = 0) => settings.askStillWatching && Date.now() + ahead * 1000 - lastInput >= LIMIT_MS
+
+/** A media key or a lock screen only shows up as a pause. So does the end, so the last stretch says nothing. */
+export function useNotedPauses({ status, playing, currentTime, duration }: PlayerState) {
+  const paused = status === 'ready' && !playing && currentTime > 0 && currentTime < duration - Math.max(30, duration * .02)
+  useEffect(() => {
+    if (!paused) return
+    noteInput()
+    return noteInput
+  }, [paused])
+}

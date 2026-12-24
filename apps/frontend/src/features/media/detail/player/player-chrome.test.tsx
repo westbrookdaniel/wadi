@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { PlayerChrome } from './media-player-page'
+import { PlayerChrome } from './player-chrome'
 import { initialPlayerState } from './state'
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
@@ -11,7 +11,7 @@ function props(): ComponentProps<typeof PlayerChrome> {
   return {
     mediaName: 'Test film',
     state: { ...initialPlayerState, status: 'loading', duration: 180, currentTime: 90, playing: true, hasAudio: true },
-    warning: null, episodeContext: null, hasEpisodeSwapper: true, forceVisible: false,
+    episodeContext: null, hasEpisodeSwapper: true, forceVisible: false,
     subtitleLabel: 'Off', playbackSpeed: 1,
     onOpenEpisodeSwapper: vi.fn(), onOpenTracks: vi.fn(), onPlaybackSpeedChange: vi.fn(),
     onBack: vi.fn(), onTogglePlay: vi.fn(), onSeek: vi.fn(),
@@ -117,7 +117,7 @@ it('tells the page how tall the controls are as they change', () => {
 
 it('shows a problem with the video, and picture in picture only where the browser has it', () => {
   const onPictureInPicture = vi.fn()
-  const view = render(<TooltipProvider><PlayerChrome {...props()} warning="This browser can't play that sound track. Choose another one." /></TooltipProvider>)
+  const view = render(<TooltipProvider><PlayerChrome {...props()} state={{ ...props().state, warning: "This browser can't play that sound track. Choose another one." }} /></TooltipProvider>)
   expect(screen.getByText(/can't play that sound track/)).toBeInTheDocument(); expect(screen.queryByRole('button', { name: 'Picture in picture' })).toBeNull()
   view.rerender(<TooltipProvider><PlayerChrome {...props()} onPictureInPicture={onPictureInPicture} /></TooltipProvider>)
   fireEvent.click(screen.getByRole('button', { name: 'Picture in picture' })); expect(onPictureInPicture).toHaveBeenCalledOnce()
