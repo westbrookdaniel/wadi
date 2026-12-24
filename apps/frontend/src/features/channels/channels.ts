@@ -63,7 +63,8 @@ export const mixQuery = (ask: MixAsk | null) => queryOptions({
   queryKey: scopedKey(['channel-mix', ask]),
   queryFn: ({ signal }) => apiRequest<Found>('/api/channels/mix', { method: 'POST', body: { ...ask, day: localDay() }, signal }),
   enabled: Boolean(ask),
-  refetchInterval: query => query.state.data?.pending && query.state.dataUpdateCount < 12 ? 300 : false,
+  // Enough for the most a mix may read, from addons that take their time.
+  refetchInterval: query => query.state.data?.pending && query.state.dataUpdateCount < 20 ? 300 : false,
   staleTime: Infinity, gcTime: 60_000, retry: false,
 })
 

@@ -67,7 +67,7 @@ const FILMS = new Set(['film', 'films', 'movie', 'movies', 'cinema']), SHOWS = n
 /** The mix a channel's name asks for, or null unless every word of it is understood. */
 export function mixFromName(name: string, words: Words): Partial<Mix> | null {
   const parts = name.trim().replace(/[,/+·|]/g, ' & ').replace(/&/g, ' & ').split(/\s+/).filter(Boolean), include: Rule[] = []
-  let type: Mix['type'] = 'both', length: Mix['length'] = 'any'
+  let films = false, shows = false, length: Mix['length'] = 'any'
   if (!parts.length || parts.length > 8) return null
   for (let at = 0; at < parts.length;) {
     let rule: Rule | undefined, used = 0
@@ -82,12 +82,14 @@ export function mixFromName(name: string, words: Words): Partial<Mix> | null {
     if (rule) { include.push(rule); at += used; continue }
     const word = plain(parts[at]), drama = /^(k|j|c)[ -]?dramas?$/.exec(word)
     if (drama && genreCalled('drama', words)) include.push({ kind: 'country', value: { k: 'South Korea', j: 'Japan', c: 'China' }[drama[1] as 'k'] }, { kind: 'genre', value: 'drama' })
-    else if (FILMS.has(word)) type = 'movie'
-    else if (SHOWS.has(word)) { if (type === 'both') type = 'series' }
-    else if (word === 'short' || word === 'shorts') { length = 'short'; type = 'series' }
+    else if (FILMS.has(word)) films = true
+    else if (SHOWS.has(word)) shows = true
+    else if (word === 'short' || word === 'shorts') length = 'short'
     else if (!FILLER.has(word)) return null
     at++
   }
+  // Short things are episodes, unless it says films.
+  const type = films === shows ? length === 'short' && !films ? 'series' : 'both' : films ? 'movie' : 'series'
   return include.length || type !== 'both' ? { include: [...new Map(include.map(rule => [ruleKey(rule), rule])).values()], type, length } : null
 }
 const personCalled = (name: string, words: Words): Rule | undefined => { const value = words.people.find(person => plain(person) === name); return value ? { kind: 'person', value } : undefined }

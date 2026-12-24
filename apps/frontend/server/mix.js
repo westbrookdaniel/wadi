@@ -16,7 +16,7 @@ const ruleSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('anime') }),
   z.object({ kind: z.literal('country'), value: text(80) }),
   z.object({ kind: z.literal('person'), value: text(80) }),
-  z.object({ kind: z.literal('years'), from: year, to: year }),
+  years.safeExtend({ kind: z.literal('years') }),
   z.object({ kind: z.literal('like'), type, id: text(512), name: text(300) }),
 ]);
 const keys = max => z.array(text(520)).max(max).default([]);
@@ -48,7 +48,8 @@ export const keyOf = ({ type, id }) => `${type}:${id}`;
 export const toTitle = ({ type, id, name, poster, background, releaseInfo, runtime }) => ({ type, id, name, poster, background, releaseInfo, runtime });
 
 const LENGTHS = { any: () => true, short: minutes => minutes <= 32, hour: minutes => minutes <= 65, feature: minutes => minutes <= 100, long: minutes => minutes > 120 };
-const ADULT = /^(?:adult|erotica?|hentai|porn\w*|xxx)$/;
+/** Genres nothing is ever made from. */
+export const ADULT = /^(?:adult|erotica?|hentai|porn\w*|xxx)$/;
 const within = (facts, { from, to }) => facts.year >= from && facts.year <= to;
 const matches = {
   genre: (facts, rule) => rule.value.split('&').every(genre => facts.genres?.includes(genre)),

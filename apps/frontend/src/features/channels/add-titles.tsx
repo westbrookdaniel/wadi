@@ -34,7 +34,7 @@ function useLists() {
 }
 function Lists(props: Props) {
   const { chosen, onToggle, full } = props, { lists, items } = useLists(), keys = new Set(chosen.map(sourceKey))
-  return <WhatPlays {...props} action={<Done {...props} />} side={<><p className="text-sm leading-6 text-muted-foreground">Everything on a list plays, including what you add to it later.</p><Full {...props} /></>}>
+  return <WhatPlays {...props} action={<Done {...props} />} side={<Full {...props} />}>
     <h2 className="mb-5 text-2xl font-semibold tracking-tight max-[800px]:text-lg">Your lists</h2>
     {lists.error ? <p role="alert" className="text-muted-foreground">{lists.error.message}</p> : null}
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-5">{(lists.data ?? []).map((list, index) => {

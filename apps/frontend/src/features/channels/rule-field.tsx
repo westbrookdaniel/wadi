@@ -10,7 +10,7 @@ import { matchRules } from './mix-rules'
 const KINDS: Record<Rule['kind'], string> = { genre: 'Genre', anime: 'Genre', country: 'Country', person: 'Person', years: 'Years', like: 'Similar titles' }
 
 /** Type a word, get a chip. Nothing becomes a rule unless Wadi knows what it means. */
-export function RuleField({ label, hint, placeholder, rules, words, titles = true, onChange }: { label: string; hint?: string; placeholder: string; rules: Rule[]; words?: Words; /** Whether a title can be a rule. */ titles?: boolean; onChange: (rules: Rule[]) => void }) {
+export function RuleField({ label, placeholder, rules, words, titles = true, onChange }: { label: string; placeholder: string; rules: Rule[]; words?: Words; /** Whether a title can be a rule. */ titles?: boolean; onChange: (rules: Rule[]) => void }) {
   const id = useId(), input = useRef<HTMLInputElement>(null)
   const [text, setText] = useState('')
   const [open, setOpen] = useState(false)
@@ -43,6 +43,6 @@ export function RuleField({ label, hint, placeholder, rules, words, titles = tru
         {found.map((rule, index) => <li key={ruleKey(rule)} id={`${id}-${index}`} role="option" aria-selected={index === at} onPointerDown={event => event.preventDefault()} onPointerMove={() => setActive(index)} onClick={() => add(rule)} className={cn('flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 text-[15px]', index === at && 'bg-foreground/10')}><span className="min-w-0 flex-1 truncate">{ruleName(rule)}</span><span className="shrink-0 text-xs text-muted-foreground">{KINDS[rule.kind]}</span></li>)}
       </ul>
     </div>
-    <p id={`${id}-note`} role="status" className="mt-2 text-[13px] leading-5 text-muted-foreground empty:hidden">{typed && words && !found.length ? already ? 'That is already here.' : `Nothing called “${typed}” in your addons.` : hint}</p>
+    <p id={`${id}-note`} role="status" className="mt-2 text-[13px] leading-5 text-muted-foreground empty:hidden">{typed && words && !found.length ? already ? 'That is already here.' : `Nothing called “${typed}” in your addons.` : null}</p>
   </div>
 }

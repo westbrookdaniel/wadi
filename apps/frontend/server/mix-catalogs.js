@@ -8,6 +8,8 @@ const BROAD = ['drama', 'comedy', 'thriller', 'romance', 'action', 'crime'];
 // Too common to say what a title is like.
 const VAGUE = ['drama', 'action', 'adventure', 'comedy'];
 const PER_ADDON = 3, DEEPEST = 4;
+// Short ones like "US" are too easily part of something else.
+const named = countries.map(({ name, others }) => ({ name, called: new RegExp(`\\b(?:${[name, ...others].filter(word => word.length > 2).join('|')})\\b`, 'i') }));
 
 /** Every film and series catalog that can be browsed, with what can be asked of it. */
 export function mixCatalogs(addons) {
@@ -18,7 +20,7 @@ export function mixCatalogs(addons) {
     return [{ addon, type: catalog.type, id: catalog.id, skips: extra.some(item => item.name === 'skip'), searches: extra.some(item => item.name === 'search'), required,
       options: Array.isArray(options) ? options.filter(option => typeof option === 'string' && !ADULT.test(option)).slice(0, 400) : [],
       anime: catalog.type === 'anime' || /\banime\b/i.test(called.replace(/[._-]/g, ' ')),
-      country: countries.find(({ name, others }) => [name, ...others].some(word => word.length > 2 && new RegExp(`\\b${word}\\b`, 'i').test(catalog.name ?? '')))?.name }];
+      country: named.find(({ called }) => called.test(catalog.name ?? ''))?.name }];
   }));
 }
 /** What a page holds because of how it was asked for, for addons whose titles do not say it themselves. */

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { shareOut } from './channels.js';
 import { createApp } from './main.js';
 import { testDatabase } from './test-database.js';
 
@@ -99,6 +100,24 @@ test('words come from what is known, without asking an addon', async t => {
   assert.ok(words.genres.includes('anime')); assert.ok(words.countries.includes('Japan')); assert.ok(words.people.includes('Bo Sample')); assert.ok(words.titles.some(title => title.id === 'series-0'));
   assert.equal(calls.length, 0);
 });
+test('words hold nothing another profile watched, and nothing for adults', async t => {
+  const { db, request } = await harness(t), { user_id: user, id: profile } = await db.get('SELECT id,user_id FROM profiles LIMIT 1'), at = new Date().toISOString();
+  await db.run("INSERT INTO profiles(id,user_id,name) VALUES('other',?,'Other')", user);
+  for (const [id, who, genres] of [['mine', profile, ['drama']], ['theirs', 'other', ['drama']], ['late', profile, ['erotica']]]) {
+    await db.run("INSERT INTO title_facts(user_id,media_type,media_id,facts_json,attempted_at) VALUES(?,'movie',?,?,?)", user, id, JSON.stringify({ type: 'movie', id, name: `Film ${id}`, genres }), at);
+    await db.run("INSERT INTO watch_states(id,user_id,profile_id,media_type,media_id,watched,updated_at) VALUES(?,?,?,'movie',?,1,?)", id, user, who, id, at);
+  }
+  const words = await request('/api/channels/words');
+  assert.deepEqual(ids(words.titles), ['mine']); assert.ok(!words.genres.includes('erotica'));
+});
+test('pages of many searches are not all kept, and one that failed is not asked again at once', async t => {
+  const { db, calls, state, find, request } = await harness(t), row = await db.get('SELECT id,user_id,updated_at FROM addons LIMIT 1'), earlier = new Date(Date.now() - 60000).toISOString();
+  const keep = (id, at) => db.run("INSERT INTO catalog_snapshots(user_id,addon_id,media_type,catalog_id,source_version,items_json,fetched_at,attempted_at) VALUES(?,?,'movie',?,?,'[]',?,?)", row.user_id, row.id, `top ? search=${id}`, row.updated_at, at, at);
+  for (let index = 0; index < 90; index++) await keep(index, earlier);
+  state.down = true; await find({ include: [genre('western')], type: 'movie' }); const asked = calls.length; assert.ok(asked > 0);
+  await request('/api/channels/mix', 'POST', { mix: { include: [genre('western')], type: 'movie' } }); assert.equal(calls.length, asked);
+  assert.equal((await db.get('SELECT count(*)::int AS n FROM catalog_snapshots')).n, 80);
+});
 test('seen films and dismissed titles stay out', async t => {
   const { db, find } = await harness(t), before = ids((await find({ include: [anime], type: 'movie' })).titles);
   const { user_id: user, id: profile } = await db.get('SELECT id,user_id FROM profiles LIMIT 1'), at = new Date().toISOString();
@@ -170,6 +189,13 @@ test('limits: four mixes, 24 titles each, none in a time slot', async t => {
   await request('/api/channels', 'POST', channel(mixes(4)), 201);
   const slot = { id: 's', days: [0], start: '20:00', count: 1, order: 'inOrder', sources: [source({ include: [anime] }, { titles })] };
   await request('/api/channels', 'POST', channel(mixes(1), { number: 22, slots: [slot] }), 400);
+});
+test('with more titles than a channel plays, every source of one with a mix has its share', () => {
+  const group = (name, count) => Array.from({ length: count }, (_, index) => ({ type: 'movie', id: `${name}${index}` })), count = (titles, name) => titles.filter(title => title.id.startsWith(name)).length;
+  const shared = shareOut([group('a', 24), group('b', 24), group('c', 24), group('d', 1)], 50, true);
+  assert.equal(shared.length, 50); assert.deepEqual(['a', 'b', 'c', 'd'].map(name => count(shared, name)), [17, 16, 16, 1]); assert.equal(shared[17].id, 'b0');
+  assert.deepEqual(shareOut([group('a', 60), group('b', 5)], 50, false), group('a', 50), 'one without a mix plays what it did');
+  assert.equal(shareOut([group('a', 24), group('a', 24)], 50, true).length, 24);
 });
 test('keeping a made for you channel keeps its titles and the rules behind them', async t => {
   const { request, refresh } = await harness(t), ready = (await refresh()).channels.filter(item => item.kind === 'ready' && !item.forYou)[0];

@@ -22,8 +22,9 @@ export function runtimeMinutes(value) {
   const total = Number(hours ?? 0) * 60 + Number(minutes ?? 0);
   return total > 0 && total <= 1000 ? total : undefined;
 }
-// Every sound of a Japanese name written in our letters, so "Aoi Tanaka" passes and "Cleo Mockup" does not.
-const japaneseName = name => /^\S+(?:\s\S+)+$/.test(name) && /^(?:[kstp]?(?:[kgsztdnhbpmrwyjf]|[kgnhbpmr]y|sh|ch|ts)?[aiueo]|n(?![aiueoy])|\s)+$/i.test(name.normalize('NFD').replace(/\p{M}/gu, ''));
+// Every sound of a Japanese name written in our letters, so "Aoi Tanaka" passes and "Cleo Mockup" does not. Each sound can
+// be read in one way only: with two, a long name that fails takes twice as long for every sound in it.
+const japaneseName = name => /^\S+(?:\s\S+)+$/.test(name) && /^(?:(?:k?ky?|s?sh?|t?ts?|t?ch|p?py?|[gnhbmr]y?|[zdwyjf])?[aiueo]|n(?![aiueoy])|\s)+$/i.test(name.normalize('NFD').replace(/\p{M}/gu, ''));
 // Some American films list Japan first too. When both are named, someone in it has to be Japanese.
 const isAnime = (genres, countries, people) => genres.includes('animation') && countries[0] === 'Japan'
   && (!countries.some(country => ['United States', 'United Kingdom', 'France', 'Canada'].includes(country)) || !people.length || people.some(japaneseName));

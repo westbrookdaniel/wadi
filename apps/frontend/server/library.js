@@ -8,6 +8,8 @@ const HOUR = 3600000, DAY = 24 * HOUR;
 const MAX_CATALOGS = 6, ITEMS_PER_CATALOG = 60, CONCURRENCY = 2;
 /** What one mix may read, page by page, and how many titles are plenty to choose from. */
 const MAX_PAGES = 24, ITEMS_PER_PAGE = 100, ENOUGH = 60, FEW_ON_A_PAGE = 20, PAGE = ' ? ';
+/** Pages kept for an account, the latest asked for, and titles found by a person's name that are looked up for one mix. */
+const PAGES_KEPT = 80, NAMED = 36;
 // Facts that came free say nothing about whether a lookup was tried.
 const NEVER = new Date(0).toISOString();
 const age = (at, now) => at ? now - Date.parse(at) : Infinity;
@@ -78,7 +80,7 @@ export function library({ db, userAddons, fetchMetadata, fetchCatalog, clock = D
   /** Everything already known about the titles this account's addons offer, without asking any of them. */
   async function known(user, addons) {
     const allowed = new Set(mixCatalogs(addons).map(catalog => JSON.stringify([catalog.addon.id, catalog.type, catalog.id]))), versions = new Map(addons.map(addon => [addon.id, addon.updated_at]));
-    const rows = (await db.all('SELECT addon_id,media_type,catalog_id,source_version,items_json,fetched_at,attempted_at FROM catalog_snapshots WHERE user_id=? ORDER BY fetched_at DESC NULLS LAST LIMIT 80', user.id))
+    const rows = (await db.all('SELECT addon_id,media_type,catalog_id,source_version,items_json,fetched_at,attempted_at FROM catalog_snapshots WHERE user_id=? ORDER BY attempted_at DESC LIMIT ?', user.id, PAGES_KEPT))
       .filter(row => row.source_version === versions.get(row.addon_id) && allowed.has(JSON.stringify([row.addon_id, row.media_type, row.catalog_id.split(PAGE)[0]])));
     return new Map(rows.map(row => [JSON.stringify([row.addon_id, row.media_type, row.catalog_id]), { ...row, items: JSON.parse(row.items_json) }]));
   }
@@ -92,8 +94,9 @@ export function library({ db, userAddons, fetchMetadata, fetchCatalog, clock = D
     const addons = await userAddons({ user }), pages = await known(user, addons), now = clock();
     const runs = mixRuns(addons, mix, like).map(run => ({ ...run, page: 0, skip: 0 }));
     const skips = new Map(), candidates = () => [...pages].flatMap(([id, { items }]) => { const good = rated(items); return isSearch(id) ? [] : items.map((facts, index) => ({ facts, position: (skips.get(id) ?? 0) + index, size: 250, rated: good })); });
-    const result = (pending, failed = false) => ({ candidates: candidates(), found: [...skips.keys()].filter(isSearch).flatMap(id => pages.get(id)?.items.slice(0, 12) ?? []), pending, failed });
-    let left = MAX_PAGES, answered = false, tried = false, enough = false;
+    const searches = () => [...skips.keys()].filter(isSearch);
+    const result = (pending, failed = false) => ({ candidates: candidates(), found: searches().flatMap((id, _, all) => pages.get(id)?.items.slice(0, Math.min(12, Math.ceil(NAMED / all.length))) ?? []), pending, failed });
+    let left = MAX_PAGES, answered = false, tried = false, enough = false, read = false;
     // One page of each before the second of any.
     for (let round = 0; left > 0 && !enough && runs.some(run => run.after >= round || run.page < run.depth && run.page === round - run.after); round++) {
       const queue = runs.filter(run => run.page === round - run.after && run.page < run.depth);
@@ -106,7 +109,7 @@ export function library({ db, userAddons, fetchMetadata, fetchCatalog, clock = D
         });
         const due = steps.filter(step => step.stale);
         if (due.length > budget.lookups || due.length && Date.now() >= deadline) return result(queue.length + batch.length);
-        budget.lookups -= due.length;
+        budget.lookups -= due.length; read ||= due.length > 0;
         await Promise.all(due.map(async step => { const row = await readPage(user, { catalog: step.run.catalog, extras: step.extras }); pages.set(step.id, { ...row, items: row.fetched_at ? row.items : step.row?.items ?? [], fetched_at: row.fetched_at ?? step.row?.fetched_at }); }));
         for (const { run, id } of steps) {
           const { items, fetched_at } = pages.get(id);
@@ -116,7 +119,9 @@ export function library({ db, userAddons, fetchMetadata, fetchCatalog, clock = D
         enough = count(candidates()) >= ENOUGH;
       }
     }
-    if (Math.random() < 0.05) await db.run('DELETE FROM catalog_snapshots WHERE user_id=? AND catalog_id LIKE ? AND attempted_at<?', user.id, `%${PAGE}%`, new Date(now - 14 * DAY).toISOString());
+    // Anything can be asked for, so what is kept has a limit.
+    if (read) await db.run(`DELETE FROM catalog_snapshots s USING (SELECT addon_id,media_type,catalog_id FROM catalog_snapshots WHERE user_id=? AND catalog_id LIKE ? ORDER BY attempted_at DESC OFFSET ?) old
+      WHERE s.user_id=? AND s.addon_id=old.addon_id AND s.media_type=old.media_type AND s.catalog_id=old.catalog_id`, user.id, `%${PAGE}%`, PAGES_KEPT, user.id);
     return result(0, tried && !answered);
   }
 

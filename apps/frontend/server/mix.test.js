@@ -44,6 +44,12 @@ test('anime is animation mainly from Japan, or whatever an addon calls anime', (
   assert.ok(!genresOf({ genres: ['Drama'], country: 'Japan' }).includes('anime'));
   assert.deepEqual(genresOf({ genres: ['Anime', 'Drama'] }), ['anime', 'drama']);
 });
+test('a name made to be slow to read is not', () => {
+  const at = performance.now();
+  titleFacts({ id: 'x', type: 'movie', name: 'X', genres: ['Animation'], country: 'Japan, United States', cast: [`${'ka'.repeat(36)} ka!`] });
+  assert.ok(performance.now() - at < 200);
+  for (const name of ['Shinichiro Ōta', 'Kyoko Hasshi', 'Ryu Mitchi', 'Jun Happyaku']) assert.ok(titleFacts({ id: 'x', type: 'movie', name: 'X', genres: ['Animation'], country: 'Japan, France', cast: [name] }).genres.includes('anime'), name);
+});
 test('facts have a country in one spelling, popularity, and names without markup', () => {
   const read = titleFacts({ id: 'x', type: 'movie', name: 'Salt &amp; Sand', country: 'USA, France', popularity: 12.34567 });
   assert.equal(read.name, 'Salt & Sand'); assert.equal(read.country, 'United States'); assert.equal(read.popularity, 12.346);
@@ -102,7 +108,7 @@ test('limits', () => {
   assert.ok(ok({ list, name: 'A mix', mix: {} })); assert.ok(!ok({ list: 'other', name: 'A mix', mix: {} }));
   assert.ok(!ok({ list, name: 'A mix', mix: {}, titles: Array(25).fill(title) }));
   for (const mix of [{ include: Array(13).fill(genre('x')) }, { exclude: Array(13).fill(genre('x')) }, { pinned: Array(25).fill(title) }, { removed: Array(301).fill('movie:a') }, { past: Array(97).fill('movie:a') },
-    { include: [genre('x'.repeat(81))] }, { include: [{ kind: 'script', value: 'x' }] }, { rating: 11 }, { years: { from: 2000, to: 1990 } }, { length: 'forever' }]) assert.ok(!mixSchema.safeParse(mix).success, JSON.stringify(mix).slice(0, 60));
+    { include: [genre('x'.repeat(81))] }, { include: [{ kind: 'script', value: 'x' }] }, { rating: 11 }, { years: { from: 2000, to: 1990 } }, { include: [{ kind: 'years', from: 2000, to: 1990 }] }, { length: 'forever' }]) assert.ok(!mixSchema.safeParse(mix).success, JSON.stringify(mix).slice(0, 60));
   // A bad picture is left out, not a reason to refuse the channel.
   assert.equal(mixSourceSchema.parse({ list, name: 'A mix', mix: {}, titles: [{ ...title, poster: 'javascript:x' }] }).titles[0].poster, undefined);
   assert.ok(fitsMix(mixOf(readyMix('short')), facts('a'))); assert.ok(!fitsMix(mixOf(readyMix('films')), facts('a')));
@@ -124,6 +130,10 @@ test('an anime addon of its own kind is read, and vouches for what it lists', ()
   const [run] = mixRuns([kitsu], mixOf({ include: [{ kind: 'anime' }], type: 'series' }));
   assert.equal(run.catalog.type, 'anime'); assert.deepEqual(vouched(run.catalog).genres, ['anime']);
   assert.deepEqual(mixRuns([kitsu], mixOf()).length, 0, 'but not for a mix of anything');
+});
+test('a language in the name of a catalog is not a country', () => {
+  const country = name => mixCatalogs([addon('a', [top('movie', { name })])])[0].country;
+  assert.equal(country('Popular in English'), undefined); assert.equal(country('Best Korean drama'), 'South Korea'); assert.equal(country('Join us'), undefined);
 });
 test('adult addons and catalogs are never read', () => {
   const adult = [addon('late', [top('movie')], { behaviorHints: { adult: true } }), addon('XXX films', [top('movie')]), addon('mixed', [top('movie', { name: 'Adult' }), top('series', { id: 'erotic-top' })])];

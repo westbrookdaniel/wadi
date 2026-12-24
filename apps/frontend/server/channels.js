@@ -43,6 +43,18 @@ const configOf = value => { const { sources, order, mode, timeZone, slots } = va
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
 
+/**
+ * The titles of a channel's sources, `most` of them. Four mixes hold more than that between them, so with a mix
+ * among them each source gives the same number. Without one the first come first, as always.
+ */
+export function shareOut(groups, most, evenly) {
+  const all = new Map(groups.flat().map(title => [keyOf(title), title]));
+  if (!evenly || all.size <= most) return [...all.values()].slice(0, most);
+  const chosen = new Set();
+  for (let place = 0; chosen.size < most; place++) for (const group of groups) if (group[place] && chosen.size < most) chosen.add(keyOf(group[place]));
+  return [...all].flatMap(([key, title]) => chosen.has(key) ? [title] : []);
+}
+
 export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = Date.now, budgetMs = 12000 }) {
   const library = channelTitles({ db, titles, userAddons, clock });
   const mixes = addMixRoutes(app, { db, titles, userAddons, clock, budgetMs });
@@ -86,7 +98,7 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
     // Time slots need a clock that keeps going.
     const planned = [{ id: 'main', order: config.order, sources: config.sources }, ...config.mode === 'going' ? config.slots : []];
     const lists = await listTitles(user, planned.flatMap(lane => lane.sources));
-    const lanes = planned.map(lane => ({ ...lane, titles: [...new Map(lane.sources.flatMap(source => source.mix ? source.titles ?? [] : source.list ? lists.get(source.list) ?? [] : [source]).map(title => [`${title.type}:${title.id}`, title])).values()].slice(0, MAX_TITLES) }));
+    const lanes = planned.map(lane => ({ ...lane, titles: shareOut(lane.sources.map(source => source.mix ? source.titles ?? [] : source.list ? lists.get(source.list) ?? [] : [source]), MAX_TITLES, lane.sources.some(source => source.mix)) }));
     const { titles: resolved, pending } = await library.resolve(user, lanes.flatMap(lane => lane.titles), limits);
     return { resolved, pending, lanes: lanes.map(({ titles: sources, sources: _sources, ...lane }) => ({ ...lane, shows: sources.flatMap(source => {
       const title = inSeasons(resolved.get(`${source.type}:${source.id}`), source.seasons);

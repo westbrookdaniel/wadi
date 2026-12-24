@@ -71,7 +71,8 @@ describe('what a word means', () => {
     expect(rules('Short episodes')).toMatchObject({ include: [], type: 'series', length: 'short' })
     expect(rules('Comedy and horror')?.include).toHaveLength(2)
     expect(rules('K-drama')?.include).toEqual([{ kind: 'country', value: 'South Korea' }, { kind: 'genre', value: 'drama' }])
-    for (const name of ['', 'Sunday nights', 'Comedy for Bo', 'My channel', '5']) expect(rules(name), name).toBeNull()
+    expect(rules('Anime films and shows')).toMatchObject({ type: 'both', length: 'any' }); expect(rules('Short films')).toMatchObject({ type: 'movie', length: 'short' })
+    for (const name of ['', 'Films and shows', 'English comedy', 'Sunday nights', 'Comedy for Bo', 'My channel', '5']) expect(rules(name), name).toBeNull()
   })
 })
 
@@ -101,15 +102,15 @@ describe('making a mix', () => {
     await userEvent.type(include(), 'com'); expect(screen.getByRole('option', { name: /^Comedy/ })).toHaveAttribute('aria-selected', 'true')
     expect(asks()).toHaveLength(1)
     await userEvent.keyboard('{Enter}')
-    await userEvent.type(include(), '90s{Enter}'); await screen.findByText('Plays 1990s comedy.')
+    await userEvent.type(include(), '90s{Enter}')
     await userEvent.type(screen.getByRole('combobox', { name: 'Leave out' }), 'japan{Enter}')
-    await screen.findByText('Plays 1990s comedy, never from Japan.')
+    await heading('24 titles')
     expect(asks().at(-1)?.mix).toMatchObject({ include: [{ kind: 'genre', value: 'comedy' }, { kind: 'years', from: 1990, to: 1999 }], exclude: [{ kind: 'country', value: 'Japan' }] })
     await userEvent.type(include(), 'zebra{Enter}')
     expect(screen.getByText('Nothing called “zebra” in your addons.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Remove zebra' })).toBeNull()
     await userEvent.clear(include()); await userEvent.type(include(), '{Backspace}')
-    await screen.findByText('Plays comedy, never from Japan.')
+    await waitFor(() => expect(asks().at(-1)?.mix.include).toEqual([{ kind: 'genre', value: 'comedy' }]))
     // It joins the channel when asked to.
     await userEvent.click(screen.getByRole('button', { name: 'Add this mix' }))
     expect(await screen.findByRole('button', { name: /^Comedy mix/ })).toHaveFocus()
@@ -127,6 +128,36 @@ describe('making a mix', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Show me others' }))
     await waitFor(() => expect(shown()).toEqual(['Title 3', ...titles(23, 100).map(title => title.name)]))
     expect(asks().at(-1)?.keep.map(title => title.id)).toEqual(['t3']); expect(asks().at(-1)?.mix.past).toHaveLength(23); expect(asks().at(-1)?.mix.removed).toEqual([])
+  })
+  it('does not bring titles back that were found by other rules', async () => {
+    await makeMix(); await heading('24 titles')
+    answer = ({ keep }) => ({ titles: [...keep, ...titles(1, 90)], total: 60 })
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Title 5' }))
+    let late: (found: Partial<Found>) => void = () => {}
+    answer = () => new Promise(resolve => { late = resolve })
+    await userEvent.type(include(), 'horror{Enter}'); await heading('Finding titles…')
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' })); await heading('Finding titles…')
+    await act(async () => late({ titles: titles(24, 300), total: 30 }))
+    await waitFor(() => expect(shown()).toEqual(titles(24, 300).map(title => title.name)))
+    answer = () => ({ titles: titles(24, 300), total: 30 }); await userEvent.type(include(), 'comedy{Enter}')
+    await waitFor(() => expect(asks().at(-1)?.mix.removed).toEqual([]))
+  })
+  it('goes on finding titles after its page was left, and does not take a few for all of them', async () => {
+    let pending = 1
+    answer = () => ({ titles: titles(pending ? 5 : 24), total: 60, pending }); await makeMix(); await heading('5 titles')
+    await userEvent.click(screen.getByRole('button', { name: 'Add this mix' }))
+    expect(await screen.findByRole('button', { name: 'My mixFinding titles…' })).toBeInTheDocument()
+    pending = 0; expect(await screen.findByRole('button', { name: 'My mix24 titles, new ones each week' })).toBeInTheDocument()
+  })
+  it('says an addon did not answer even when pinned titles are there', async () => {
+    await makeMix(); await heading('24 titles'); await userEvent.click(screen.getByRole('button', { name: 'Pin Title 3' }))
+    answer = () => ({ failed: true, titles: titles(1, 3), total: 1 }); await userEvent.type(include(), 'comedy{Enter}'); await heading('No titles yet')
+  })
+  it('is offered up to four times', async () => {
+    stored = { id: 'c1', name: 'Mine', number: 4, colour: 'blue', sources: Array.from({ length: 4 }, (_, index) => newMixSource({}, titles(5, index * 10))), order: 'shuffle', mode: 'going', timeZone: 'UTC', slots: [], items: [] }
+    mount('c1'); await userEvent.click(await screen.findByRole('button', { name: 'Add' }))
+    expect(screen.getByRole('button', { name: 'Titles' })).toBeInTheDocument(); expect(screen.queryByRole('button', { name: 'Mix' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Lists' })); expect(screen.getByRole('button', { name: 'Lists' })).toHaveFocus()
   })
   it('says when few fit, none do, or no addon answers', async () => {
     answer = () => ({ titles: titles(5), total: 5 }); await makeMix()

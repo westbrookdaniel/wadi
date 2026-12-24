@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ChevronRight, CirclePause, Clock, Film, List, Plus, Shuffle, Sparkles } from 'lucide-react'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import { Artwork } from '@/components/artwork'
 import { ErrorState } from '@/components/status'
@@ -11,14 +11,14 @@ import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { cn } from '@/lib/utils'
 
 import { AddTitles } from './add-titles'
-import { channelKeys, channelQuery, clockTime, deleteChannel, guideQuery, isMix, localTimeZone, mixNote, newMixSource, previewQuery, programmeLine, refreshGuide, saveChannel, sourceKey, tileColour, updateGuide, type ChannelConfig, type ChannelInput, type ChannelTitle, type Colour, type Guide, type MixSource, type Preview, type Source } from './channels'
+import { channelKeys, channelQuery, clockTime, deleteChannel, guideQuery, isMix, localTimeZone, mixNote, mixQuery, newMixSource, previewQuery, programmeLine, refreshGuide, saveChannel, sourceKey, tileColour, updateGuide, type ChannelConfig, type ChannelInput, type ChannelTitle, type Colour, type Guide, type MixSource, type Preview, type Source } from './channels'
 import { MixSuggestion } from './mix-suggestion'
 import { MixView } from './mix-view'
 import { orders } from './order-options'
 import { SlotsView } from './slots'
 import type { AddView } from './what-plays'
 
-const MAX_TITLES = 50
+const MAX_TITLES = 50, MAX_MIXES = 4
 const colours: Colour[] = ['amber', 'green', 'blue', 'coral', 'violet', 'pink', 'teal']
 
 /** Time slots and adding things are pages of their own over the same draft. */
@@ -58,6 +58,7 @@ function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: 
   const [reshuffled, setReshuffled] = useState(!id)
   // The mix being made or changed. One that was not added yet is still there on the way back to it.
   const [unfinished, setUnfinished] = useState(() => newMixSource())
+  // The one its page is about, until something else is opened: also just after it was added or removed.
   const [editing, setEditing] = useState<string>()
   // Where focus goes when a page over this one closes.
   const [left, setLeft] = useState<string>()
@@ -80,18 +81,18 @@ function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: 
   const changeMix = useCallback((list: string, next: (source: MixSource) => MixSource) => {
     setDraft(current => ({ ...current, sources: current.sources.map(source => isMix(source) && source.list === list ? next(source) : source) })); setUnfinished(current => current.list === list ? next(current) : current)
   }, [])
-  const visit = (view: EditorView, from: string, mix?: MixSource) => { setEditing(mix?.list); setLeft(from); onView(view) }
+  const visit = (view: EditorView, from: string, mix?: MixSource) => { if (editing === unfinished.list) setUnfinished(newMixSource()); setEditing(mix?.list); setLeft(from); onView(view) }
   const ready = draft.name.trim() && draft.sources.length && Number.isInteger(draft.number) && draft.number >= 1 && draft.number <= 999
 
   if (slots) return <SlotsView draft={draft} preview={shown} add={add} onAdd={(view, replace) => onView({ slots: true, add: view }, replace)} onChange={next => change({ slots: next })} onBack={() => onView({})} />
-  const frame = { onTab: (view: AddView) => onView({ add: view }, true), onBack: () => onView({}) }
-  if (add === 'mix') {
-    const mix = draft.sources.filter(isMix).find(source => source.list === editing)
+  const mixes = draft.sources.filter(isMix), mix = mixes.find(source => source.list === editing), another = Boolean(mix) || mixes.length < MAX_MIXES
+  const frame = { tabs: another ? undefined : ['lists', 'titles'] satisfies AddView[], onTab: (view: AddView) => onView({ add: view }, true), onBack: () => onView({}) }
+  if (add === 'mix' && another) {
     return <MixView key={mix?.list ?? unfinished.list} {...frame} tab="mix" source={mix ?? unfinished} added={Boolean(mix)}
       onChange={changeMix}
-      onAdd={() => { toggle(unfinished); setLeft(sourceKey(unfinished)); setUnfinished(newMixSource()); onView({}) }} onRemove={() => { if (mix) toggle(mix); setLeft('add'); onView({}) }} />
+      onAdd={() => { toggle(unfinished); setEditing(unfinished.list); setLeft(sourceKey(unfinished)); onView({}) }} onRemove={() => { if (mix) { toggle(mix); setUnfinished(mix) } setLeft('add'); onView({}) }} />
   }
-  if (add) return <AddTitles {...frame} tab={add} chosen={draft.sources} onToggle={toggle} full={full} limit={MAX_TITLES} />
+  if (add) return <AddTitles {...frame} tab={add === 'mix' ? 'titles' : add} chosen={draft.sources} onToggle={toggle} full={full} limit={MAX_TITLES} />
   const detail = draft.sources.find(source => sourceKey(source) === open)
   return <form className="grid min-h-svh grid-cols-[minmax(0,1fr)_minmax(320px,600px)] max-[1100px]:grid-cols-1" onSubmit={event => { event.preventDefault(); if (ready && !save.isPending) save.mutate() }}>
     <div className="px-[60px] py-[50px] max-[800px]:px-[22px] max-[800px]:py-[22px]"><div className="max-w-[800px]">
@@ -102,7 +103,7 @@ function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: 
           <input aria-label="Channel name" placeholder="Channel name" maxLength={40} autoFocus={!id && !left} value={draft.name} onChange={event => change({ name: event.target.value })} className="w-full min-w-0 rounded-md bg-transparent !text-[44px] !leading-[1.15] !font-semibold !tracking-tight max-[800px]:!text-[28px] outline-none placeholder:text-muted-foreground/60 focus-visible:underline focus-visible:decoration-ring focus-visible:decoration-2 focus-visible:underline-offset-8" />
           <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-muted-foreground">
             <label className="flex items-center gap-2">Channel <input inputMode="numeric" aria-label="Channel number" maxLength={3} value={numberText} onChange={event => { const value = event.target.value.replace(/\D/g, ''); setNumberText(value); change({ number: Number(value) }) }} className="h-8 w-14 rounded-md border border-input bg-background px-2 text-center text-foreground tabular-nums outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30" /></label>
-            <div role="radiogroup" aria-label="Colour" className="flex flex-wrap gap-0.5 max-[800px]:gap-0">{colours.map(colour => <label key={colour} className="grid size-8 max-[800px]:w-[30px] cursor-pointer place-items-center rounded-full has-focus-visible:outline-2 has-focus-visible:outline-ring"><input type="radio" name="colour" className="sr-only" aria-label={colour} checked={draft.colour === colour} onChange={() => change({ colour })} /><span className={cn('size-4 rounded-full', tileColour[colour], draft.colour === colour && 'ring-2 ring-foreground ring-offset-2 ring-offset-background')} /></label>)}</div>
+            <div role="radiogroup" aria-label="Colour" className="flex gap-0.5 max-[800px]:grid max-[800px]:w-full max-[800px]:max-w-[210px] max-[800px]:grid-cols-7 max-[800px]:gap-0 max-[350px]:grid-cols-4">{colours.map(colour => <label key={colour} className="grid size-8 max-[800px]:w-auto cursor-pointer place-items-center rounded-full has-focus-visible:outline-2 has-focus-visible:outline-ring"><input type="radio" name="colour" className="sr-only" aria-label={colour} checked={draft.colour === colour} onChange={() => change({ colour })} /><span className={cn('size-4 rounded-full', tileColour[colour], draft.colour === colour && 'ring-2 ring-foreground ring-offset-2 ring-offset-background')} /></label>)}</div>
           </div>
         </div>
       </header>
@@ -110,13 +111,13 @@ function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: 
       <h2 className="mt-11 mb-3 text-[17px] font-medium">What plays</h2>
       {!draft.sources.length ? <>
         <MixSuggestion name={draft.name} onUse={source => { toggle(source); setLeft(sourceKey(source)) }} />
-        <ul className="grid grid-cols-3 gap-3.5 max-[800px]:grid-cols-1 max-[800px]:gap-0">{ways.map(({ view, label, hint, icon: Icon }) => <li key={view}><button type="button" autoFocus={left === view} onClick={() => visit({ add: view }, view)} className="h-full w-full rounded-2xl bg-foreground/5 p-5 text-left hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-[800px]:flex max-[800px]:min-h-12 max-[800px]:items-center max-[800px]:gap-3.5 max-[800px]:bg-transparent max-[800px]:px-1 max-[800px]:py-2">
+        <ul className="grid grid-cols-3 gap-3.5 max-[800px]:grid-cols-1 max-[800px]:gap-0">{ways.map(({ view, label, hint, icon: Icon }) => <li key={view}><button type="button" autoFocus={left === view || left === 'add' && view === 'mix'} onClick={() => visit({ add: view }, view)} className="h-full w-full rounded-2xl bg-foreground/5 p-5 text-left hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-[800px]:flex max-[800px]:min-h-12 max-[800px]:items-center max-[800px]:gap-3.5 max-[800px]:bg-transparent max-[800px]:px-1 max-[800px]:py-2">
           <Icon className="mb-4 size-6 text-muted-foreground max-[800px]:mb-0 max-[800px]:size-5" aria-hidden="true" /><span className="block text-[15px] font-medium">{label}</span><span className="mt-0.5 block text-[13px] text-muted-foreground max-[800px]:hidden">{hint}</span></button></li>)}</ul>
       </> : <ul className="grid grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-4 max-[800px]:grid-cols-2">
         {draft.sources.map(source => { const key = sourceKey(source); return <li key={key} className="min-w-0"><button type="button" autoFocus={left === key} onClick={() => isMix(source) ? visit({ add: 'mix' }, key, source) : setOpen(key)} className="group w-full rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
           {isMix(source) ? <span aria-hidden="true" className="grid aspect-[7/4] auto-cols-fr grid-flow-col overflow-hidden rounded-lg bg-foreground/5">{source.titles?.length ? source.titles.slice(0, 4).map(title => <Artwork key={sourceKey(title)} src={title.poster} fallback={title.background} />) : <span className="grid place-items-center text-muted-foreground"><Sparkles className="size-7" aria-hidden="true" /></span>}</span>
             : 'list' in source ? <span className="grid aspect-[7/4] place-items-center rounded-lg bg-foreground/5 text-muted-foreground group-hover:bg-foreground/10"><List className="size-7" aria-hidden="true" /></span> : <Artwork src={source.background} fallback={source.poster} className="aspect-[7/4] rounded-lg" />}
-          <span className="mt-2.5 block truncate text-[15px] font-medium">{source.name}</span><span className="mt-0.5 block text-[13px] text-muted-foreground">{sourceNote(source, shown)}</span>
+          <span className="mt-2.5 block truncate text-[15px] font-medium">{source.name}</span><span className="mt-0.5 block text-[13px] text-muted-foreground">{isMix(source) ? <MixNote source={source} onChange={changeMix} /> : sourceNote(source, shown)}</span>
         </button></li> })}
         {!full ? <li><button type="button" autoFocus={left === 'add'} onClick={() => visit({ add: draft.sources.some(isMix) ? 'titles' : 'mix' }, 'add')} className="flex aspect-[7/4] w-full items-center justify-center gap-2 rounded-lg bg-foreground/5 text-[15px] font-medium hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"><Plus className="size-4" aria-hidden="true" /> Add</button></li> : null}
       </ul>}
@@ -164,8 +165,14 @@ function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: 
   </form>
 }
 
+/** A mix whose page was left before its titles were in goes on looking for them here. */
+function MixNote({ source, onChange }: { source: MixSource; onChange: (list: string, change: (source: MixSource) => MixSource) => void }) {
+  const { data, error } = useQuery(mixQuery(source.titles ? null : { mix: source.mix, keep: [] })), { list } = source
+  const found = data && !data.pending ? data : undefined, failed = Boolean(!source.titles && (error || found?.failed && found.titles.length <= source.mix.pinned.length))
+  useEffect(() => { if (found && !failed) onChange(list, now => now.titles ? now : { ...now, titles: found.titles }) }, [found, failed, list, onChange])
+  return failed ? 'No titles yet' : mixNote(source)
+}
 function sourceNote(source: Source, preview?: Preview) {
-  if (isMix(source)) return mixNote(source)
   if ('list' in source) return 'Everything on this list'
   const title = preview?.titles.find(item => item.key === sourceKey(source))
   if (title?.missing) return 'No episodes found'

@@ -1,6 +1,6 @@
 // Fills mixes for one viewer: finds the titles, answers the page that makes one, and brings new ones in each week.
 import { z } from 'zod';
-import { chooseTitles, fitsMix, keyOf, mixSchema, renewTitles, titleSchema } from './mix.js';
+import { ADULT, chooseTitles, fitsMix, keyOf, mixSchema, renewTitles, titleSchema } from './mix.js';
 import { MIX_TITLES } from '../shared/mix.js';
 import { viewerDay } from './picks.js';
 import { availableTitles, mergeTitles, titleKeys } from './ranking.js';
@@ -94,8 +94,10 @@ export function addMixRoutes(app, { db, titles, userAddons, clock = Date.now, bu
   /** The words a rule can be made of, from what is already known about this account's titles. */
   app.get('/api/channels/words', async (req, res) => {
     const addons = await userAddons(req), pages = [...(await titles.known(req.user, addons)).values()].flatMap(page => page.items);
-    const learned = (await db.all('SELECT facts_json FROM title_facts WHERE user_id=? AND facts_json IS NOT NULL ORDER BY attempted_at DESC LIMIT 400', req.user.id)).map(row => JSON.parse(row.facts_json));
-    const all = [...new Map([...pages, ...learned].map(facts => [keyOf(facts), facts])).values()], day = viewerDay(undefined, clock());
+    // Facts are shared by the account. What another profile watched or saved is not this one's to see.
+    const { id: user, profile_id: profile } = req.user, own = table => `EXISTS (SELECT 1 FROM ${table} o WHERE o.user_id=? AND o.profile_id=? AND o.media_type=f.media_type AND o.media_id=f.media_id)`;
+    const learned = (await db.all(`SELECT facts_json FROM title_facts f WHERE user_id=? AND facts_json IS NOT NULL AND (${own('watch_states')} OR ${own('list_items')}) ORDER BY attempted_at DESC LIMIT 400`, user, user, profile, user, profile)).map(row => JSON.parse(row.facts_json));
+    const all = [...new Map([...pages, ...learned].filter(facts => !facts.genres?.some(genre => ADULT.test(genre))).map(facts => [keyOf(facts), facts])).values()], day = viewerDay(undefined, clock());
     const common = (read, most) => { const uses = new Map(); for (const facts of all) for (const name of read(facts)) uses.set(name, (uses.get(name) ?? 0) + 1); return [...uses].sort((a, b) => b[1] - a[1]).slice(0, most).map(([name]) => name); };
     const offeredGenres = mixCatalogs(addons).flatMap(catalog => normalizeGenres(catalog.options.filter(option => !/\d/.test(option))));
     res.json({

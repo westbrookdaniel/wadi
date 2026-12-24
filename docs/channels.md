@@ -37,6 +37,7 @@ A mix is a set of rules and the up to 24 titles they found. Two rules of a kind 
 
 - **Anime** is animation whose first country is Japan, or whatever an addon calls anime itself. When a Western country is named too, someone in it must have a Japanese name, because some American films list Japan first.
 - **Country** is the first one named, where a title is mainly from.
+- "English" is not a country, because it is mostly said of the language.
 - A word becomes a rule only when it is a genre, country, person or title this account's addons have, or a year or decade. Otherwise the page says that nothing is called that.
 - A new channel's name is read the same way. If every word is understood and at least six titles fit, the editor offers to fill the channel. Nothing is added until that is pressed.
 
@@ -44,7 +45,7 @@ Titles are ordered by the same ranking as For you picks (`ranking.js`): taste, q
 
 **Pinned** titles are always on, and **removed** ones never come back. Both survive every refresh. **Show me others** swaps the rest, and those that had their turn return only when nothing else fits. The titles found are saved with the channel, so opening the guide neither changes them nor asks an addon. With **Add new ones each week** on, up to six join after seven days, and those there longest make room. What is on now plays to its end.
 
-Titles come from the catalogs of the account's own addons, through `library.js`. Only pages that fit the rules are read (a genre, a year, a country, or a search for a person). Adult addons and catalogs are never read. One request reads at most six pages, two at a time, and answers `pending` when there are more to read. A mix stops at 60 titles to choose from, or 24 pages. For a person, up to 12 titles from each search are looked up to see who is in them. Pages are kept 20 hours in `catalog_snapshots`, under the catalog's id and what was asked. Matching while typing uses only what is already known.
+Titles come from the catalogs of the account's own addons, through `library.js`. Only pages that fit the rules are read (a genre, a year, a country, or a search for a person). Adult addons and catalogs are never read. One request reads at most six pages, two at a time, and answers `pending` when there are more to read. A mix stops at 60 titles to choose from, or 24 pages. For a person, up to 12 titles from each search are looked up to see who is in them, and about 36 for all the people in a mix. Pages are good for 20 hours and kept in `catalog_snapshots`, under the catalog's id and what was asked, the latest 80 for each account. Matching while typing uses only what is already known: the account's catalogs, and titles this profile watched or saved.
 
 **Older apps and servers.** In a channel's saved settings a mix also has the `list` and `name` of a watchlist. Wadi for desktop 0.2.0 shows it as one ("Everything on this list"), plays it, and saves it back whole. A server from before mixes finds an empty list. It goes on with the week it has. If a channel is edited there, its rules are lost: the tile stays but plays nothing, and has to be removed and made again.
 
@@ -78,4 +79,4 @@ Playing on a channel never writes a saved position or adds to Continue Watching.
 
 ## Limits
 
-30 channels for each profile, 50 titles in a channel (from a long watchlist, the ones added last), four mixes of 24 titles, 12 rules to include and 12 to leave out, 24 pinned and 300 removed titles in a mix, 20 slots, 10 titles in a slot. Everything belongs to one profile and goes with it when the profile or account is deleted. Channels are in the account export.
+30 channels for each profile, 50 titles playing in a channel (from a long watchlist, the ones added last; with a mix among them, the same number from each source), four mixes of 24 titles, 12 rules to include and 12 to leave out, 24 pinned and 300 removed titles in a mix, 20 slots, 10 titles in a slot. Everything belongs to one profile and goes with it when the profile or account is deleted. Channels are in the account export.

@@ -62,6 +62,16 @@ it('goes back from a title to the channel it was on, without starting the progra
   expect(router.state.location.search).toEqual({ channel: 'c1' })
 })
 
+it('leaves the page over a channel being made the way it came, so Back goes on to the guide', async () => {
+  request.mockImplementation((path: string) => path in answers ? Promise.resolve(answers[path]) : path === '/api/channels' ? Promise.resolve({ now: 0, ready: true, pending: 0, channels: [] }) : new Promise(() => {}))
+  await act(() => router.navigate({ to: '/channels' })); await act(() => router.navigate({ to: '/channels/$', params: { _splat: 'new' } }))
+  show()
+  fireEvent.click(await screen.findByRole('button', { name: /^Add a list/ })); await waitFor(() => expect(router.state.location.search).toEqual({ add: 'lists' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Done' })); await waitFor(() => expect(router.state.location.search).toEqual({}))
+  expect(router.state.location.pathname).toBe('/channels/new')
+  act(() => router.history.back()); await waitFor(() => expect(router.state.location.pathname).toBe('/channels'))
+})
+
 describe('a cold start', () => {
   const programme = { id: 7, video: null, start: 0, end: 9e9, media: { type: 'movie', id: 'ferry', name: 'Night Ferry' } }
   const guide = (ids: string[]) => { request.mockImplementation((path: string) => path in answers ? Promise.resolve(answers[path])
