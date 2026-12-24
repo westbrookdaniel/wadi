@@ -16,6 +16,7 @@ test('reads what stremio-core writes', () => {
   const shows = Array.from({ length: 30 }, (_, index) => ({ id: `tt7767422:${1 + Math.floor(index / 8)}:${1 + index % 8}`, season: 1 + Math.floor(index / 8), episode: 1 + index % 8 }));
   assert.deepEqual(seen('tt7767422:3:8:24:eJz7//8/AAX9Av4=', shows), shows.slice(0, 24).map(episode => episode.id));
   assert.equal(readWatched('undefined:1:eJwDAAAAAAE='), null, 'nothing seen');
+  assert.equal(readWatched(pack('undefined', 3, [2])), null, 'seen, but not in its list');
 });
 
 test('follows Stremio’s order, whatever order the addon uses', () => {
@@ -34,6 +35,23 @@ test('counts from the last seen episode when the list has changed', () => {
   assert.deepEqual(seen(value, list(6, 3)), ['tt1:1:3', 'tt1:1:4'], 'the first two are gone');
   assert.equal(seen(value, list(3)), null, 'the last seen one is gone');
   assert.equal(seen(value, []), null);
+});
+
+test('agrees with stremio-core on any list that grew', () => {
+  // `watched_bitfield` in library_item.rs and `construct_with_videos` in watched_bitfield.rs, step by step.
+  const min = -(2 ** 63), sorted = videos => videos.filter((video, index) => videos.findIndex(({ id }) => id === video.id) === index)
+    .toSorted((a, b) => { const key = ({ season, episode, released }) => [...season === null || episode === null ? [min, min] : [season, episode], released ? Date.parse(released) : min], x = key(a), y = key(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; }).map(({ id }) => id);
+  const core = (anchor, length, set, ids) => { const offset = length - ids.indexOf(anchor) - 1; return ids.filter((_, index) => set.has(index + offset)); };
+  let state = 62; const random = max => { state = Math.imul(state, 1103515245) + 12345 >>> 0; return (state >>> 8) % max; };
+  const video = index => ({ id: `v${index}`, season: random(9) ? random(4) : null, episode: random(12), released: random(3) ? new Date(Date.UTC(2020, 0, 1 + random(400))).toISOString() : undefined });
+  for (let round = 0; round < 500; round++) {
+    const before = Array.from({ length: 1 + random(40) }, (_, index) => video(index)), after = [...before];
+    for (let more = random(6); more > 0; more--) after.splice(random(after.length + 1), 0, random(4) ? video(100 + more) : { ...before[0] });
+    const ids = sorted(before), set = new Set(ids.keys().filter(() => random(2)));
+    if (!set.size) continue;
+    const last = Math.max(...set);
+    assert.deepEqual(seen(pack(ids[last], last + 1, set), after), core(ids[last], last + 1, set, sorted(after)));
+  }
 });
 
 test('leaves out what it cannot read', () => {

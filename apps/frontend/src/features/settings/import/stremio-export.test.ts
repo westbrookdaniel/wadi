@@ -77,6 +77,18 @@ describe('any other file', () => {
     expect(found.library).toEqual([{ type: 'movie', id: 'tt1', name: '<img src=x onerror=alert(1)> \ufffd', poster: undefined, year: undefined, at: '1970-01-01T00:00:00.000Z' }])
     expect(found.history).toEqual([]); expect(found.addons).toEqual([])
   })
+  it('goes on past what cannot be a number, a list or an id', () => {
+    const deep = `${'['.repeat(100_000)}${']'.repeat(100_000)}`
+    const found = read(`{"library":[{"_id":"tt1","type":"series","name":"x","state":{"video_id":"tt1:1:1","timeOffset":{"valueOf":1,"toString":1},"watched":${deep}}},{"_id":"tt2","type":"movie","name":"y","state":{"timeOffset":${deep}}},{"_id":"x${'漢'.repeat(400)}","type":"movie","name":"z"}],"addons":[{"transportUrl":"https://one.example.test/a\\u0000b/manifest.json"}]}`)!
+    expect(found.library.map(item => item.id)).toEqual(['tt1', 'tt2']); expect(found.history).toEqual([])
+    expect(found.addons[0].url).not.toMatch(/\p{Cc}/u)
+  })
+  it('is through a file made to be slow in no time', () => {
+    const wide = { transportUrl: 'https://wide.example.test/manifest.json', manifest: { resources: Array.from({ length: 20_000 }, () => ({ name: 'meta', types: ['movie'], idPrefixes: ['no'] })) } }
+    const began = performance.now()
+    expect(read({ addons: [wide, ...Array.from({ length: 20_000 }, () => ({ transportUrl: wide.transportUrl }))], library: Array.from({ length: 60_000 }, (_, index) => row(`x${index}`)) })!.addons).toHaveLength(1)
+    expect(performance.now() - began).toBeLessThan(5000)
+  })
   it('leaves the account itself behind', () => {
     const found = read({ _id: 'account-id', email: 'maya@example.test', authKey: 'PRIVATE', gdpr_consent: {}, addons: [addon('one')], library: [{ ...row('tt1'), user_id: 'account-id', d: row('tt1', { email: 'maya@example.test' }, { timesWatched: 1 }) }] })
     expect(JSON.stringify(found)).not.toMatch(/maya|PRIVATE|account-id/)

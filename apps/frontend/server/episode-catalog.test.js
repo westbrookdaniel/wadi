@@ -26,6 +26,11 @@ test('episode catalog refresh, outage fallback, provider removal and profile iso
   const library=await request('/api/episode-library');assert.equal(library.items.length,1);assert.equal(library.items[0].media_id,'show');
   assert.equal((await request('/api/episode-library?listId=someone-elses-list')).items.length,0);
   await request('/api/episode-library?listId=one&listId=two','GET',undefined,400);
+  // A big library brought over from elsewhere does not push out the shows someone is watching.
+  await db.run("INSERT INTO list_items(id,list_id,user_id,profile_id,media_type,media_id,title,created_at) SELECT 'old'||n,list_id,user_id,profile_id,'series','a'||lpad(n::text,3,'0'),'Old',to_char(date '2020-01-01'+n,'YYYY-MM-DD\"T\"00:00:00.000\"Z\"') FROM list_items,generate_series(1,60) n WHERE media_id='show'");
+  await request('/api/watch-state','PUT',{media_type:'series',media_id:'a001',video_id:'x',watched:true});
+  const many=await request('/api/episode-library');assert.deepEqual([many.items.length,many.truncated,...many.items.slice(0,3).map(item=>item.media_id)],[50,true,'a001','show','a060']);
+  await db.run("DELETE FROM list_items WHERE id LIKE 'old%'");
   const a=await request('/api/addons/install','POST',{url:upstream+'/a/manifest.json'},201);
   await request('/api/addons/install','POST',{url:upstream+'/b/manifest.json'},201);
   const first=await request('/api/episodes/series/show');assert.equal(first.items.length,1);assert.deepEqual(first.items[0].videoIds,['a:1','b:1']);assert.equal(requests,2);

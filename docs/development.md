@@ -236,11 +236,11 @@ The file never leaves the browser. Only the chosen addons, titles and places are
 | Library (chosen profile) | Films and series, into Saved, with their dates | Titles removed in Stremio, and types or ids that no addon has details for |
 | Watch history (chosen profile) | Watched films and episodes, and places to continue | How many times something was watched, notification settings |
 
-- Something newer in Wadi is never overwritten, and nothing is marked unwatched.
+- Something newer in Wadi is never overwritten, and nothing is marked unwatched. A place that is in Continue Watching stays in it, and one removed since stays out.
 - Stremio keeps one date per title. Its watched episodes share that date, a second apart, so they stay in order.
-- The 20 latest places appear in Continue Watching. The others are stored as dismissed, and still resume from the title's page.
-- Stremio packs watched episodes into bits that only make sense beside the show's episode list. The list comes from the installed details addon and is kept in `episode_catalogs`. Without one, only the current episode comes over, and the result says "N of M".
-- Limits: a 64 MB file, 100 addons and 10,000 titles from it, 200 addons and 2,000 import requests an hour per account.
+- The 20 latest places appear in Continue Watching. The others are stored as dismissed on their own date, which is how For you knows that nobody turned them down. They still resume from the title's page.
+- Stremio packs watched episodes into bits that only make sense beside the show's episode list. The list comes from the installed details addon and is kept in `episode_catalogs`. Without one, only the current episode and the last seen one come over, and the result says "N of M".
+- Limits: a 64 MB file, 100 addons and 10,000 titles from it, the latest 5,000 seen episodes of a show, 200 addons and 2,000 import requests an hour per account.
 
 ## Stream addon refresh and failures
 

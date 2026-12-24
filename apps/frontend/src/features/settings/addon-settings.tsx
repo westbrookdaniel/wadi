@@ -38,9 +38,9 @@ function matches(addon: AddonRecord, search: string) {
 
 export function AddonSettings() {
   const query = useQuery(addonsQuery()), [importing, setImporting] = useState(false)
-  const importMenu = <ImportMenu onStremio={() => setImporting(true)} />
+  const importMenu = <Setting id="import-addons"><ImportMenu onStremio={() => setImporting(true)} /></Setting>
   return <>
-    <PageHeader title="Addons" action={<Setting id="import-addons">{importMenu}</Setting>} />
+    <PageHeader title="Addons" action={query.data?.length === 0 ? null : importMenu} />
     <AddAddon />
     {query.data ? <InstalledAddons addons={query.data} importMenu={importMenu} /> : query.isError ? <LoadError onRetry={() => void query.refetch()}>Couldn’t load your addons.</LoadError> : <SettingsLoading rows={4} />}
     <ImportDialog open={importing} onClose={() => setImporting(false)} />
@@ -69,11 +69,10 @@ function AddAddon() {
       setInvalid(!valid); setPreview(null); look.reset(); install.reset()
       if (valid) look.mutate(url.trim())
     }}>
-      <Input type="url" aria-label="Addon link" placeholder="Paste an addon link" value={url} aria-invalid={error ? true : undefined} aria-describedby="addon-help" onChange={event => { setUrl(event.target.value); setInvalid(false); setPreview(null) }} className="h-12 flex-1 rounded-[13px] border-transparent bg-muted px-4 md:text-[15px]" />
+      <Input type="url" aria-label="Addon link" placeholder="Paste an addon link" value={url} aria-invalid={error ? true : undefined} aria-describedby={error ? 'addon-error' : undefined} onChange={event => { setUrl(event.target.value); setInvalid(false); setPreview(null) }} className="h-12 flex-1 rounded-[13px] border-transparent bg-muted px-4 md:text-[15px]" />
       <Button type="submit" className="h-12 rounded-[13px] px-5" disabled={look.isPending}>{look.isPending ? 'Checking…' : 'Add'}</Button>
     </form>
-    <p id="addon-help" className="pt-2.5 text-sm text-muted-foreground">Works with Stremio addons. Everyone on this account shares them. What you get depends on the addon.</p>
-    {error ? <p role="alert" className="pt-2 text-sm text-destructive">{error}</p> : null}
+    {error ? <p id="addon-error" role="alert" className="pt-2 text-sm text-destructive">{error}</p> : null}
     {preview ? <div role="group" aria-label="Addon to add" className="mt-4 grid gap-3 rounded-2xl border border-border p-5">
       <div className="flex min-w-0 items-center gap-3.5"><AddonAvatar manifest={preview.manifest} sourceUrl={preview.source_url} fallback={preview.manifest.name ?? preview.source_url} className={avatar} /><div className="min-w-0"><p className="font-medium [overflow-wrap:anywhere]">{preview.manifest.name ?? preview.source_url}</p><p className="text-[13px] text-muted-foreground">{offers(preview.manifest)}</p></div></div>
       <AddonFacts manifest={preview.manifest} source={preview.source_url} />
@@ -111,7 +110,7 @@ function InstalledAddons({ addons, importMenu }: { addons: AddonRecord[]; import
   const reorder = (next: string[]) => change('order', () => next)
   const name = asking?.addon.manifest.name ?? asking?.addon.source_url
 
-  if (!addons.length) return <Setting id="installed-addons" aria-label="Your addons" className="rounded-2xl bg-muted/60 px-6 py-10 text-center"><p className="font-medium">No addons yet</p><p className="mx-auto max-w-sm pt-1 text-sm text-muted-foreground">Addons bring in catalogs, details, sources and subtitles. Paste a link above to add your first one.</p><div className="pt-5">{importMenu}</div></Setting>
+  if (!addons.length) return <Setting id="installed-addons" aria-label="Your addons" className="rounded-2xl bg-muted/60 px-6 py-10 text-center"><p className="font-medium">No addons yet</p><div className="pt-5">{importMenu}</div></Setting>
   return <Section id="installed-addons">
     {addons.length > 5 ? <div data-setting="search-addons" className="pb-3"><Input type="search" aria-label="Search your addons" placeholder="Search your addons" value={search} onChange={event => setSearch(event.target.value)} className="h-11 rounded-xl border-transparent bg-muted px-4" /></div> : null}
     <div className="border-y border-border">
@@ -120,7 +119,6 @@ function InstalledAddons({ addons, importMenu }: { addons: AddonRecord[]; import
       </SortableList>
       {shown.length ? null : <p className="py-8 text-center text-muted-foreground">No addons match “{search.trim()}”.</p>}
     </div>
-    <p className="pt-3 text-sm text-muted-foreground">{needle ? 'Clear the search to change the order.' : 'The order decides whose catalogs and sources come first.'}</p>
     <Dialog open={asking !== null} onOpenChange={open => { if (!open && !remove.isPending) setAsking(null) }}>
       <ReturnFocusDialogContent className="sm:max-w-lg">{asking?.kind === 'details' ? <>
         <DialogHeader><DialogTitle className="[overflow-wrap:anywhere]">{name}</DialogTitle><DialogDescription>{offers(asking.addon.manifest)}</DialogDescription></DialogHeader>

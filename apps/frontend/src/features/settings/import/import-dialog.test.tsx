@@ -17,7 +17,9 @@ const file = (value: unknown = contents, name = 'stremioExport.json') => new Fil
 async function start(scene?: string) {
   const app = createSettingsApp(request, scene)
   await app.open('/settings/addons')
-  await userEvent.click((await screen.findAllByRole('button', { name: 'Import from' })).at(-1)!)
+  await screen.findByText(scene === 'empty' ? 'No addons yet' : 'Film Shelf')
+  // Only one at a time, in the empty box while there are no addons.
+  await userEvent.click(screen.getByRole('button', { name: 'Import from' }))
   await userEvent.click(await screen.findByRole(document.querySelector('[role=menu]') ? 'menuitem' : 'button', { name: 'Stremio' }))
   return { app, dialog: await screen.findByRole('dialog', { name: 'Import from Stremio' }) }
 }
@@ -108,7 +110,8 @@ describe('Import from Stremio', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Import' }))
     await waitFor(() => expect(app.api.state.addons).toHaveLength(2))
     await waitFor(() => expect(screen.queryByText('No addons yet')).toBeNull())
-    expect(within(dialog).getByRole('button', { name: 'Done' })).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Import from' })).toHaveFocus())
   })
 
   it('works on a phone, and outside the app on the desktop', async () => {

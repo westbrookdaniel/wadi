@@ -26,7 +26,10 @@ export function ImportDialog({ open, onClose }: { open: boolean; onClose: () => 
   const phone = useIsPhone(), [busy, setBusy] = useState(false)
   // A stray click must not stop an import. The close button does.
   return <Dialog open={open} onOpenChange={next => { if (!next) onClose() }}>
-    <ReturnFocusDialogContent sheet={phone} showCloseButton aria-describedby={undefined} onOpenAutoFocus={event => { event.preventDefault(); (event.currentTarget as HTMLElement).focus() }} onInteractOutside={event => { if (busy) event.preventDefault() }} className={cn('grid-cols-[minmax(0,1fr)] gap-4 text-base *:data-[slot=dialog-close]:top-6 *:data-[slot=dialog-close]:right-5', phone ? '*:data-[slot=dialog-close]:top-10' : 'rounded-[22px] sm:max-w-[520px]')}>
+    <ReturnFocusDialogContent sheet={phone} showCloseButton aria-describedby={undefined} onOpenAutoFocus={event => { event.preventDefault(); (event.currentTarget as HTMLElement).focus() }}
+      // The box it was opened from goes when the first addons arrive. The same button is then at the top.
+      onCloseAutoFocus={event => { event.preventDefault(); document.querySelector<HTMLElement>('[data-setting="import-addons"] button')?.focus() }}
+      onInteractOutside={event => { if (busy) event.preventDefault() }} className={cn('grid-cols-[minmax(0,1fr)] gap-4 text-base *:data-[slot=dialog-close]:top-6 *:data-[slot=dialog-close]:right-5', phone ? '*:data-[slot=dialog-close]:top-10' : 'rounded-[22px] sm:max-w-[520px]')}>
       <DialogTitle className="flex items-center gap-3 pr-8 text-[22px] font-semibold tracking-[-0.025em]"><StremioTile />Import from Stremio</DialogTitle>
       <StremioImport phone={phone} onBusy={setBusy} onClose={onClose} />
     </ReturnFocusDialogContent>
@@ -112,8 +115,8 @@ function Guide({ phone, onRead }: { phone: boolean; onRead: (found: StremioExpor
   return <>
     <ol className="m-0 list-none p-0">
       <Step number={1} label="Open Stremio’s settings"><Button asChild variant="secondary" className="h-[38px] rounded-[10px] px-3.5"><a href={STREMIO_SETTINGS} target="_blank" rel="noreferrer" aria-label="Open Stremio’s settings" onClick={event => { const desktop = desktopBridge(); if (desktop) { event.preventDefault(); void desktop.openExternal(STREMIO_SETTINGS) } }}>Open</a></Button></Step>
-      {/* What the button to look for looks like. It is not one. */}
-      <Step number={2} label="Export user data"><span aria-hidden="true" className="pointer-events-none grid h-[38px] place-items-center rounded-[10px] bg-[#7b5bf5]/20 px-3.5 text-sm font-medium text-[#5a3bd6] select-none dark:text-[#cbbcff]">Export</span></Step>
+      {/* A small picture of the row to look for in Stremio. */}
+      <Step number={2} label="Export user data"><span aria-hidden="true" className="pointer-events-none flex h-8 items-center gap-2 rounded-md border border-border pr-1.5 pl-2 select-none"><span className="grid gap-1 *:h-[3px] *:rounded-full *:bg-foreground/20"><span className="w-7" /><span className="w-4" /></span><span className="rounded-[4px] bg-[#7b5bf5] px-1.5 text-[9px] leading-4 font-semibold text-white">Export</span></span></Step>
     </ol>
     {phone ? <><label className={cn(wideButton, 'grid cursor-pointer place-items-center bg-primary text-primary-foreground has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring', reading && 'opacity-60')}>{input}{reading ? <LoaderCircle className="animate-spin" aria-label="Reading" /> : 'Choose the file'}</label>{error}</>
       : <label data-over={over || undefined} className="grid min-h-[148px] cursor-pointer place-items-center content-center gap-2.5 rounded-2xl border-2 border-dashed border-foreground/20 p-4 text-center font-medium transition-colors has-focus-visible:border-ring hover:border-foreground/35 data-over:border-primary data-over:bg-primary/10">
@@ -145,7 +148,7 @@ function Review({ found, onImport }: { found: StremioExport; onImport: (plan: St
     </ul>
     <div className="relative -mt-2 flex items-center gap-3 rounded-lg border-t border-border px-1 pt-4 pb-1 font-medium focus-within:outline-2 focus-within:outline-ring">
       <span aria-hidden="true">For</span>
-      {profile ? <><ProfileAvatar name={profile.name} avatarKey={profile.avatar_key} themeColor={profile.theme_color} className="size-7 border-0 text-sm shadow-none" /><span aria-hidden="true" className="min-w-0 flex-1 truncate">{profile.name}</span></> : null}
+      {profile ? <><ProfileAvatar name={profile.name} avatarKey={profile.avatar_key} themeColor={profile.theme_color} className="size-7 border-0 text-sm shadow-none" /><span aria-hidden={profiles.length > 1} className="min-w-0 flex-1 truncate">{profile.name}</span></> : null}
       {profiles.length > 1 ? <><ChevronDown className="size-5 text-muted-foreground" aria-hidden="true" />
         <select aria-label="For" value={profile?.id} onChange={event => setChosen(event.target.value)} className="absolute inset-0 size-full cursor-pointer appearance-none text-base opacity-0">{profiles.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</select></> : null}
     </div>

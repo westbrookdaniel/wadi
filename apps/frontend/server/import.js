@@ -9,15 +9,19 @@ import { readWatched, watchedEpisodes } from './stremio-watched.js';
 
 /** Episode lists asked for at once, and when to stop starting new ones. Each takes at most ten seconds, and a request has thirty. */
 const LISTS_AT_ONCE = 4, LISTS_MS = 12000;
+/** The latest seen episodes of one show. Twelve endless ones in a request must not take all its time. */
+const MAX_SEEN = 5000;
 // Postgres stores neither.
 const text = max => z.string().trim().min(1).max(max).refine(value => value.isWellFormed() && !value.includes('\0'));
+// The index of what was watched holds two of these, and a row of it has to stay under 2,700 bytes.
+const identity = text(512).refine(value => Buffer.byteLength(value) <= 1000);
 const date = z.iso.datetime().transform(value => new Date(Math.min(Date.parse(value), Date.now())).toISOString());
 const seconds = z.number().int().nonnegative().max(1_000_000);
 const poster = text(2048).refine(value => /^https:\/\/[^\s]+$/.test(value) && URL.canParse(value));
-const addonsInput = z.object({ urls: z.array(z.string().trim().min(1).max(16384)).min(1).max(6) }).strict();
-const libraryInput = z.object({ items: z.array(z.object({ type: z.enum(['movie', 'series', 'tv']), id: text(512), name: text(512), poster: poster.optional(), year: text(100).optional(), at: date }).strict()).min(1).max(500) }).strict();
+const addonsInput = z.object({ urls: z.array(text(16384)).min(1).max(6) }).strict();
+const libraryInput = z.object({ items: z.array(z.object({ type: z.enum(['movie', 'series', 'tv']), id: identity, name: text(512), poster: poster.optional(), year: text(100).optional(), at: date }).strict()).min(1).max(500) }).strict();
 const historyInput = z.object({
-  items: z.array(z.object({ type: z.enum(['movie', 'series']), id: text(512), at: date, /** What it was left at. */ video: text(512).optional(), position: seconds, duration: seconds.min(1).optional(), watched: z.boolean(),
+  items: z.array(z.object({ type: z.enum(['movie', 'series']), id: identity, at: date, /** What it was left at. */ video: identity.optional(), position: seconds, duration: seconds.min(1).optional(), watched: z.boolean(),
     /** Stremio's list of seen episodes. */ seen: text(8192).optional(), /** Not in Continue Watching. */ hidden: z.boolean() }).strict()).min(1).max(500).refine(items => items.filter(item => item.seen).length <= 12),
   /** Whether addons may be asked for episode lists that are not known yet. */
   ask: z.boolean(),
@@ -69,7 +73,7 @@ export function addImportRoutes(app, { db, titles, userAddons, savedList, readMa
       if (!ids.length) return;
       for (const row of await db.all("SELECT media_id,episodes_json FROM episode_catalogs WHERE user_id=? AND media_type='series' AND media_id=ANY(?::text[])", user.id, ids)) {
         const episodes = found.has(row.media_id) ? null : watchedEpisodes(shows.get(row.media_id), JSON.parse(row.episodes_json));
-        if (episodes) found.set(row.media_id, episodes);
+        if (episodes) found.set(row.media_id, episodes.slice(-MAX_SEEN));
       }
     };
     await match([...shows.keys()]);
@@ -79,28 +83,31 @@ export function addImportRoutes(app, { db, titles, userAddons, savedList, readMa
       await gently(unknown.map(id => () => titles.lookup(user, addons, 'series', id)), Date.now() + LISTS_MS, LISTS_AT_ONCE);
       await match(unknown);
     }
-    return { found, missed: [...shows.keys()].filter(id => !found.has(id)).length };
+    return { found, shows, missed: [...shows.keys()].filter(id => !found.has(id)).length };
   }
 
   app.post('/api/import/history', async (req, res) => {
     await admit(req, res);
     const { items, ask } = historyInput.parse(req.body);
-    const { found, missed } = await seenEpisodes(req.user, items, ask);
-    const rows = new Map(), add = row => rows.set(JSON.stringify([row.type, row.id, row.video]), { key: randomUUID(), ...row });
+    const { found, shows, missed } = await seenEpisodes(req.user, items, ask);
+    const rows = new Map(), add = row => { if (row.video === null || identity.safeParse(row.video).success) rows.set(JSON.stringify([row.type, row.id, row.video]), { key: randomUUID(), ...row }); };
     for (const { type, id, at, video = null, position, duration = null, watched, hidden } of items) {
-      const seen = type === 'series' ? found.get(id) : undefined;
+      // Without an episode list, the one the bits are counted from is still known to be seen.
+      const bits = type === 'series' ? shows.get(id) : undefined, known = bits && found.get(id), seen = known ?? (bits && [bits.anchor]);
       // Only the last one has a date. The others go a second apart, so they keep their order.
       seen?.forEach((episode, index) => add({ type, id, video: episode, watched: 1, position: 0, duration: null, at: new Date(Date.parse(at) - (seen.length - 1 - index) * 1000).toISOString(), hidden: false }));
-      const done = seen ? seen.includes(video) : watched;
+      const done = known ? known.includes(video) : watched || bits?.anchor === video;
       if (done || position) add({ type, id, video, watched: Number(done), position, duration, at, hidden });
     }
-    // A place is hidden too when this profile has since watched something else of the same title.
+    // A place is hidden too when this profile has since watched something else of the same title. One that is in
+    // Continue Watching stays there, and one put away since stays away.
     if (rows.size) await db.run(`INSERT INTO watch_states AS w (id,user_id,profile_id,media_type,media_id,video_id,watched,position_seconds,duration_seconds,created_at,updated_at,dismissed_at)
       SELECT t.key,?,?,t.type,t.id,t.video,t.watched,t.position,t.duration,t.at,t.at,CASE WHEN t.watched=0 AND (t.hidden OR EXISTS
         (SELECT 1 FROM watch_states o WHERE o.user_id=? AND o.profile_id=? AND o.media_type=t.type AND o.media_id=t.id AND o.updated_at>t.at AND (o.watched=1 OR o.position_seconds>0))) THEN t.at END
       FROM json_to_recordset(?::json) AS t(key text,type text,id text,video text,watched int,position int,duration int,at text,hidden boolean)
       ON CONFLICT(user_id,profile_id,media_type,media_id,COALESCE(video_id,'')) DO UPDATE SET watched=GREATEST(w.watched,excluded.watched),position_seconds=COALESCE(NULLIF(excluded.position_seconds,0),w.position_seconds),
-        duration_seconds=COALESCE(excluded.duration_seconds,w.duration_seconds),updated_at=excluded.updated_at,dismissed_at=excluded.dismissed_at WHERE excluded.updated_at>w.updated_at`,
+        duration_seconds=COALESCE(excluded.duration_seconds,w.duration_seconds),updated_at=excluded.updated_at,
+        dismissed_at=CASE WHEN w.dismissed_at>excluded.updated_at OR (w.dismissed_at IS NULL AND w.watched=0 AND w.position_seconds>0) THEN w.dismissed_at ELSE excluded.dismissed_at END WHERE excluded.updated_at>w.updated_at`,
       req.user.id, req.user.profile_id, req.user.id, req.user.profile_id, JSON.stringify([...rows.values()]));
     res.json({ missed });
   });

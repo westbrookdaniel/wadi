@@ -8,7 +8,7 @@ const MAX_BYTES = 4096;
 /** Null when it cannot be read, or says nothing was seen. */
 export function readWatched(value) {
   const parts = value.split(':'), packed = parts.pop(), length = Number(parts.pop()), anchor = parts.join(':');
-  if (!anchor || !Number.isInteger(length) || length < 1 || length > MAX_BYTES * 8) return null;
+  if (!anchor || anchor === 'undefined' || !Number.isInteger(length) || length < 1 || length > MAX_BYTES * 8) return null;
   try {
     const bits = inflateSync(Buffer.from(packed, 'base64'), { maxOutputLength: MAX_BYTES });
     return bits.some(Boolean) ? { anchor, length, bits } : null;
@@ -24,7 +24,8 @@ const place = ({ season, episode, released }) => [...season === null || episode 
  * added anywhere since, so the bits are counted from that one.
  */
 export function watchedEpisodes({ anchor, length, bits }, episodes) {
-  const ids = episodes.map(episode => ({ id: episode.id, at: place(episode) }))
+  // An episode listed twice has one bit, where it came first.
+  const met = new Set(), ids = episodes.filter(({ id }) => !met.has(id) && met.add(id)).map(episode => ({ id: episode.id, at: place(episode) }))
     .sort((a, b) => order(a.at[0], b.at[0]) || order(a.at[1], b.at[1]) || order(a.at[2], b.at[2])).map(({ id }) => id);
   const found = ids.indexOf(anchor);
   if (found < 0) return null;

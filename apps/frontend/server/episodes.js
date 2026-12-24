@@ -77,7 +77,9 @@ export function addEpisodeRoutes(app, { db, userAddons, fetchMetadata, clock = D
     if (!parsed.success) return res.status(400).json({ error: 'Invalid list ID' });
     const params = [req.user.id, req.user.profile_id];
     if (parsed.data) params.push(parsed.data);
-    const rows = await db.all(`SELECT DISTINCT ON (media_id) media_id,title,poster FROM list_items WHERE user_id=? AND profile_id=? AND media_type='series' ${parsed.data ? 'AND list_id=?' : ''} ORDER BY media_id,created_at DESC LIMIT 51`, ...params);
+    // Of a big library, the shows watched or saved last.
+    const rows = await db.all(`SELECT media_id,title,poster FROM (SELECT DISTINCT ON (media_id) media_id,title,poster,created_at FROM list_items WHERE user_id=? AND profile_id=? AND media_type='series' ${parsed.data ? 'AND list_id=?' : ''} ORDER BY media_id,created_at DESC) saved
+      ORDER BY GREATEST(created_at,(SELECT max(updated_at) FROM watch_states w WHERE w.user_id=? AND w.profile_id=? AND w.media_type='series' AND w.media_id=saved.media_id)) DESC,media_id LIMIT 51`, ...params, req.user.id, req.user.profile_id);
     const shows = rows.slice(0,50);
     res.json({ items: req.query.releases === '1' ? await withReleases(req, shows) : shows, truncated: rows.length > 50 });
   });

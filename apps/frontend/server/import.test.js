@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { deflateSync } from 'node:zlib';
+import { library } from './library.js';
 import { createApp } from './main.js';
 import { testDatabase } from './test-database.js';
 
@@ -21,7 +22,7 @@ async function setUp(t) {
     if (req.url.includes('/down/')) return res.writeHead(503).end();
     if (req.url.includes('/odd/')) return json({ hello: 'there' });
     const meta = /\/meta\/series\/([^/]+)\.json$/.exec(req.url);
-    if (meta?.[1] === 'tt404') return json({});
+    if (meta?.[1].startsWith('tt404')) return json({});
     if (meta) return json({ meta: { id: meta[1], type: 'series', name: `Show ${meta[1]}`, videos: Array.from({ length: 10 }, (_, index) => ({ id: `${meta[1]}:1:${index + 1}`, season: 1, episode: index + 1, title: `Part ${index + 1}` })) } });
     const details = req.url.includes('details');
     json({ id: 'test.maple', name: 'Maple', version: '1.0.0', resources: [details ? 'meta' : 'stream'], types: ['movie', 'series'], idPrefixes: ['tt'], catalogs: [] });
@@ -114,7 +115,7 @@ test('someone else’s profile, and anything unexpected, is refused', async t =>
     assert.equal((await call('POST', `/api/import/${part}`, body, { profile: 'other-a' })).status, 404);
     assert.equal((await call('POST', `/api/import/${part}`, { ...body, email: 'someone@example.test' })).status, 400, 'only what is needed');
     assert.equal((await call('POST', `/api/import/${part}`, { ...body, items: Array(501).fill(body.items[0]) })).status, 400);
-    for (const wrong of [{ id: '' }, { id: 'a\0b' }, { id: '\ud800' }, { type: 'other' }, { at: 'yesterday' }, { extra: 1 }]) assert.equal((await call('POST', `/api/import/${part}`, { ...body, items: [{ ...body.items[0], ...wrong }] })).status, 400, JSON.stringify(wrong));
+    for (const wrong of [{ id: '' }, { id: 'a\0b' }, { id: '\ud800' }, { id: '漢'.repeat(400) }, { type: 'other' }, { at: 'yesterday' }, { extra: 1 }]) assert.equal((await call('POST', `/api/import/${part}`, { ...body, items: [{ ...body.items[0], ...wrong }] })).status, 400, JSON.stringify(wrong));
   }
   for (const poster of ['javascript:alert(1)', 'http://art.example.test/1.jpg', 'https://']) assert.equal((await call('POST', '/api/import/library', { items: [{ ...saved, poster }] })).status, 400);
   for (const wrong of [{ position: -1 }, { position: 1.5 }, { position: 1e12 }, { seen: 'x'.repeat(8193) }]) assert.equal((await call('POST', '/api/import/history', { items: [film('tt1', wrong)], ask: true })).status, 400);
@@ -130,15 +131,19 @@ test('films, places and the episodes of a show', async t => {
     show('tt5', { position: 700, duration: 1500, seen: pack('tt5:1:1', 1, [0]) }),
     show('tt6', { video: 'tt6:1:5', position: 1, seen: pack('tt6:1:4', 4, [0, 1, 3]) }),
     show('tt404', { watched: true, position: 1400, duration: 1500, seen: pack('tt404:1:2', 2, [0, 1]) }),
+    // Nobody has this list either, but the last episode seen is written out.
+    show('tt4040', { video: 'tt4040:4:1', position: 90, duration: 1500, seen: pack('tt4040:3:9', 30, [3, 29]) }),
     show('tt8', { position: 30, seen: 'not:1:readable' }),
   ];
-  assert.deepEqual(await history(items), { missed: 1 });
+  assert.deepEqual(await history(items), { missed: 2 });
   const at = '2025-03-01T20:00:00.000Z', before = second => `2025-03-01T19:59:${second}.000Z`;
   const expected = [
     { id: 'tt1', video: null, watched: 1, position: 0, duration: null, at, hidden: null },
     { id: 'tt2', video: null, watched: 0, position: 1800, duration: 6000, at, hidden: null },
     { id: 'tt3', video: null, watched: 0, position: 60, duration: 6000, at, hidden: at },
     { id: 'tt404', video: 'tt404:1:2', watched: 1, position: 1400, duration: 1500, at, hidden: null },
+    { id: 'tt4040', video: 'tt4040:3:9', watched: 1, position: 0, duration: null, at, hidden: null },
+    { id: 'tt4040', video: 'tt4040:4:1', watched: 0, position: 90, duration: 1500, at, hidden: null },
     { id: 'tt5', video: 'tt5:1:1', watched: 1, position: 0, duration: null, at, hidden: null },
     { id: 'tt5', video: 'tt5:1:2', watched: 0, position: 700, duration: 1500, at, hidden: null },
     { id: 'tt6', video: 'tt6:1:1', watched: 1, position: 0, duration: null, at: before(58), hidden: null },
@@ -148,15 +153,15 @@ test('films, places and the episodes of a show', async t => {
     { id: 'tt8', video: 'tt8:1:2', watched: 0, position: 30, duration: null, at, hidden: null },
   ];
   assert.deepEqual(await states(), expected);
-  assert.deepEqual((await call('GET', '/api/continue-watching')).body.items.map(item => item.media_id).sort(), ['tt2', 'tt5', 'tt6', 'tt8']);
+  assert.deepEqual((await call('GET', '/api/continue-watching')).body.items.map(item => item.media_id).sort(), ['tt2', 'tt4040', 'tt5', 'tt6', 'tt8']);
   assert.deepEqual((await call('GET', '/api/episodes/series/tt6')).body.items.filter(item => item.watched).map(item => item.id), ['tt6:1:1', 'tt6:1:2', 'tt6:1:4']);
 
   const looked = asked.filter(path => path.includes('/meta/')).length;
   await history(items); await history([...items, ...items].filter(item => !item.seen));
   assert.deepEqual(await states(), expected, 'again');
-  assert.equal(asked.filter(path => path.includes('/meta/')).length, looked + 1, 'only the list that is still missing is asked for');
+  assert.equal(asked.filter(path => path.includes('/meta/')).length, looked + 2, 'only the lists that are still missing are asked for');
   await history(items, { body: { ask: false } });
-  assert.equal(asked.filter(path => path.includes('/meta/')).length, looked + 1);
+  assert.equal(asked.filter(path => path.includes('/meta/')).length, looked + 2);
   assert.deepEqual(await states('u-b'), []);
 });
 
@@ -175,6 +180,20 @@ test('nothing newer in Wadi changes, and nothing seen becomes unseen', async t =
     { id: 'tt5', video: 'tt5:1:1', watched: 0, position: 500, at: old, hidden: null },
     { id: 'tt5', video: 'tt5:1:2', watched: 0, position: 100, at, hidden: null },
   ]);
+});
+
+test('Continue Watching is the viewer’s own to clear, and old places are no dislike', async t => {
+  const { db, history, states, call } = await setUp(t);
+  const old = '2024-01-01T00:00:00.000Z', at = '2025-03-01T20:00:00.000Z', later = '2025-06-01T00:00:00.000Z';
+  const put = (id, position, when, hidden) => db.run("INSERT INTO watch_states(id,user_id,profile_id,media_type,media_id,watched,position_seconds,duration_seconds,updated_at,dismissed_at) VALUES(?,'u','u-a','movie',?,0,?,6000,?,?)", id, id, position, when, hidden);
+  await put('tt1', 500, old, later); await put('tt2', 500, old, null);
+  await history([film('tt1', { position: 900 }), film('tt2', { position: 900, hidden: true }), film('tt3', { position: 60, duration: 6000, hidden: true })]);
+  assert.deepEqual((await states()).map(({ id, position, hidden }) => [id, position, hidden]), [['tt1', 900, later], ['tt2', 900, null], ['tt3', 60, at]], 'removed since, still there, and never shown');
+  const facts = ['tt1', 'tt3'].map(id => ({ facts: { id, type: 'movie', name: id, genres: ['drama'], cast: [], directors: [] } }));
+  const learn = async () => { const { signals, seen } = await library({ db, userAddons: async () => [] }).history({ id: 'u', profile_id: 'u-a' }, { day: '2026-01-01', offered: facts, deadline: Date.now() + 1000 }); return [signals.map(item => [item.facts.id, item.signal]), seen.has('movie:tt3')]; };
+  assert.deepEqual(await learn(), [[['tt1', 'removed']], true], 'it is still known, so it is not suggested');
+  await call('PUT', '/api/watch-progress', { media_type: 'movie', media_id: 'tt3', position_seconds: 90, duration_seconds: 6000 });
+  assert.equal((await states()).find(row => row.id === 'tt3').hidden, null, 'and it is back once played');
 });
 
 test('there is a limit to how often', async t => {
