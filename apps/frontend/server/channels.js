@@ -11,10 +11,11 @@ import { readyChannels } from './ready-channels.js';
 import { fillSchedule, keepUntilNow, pruneSchedule, retime, shiftSchedule } from './schedule.js';
 
 const HOUR = 3600, DAY = 24 * HOUR;
-const MAX_CHANNELS = 30, MAX_TITLES = 50, MAX_MIXES = 4;
+export const MAX_CHANNELS = 30;
+const MAX_TITLES = 50, MAX_MIXES = 4;
 /** How far ahead to plan, topped up a day before that is used up. A channel that waits is saved every few seconds while it plays, and its time only passes then. */
 const aheadOf = config => config.mode === 'waits' ? 2 * DAY : 7 * DAY;
-const COLOURS = ['amber', 'green', 'blue', 'coral', 'violet', 'pink', 'teal'];
+export const channelColours = ['amber', 'green', 'blue', 'coral', 'violet', 'pink', 'teal'];
 const FOR_YOU = 'for-you';
 /** Ready channels beside For You. */
 const READY = 3;
@@ -28,7 +29,7 @@ const sourceSchema = z.union([
   titleSchema.extend({ seasons: z.array(z.number().int().min(0).max(999)).max(100).optional() }),
 ]);
 const orderSchema = z.enum(['shuffle', 'inOrder', 'upTo']);
-const configSchema = z.object({
+export const channelConfigSchema = z.object({
   sources: z.array(z.union([mixSourceSchema, sourceSchema])).min(1).max(MAX_TITLES).refine(sources => sources.filter(source => source.mix).length <= MAX_MIXES, `A channel can have up to ${MAX_MIXES} mixes`),
   order: orderSchema.default('shuffle'),
   mode: z.enum(['going', 'waits']).default('going'),
@@ -38,7 +39,7 @@ const configSchema = z.object({
     start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), count: z.number().int().min(1).max(12), order: orderSchema,
   })).max(20).refine(slots => new Set(slots.map(slot => slot.id)).size === slots.length).default([]),
 });
-const channelSchema = configSchema.extend({ name: text(40), number: z.number().int().min(1).max(999), colour: z.enum(COLOURS), seed: text(64).optional() });
+const channelSchema = channelConfigSchema.extend({ name: text(40), number: z.number().int().min(1).max(999), colour: z.enum(channelColours), seed: text(64).optional() });
 const configOf = value => { const { sources, order, mode, timeZone, slots } = value; return { sources, order, mode, timeZone, slots }; };
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
@@ -236,7 +237,7 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
         const row = extras.find(item => item.ready_key === key);
         if (row) { await tx.run('UPDATE channels SET config_json=?,updated_at=? WHERE id=?', JSON.stringify({ ...JSON.parse(row.config_json), sources }), now, row.id); continue; }
         // Its own colour, or the least used one. Amber is For You's.
-        const own = COLOURS.slice(1).reduce((best, item) => uses(item) < uses(best) ? item : best, colour);
+        const own = channelColours.slice(1).reduce((best, item) => uses(item) < uses(best) ? item : best, colour);
         colours.push(own);
         await insert(tx, taken, key, name, own, sources, now);
       }
@@ -296,7 +297,7 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
 
   /** The editor's Tonight list and week, for a channel that may not be saved yet. */
   app.post('/api/channels/preview', async (req, res) => {
-    const { id, seed, ...input } = z.object({ id: text(64).optional(), seed: text(64) }).and(configSchema).parse(req.body), limits = { deadline: Date.now() + budgetMs, budget: { lookups: 10 } };
+    const { id, seed, ...input } = z.object({ id: text(64).optional(), seed: text(64) }).and(channelConfigSchema).parse(req.body), limits = { deadline: Date.now() + budgetMs, budget: { lookups: 10 } };
     const existing = id ? await own(req.user, id) : null, { config, pending: finding } = await mixes.settle(req.user, configOf(input), existing?.config, limits);
     const { lanes, resolved, pending } = await lanesOf(req.user, config, limits);
     const next = plan(existing?.record ?? null, config, lanes, seed);
@@ -367,7 +368,7 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
     await checkRoom(db, req.user);
     const now = new Date(clock()).toISOString();
     if (channel.ready_key !== FOR_YOU) {
-      const zone = configSchema.shape.timeZone.catch('UTC').parse(req.body?.timeZone);
+      const zone = channelConfigSchema.shape.timeZone.catch('UTC').parse(req.body?.timeZone);
       // The rules that filled it come along, so it can be adjusted and goes on getting new titles.
       const mix = mixSchema.parse(readyMix(channel.ready_key)), sources = [{ list: `mix:${randomUUID()}`, name: mixName(mix), mix, titles: channel.config.sources.map(toTitle), at: now }];
       await db.run("UPDATE channels SET kind='own',config_json=?,updated_at=? WHERE id=?", JSON.stringify({ ...channel.config, sources, timeZone: zone }), now, channel.id);
@@ -377,7 +378,7 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
     const names = channel.record?.names ?? {}, sources = [...new Set(channel.record?.schedule.items.map(item => item.key))].flatMap(key => names[key] ? [names[key]] : []);
     if (!sources.length) fail(400, 'There is nothing on this channel to keep yet');
     const id = randomUUID(), taken = new Set((await all(req.user, true)).map(item => item.number));
-    await db.run("INSERT INTO channels(id,user_id,profile_id,kind,number,name,colour,config_json,updated_at) VALUES(?,?,?,'own',?,'My picks','teal',?,?)", id, req.user.id, req.user.profile_id, freeNumber(taken), JSON.stringify(configOf(configSchema.parse({ sources, order: 'upTo', mode: 'waits' }))), now);
+    await db.run("INSERT INTO channels(id,user_id,profile_id,kind,number,name,colour,config_json,updated_at) VALUES(?,?,?,'own',?,'My picks','teal',?,?)", id, req.user.id, req.user.profile_id, freeNumber(taken), JSON.stringify(configOf(channelConfigSchema.parse({ sources, order: 'upTo', mode: 'waits' }))), now);
     res.status(201).json(view(await build(req.user, await own(req.user, id))));
   });
 

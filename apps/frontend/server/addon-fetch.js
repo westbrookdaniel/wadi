@@ -11,6 +11,12 @@ function publicAddress(address) {
   // Global unicast only; excludes loopback, link-local, ULA and mapped IPv4.
   return isIP(address) === 6 && /^[23][0-9a-f]{3}:/i.test(address);
 }
+/** Whether a link may be shown: on the web, and not into a home or this computer. Where its name leads is only known once it is asked for. */
+export function publicLink(value, allowPrivate = false) {
+  if (!URL.canParse(value)) return false;
+  const { protocol, username, password, hostname } = new URL(value), host = hostname.replace(/^\[|\]$/g, '');
+  return ['http:', 'https:'].includes(protocol) && !username && !password && (allowPrivate || (isIP(host) ? publicAddress(host) : !/(?:^|\.)(?:localhost|local)\.?$/.test(host)));
+}
 async function requestAddonJson(source, { allowPrivate = false, timeoutMs = 10000 } = {}) {
   let url = new URL(source);
   const deadline = AbortSignal.timeout(timeoutMs);

@@ -12,13 +12,16 @@ const LISTS_AT_ONCE = 4, LISTS_MS = 12000;
 /** The latest seen episodes of one show. Twelve endless ones in a request must not take all its time. */
 const MAX_SEEN = 5000;
 // Postgres stores neither.
-const text = max => z.string().trim().min(1).max(max).refine(value => value.isWellFormed() && !value.includes('\0'));
+const storable = value => value.isWellFormed() && !value.includes('\0');
+export const plain = max => z.string().max(max).refine(storable);
+export const text = max => z.string().trim().min(1).max(max).refine(storable);
 // The index of what was watched holds two of these, and a row of it has to stay under 2,700 bytes.
-const identity = text(512).refine(value => Buffer.byteLength(value) <= 1000);
-const date = z.iso.datetime().transform(value => new Date(Math.min(Date.parse(value), Date.now())).toISOString());
-const seconds = z.number().int().nonnegative().max(1_000_000);
+export const identity = text(512).refine(value => Buffer.byteLength(value) <= 1000);
+export const date = z.iso.datetime().transform(value => new Date(Math.min(Date.parse(value), Date.now())).toISOString());
+export const seconds = z.number().int().nonnegative().max(1_000_000);
 const poster = text(2048).refine(value => /^https:\/\/[^\s]+$/.test(value) && URL.canParse(value));
-const addonsInput = z.object({ urls: z.array(text(16384)).min(1).max(6) }).strict();
+// What was set up in Wadi rather than in the link comes with it from a Wadi download.
+const addonsInput = z.object({ urls: z.array(text(16384)).min(1).max(6), configs: z.array(z.record(z.string(), z.unknown()).nullable().refine(value => JSON.stringify(value).length <= 16384)).max(6).optional() }).strict();
 const libraryInput = z.object({ items: z.array(z.object({ type: z.enum(['movie', 'series', 'tv']), id: identity, name: text(512), poster: poster.optional(), year: text(100).optional(), at: date }).strict()).min(1).max(500) }).strict();
 const historyInput = z.object({
   items: z.array(z.object({ type: z.enum(['movie', 'series']), id: identity, at: date, /** What it was left at. */ video: identity.optional(), position: seconds, duration: seconds.min(1).optional(), watched: z.boolean(),
@@ -33,25 +36,25 @@ export function addImportRoutes(app, { db, titles, userAddons, savedList, readMa
 
   app.post('/api/import/addons', async (req, res) => {
     await admit(req, res);
-    const { urls } = addonsInput.parse(req.body);
+    const { urls, configs } = addonsInput.parse(req.body);
     const installed = (await userAddons(req)).map(addon => ({ url: addon.source_url, id: addon.manifest.id }));
     const read = await Promise.all(urls.map(async url => {
       if (hasAddon({ url }, installed)) return { url, status: 'already' };
       try { return { url, status: 'added', manifest: await readManifest(url) }; }
       catch (error) { return { url, status: 'failed', error: error instanceof z.ZodError || !error.status ? 'The addon sent an unexpected answer.' : error.message }; }
     }));
-    const items = read.map(({ url, manifest, ...item }) => {
+    const items = read.map(({ url, manifest, ...item }, index) => {
       if (!manifest) return item;
       if (hasAddon({ url, id: manifest.id }, installed)) return { status: 'already' };
       if (installed.length >= MAX_ADDONS) return { status: 'failed', error: `You can have up to ${MAX_ADDONS} addons.` };
       installed.push({ url, id: manifest.id });
-      return { ...item, row: { id: randomUUID(), url, transport: transport(url), manifest: JSON.stringify(manifest) } };
+      return { ...item, row: { id: randomUUID(), url, transport: transport(url), manifest: JSON.stringify(manifest), config: configs?.[index] ? JSON.stringify(configs[index]) : null } };
     });
     const rows = items.flatMap(({ row }) => row ?? []);
-    if (rows.length) await db.run(`INSERT INTO addons(id,user_id,source_url,transport,manifest_json,sort_order)
-      SELECT t.id,?,t.url,t.transport,t.manifest,(SELECT COALESCE(MAX(sort_order),-1) FROM addons WHERE user_id=?)+t.n::int
-      FROM unnest(?::text[],?::text[],?::text[],?::text[]) WITH ORDINALITY AS t(id,url,transport,manifest,n) ON CONFLICT DO NOTHING`,
-      req.user.id, req.user.id, ...['id', 'url', 'transport', 'manifest'].map(key => rows.map(row => row[key])));
+    if (rows.length) await db.run(`INSERT INTO addons(id,user_id,source_url,transport,manifest_json,config_json,sort_order)
+      SELECT t.id,?,t.url,t.transport,t.manifest,t.config,(SELECT COALESCE(MAX(sort_order),-1) FROM addons WHERE user_id=?)+t.n::int
+      FROM unnest(?::text[],?::text[],?::text[],?::text[],?::text[]) WITH ORDINALITY AS t(id,url,transport,manifest,config,n) ON CONFLICT DO NOTHING`,
+      req.user.id, req.user.id, ...['id', 'url', 'transport', 'manifest', 'config'].map(key => rows.map(row => row[key])));
     res.json({ items: items.map(({ status, error }) => ({ status, error })) });
   });
 
@@ -111,4 +114,5 @@ export function addImportRoutes(app, { db, titles, userAddons, savedList, readMa
       req.user.id, req.user.profile_id, req.user.id, req.user.profile_id, JSON.stringify([...rows.values()]));
     res.json({ missed });
   });
+  return { admit };
 }
