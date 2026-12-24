@@ -390,6 +390,8 @@ select {
 .player-viewport:has(.player-chrome[data-visible="false"]):not(:has(.player-chrome :focus-visible)),
 .player-viewport:has(.player-chrome[data-visible="false"]):not(:has(.player-chrome :focus-visible)) * { cursor: none !important; }
 
+/* What an open dialog leaves for the page's scrollbar is measured in the window's pixels. */
+html body[data-scroll-locked] { margin-right: calc(var(--removed-body-scroll-bar-size) / var(--zoom)) !important; }
 /* Radix works in the window's pixels, so what it places has to as well. Only what is inside is enlarged. */
 [data-radix-popper-content-wrapper] { zoom: calc(1 / var(--zoom)); }
 [data-radix-popper-content-wrapper] > * { zoom: var(--zoom); }
