@@ -25,6 +25,8 @@ export function AccountSettings() {
   const [dialog, setDialog] = useState<'password' | 'delete' | null>(null), [restoring, setRestoring] = useState(false), [passwordChanged, setPasswordChanged] = useState(false)
   const download = useMutation({ mutationFn: async () => {
     const data = await apiRequest('/api/account/export')
+    // One that stopped half way is no JSON. It must not become a file that looks whole.
+    if (!data || typeof data !== 'object') throw new Error('Incomplete download')
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
     const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'wadi-account.json'
     document.body.append(anchor); anchor.click(); anchor.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000)
@@ -42,7 +44,7 @@ export function AccountSettings() {
     <Profiles />
     <ConnectedApps />
     <Section title="Leaving">
-      <SettingRow id="download-data" help={download.isSuccess ? <span role="status">Download ready. Keep it private: it includes addon links, which can hold private keys.</span> : 'Includes addon links, which can hold private keys'} error={download.error ? 'Couldn’t prepare your data. Please try again.' : null}><ActionButton disabled={download.isPending} onClick={() => download.mutate()}>{download.isPending ? 'Preparing…' : 'Download'}</ActionButton><Setting id="restore-data"><ActionButton id={undefined} aria-label="Restore your data" aria-describedby={undefined} onClick={() => setRestoring(true)}>Restore</ActionButton></Setting></SettingRow>
+      <SettingRow id="download-data" stacked help={download.isSuccess ? <span role="status">Download ready. Keep it private: it includes addon links, which can hold private keys.</span> : 'Includes addon links, which can hold private keys'} error={download.error ? 'Couldn’t prepare your data. Please try again.' : null}><ActionButton disabled={download.isPending} onClick={() => download.mutate()}>{download.isPending ? 'Preparing…' : 'Download'}</ActionButton><Setting id="restore-data"><ActionButton id={undefined} aria-label="Restore your data" aria-describedby={undefined} onClick={() => setRestoring(true)}>Restore</ActionButton></Setting></SettingRow>
       <SettingRow id="sign-out"><ActionButton disabled={signOut.isPending} onClick={() => signOut.mutate()}>Sign out</ActionButton></SettingRow>
       <SettingRow id="delete-account" help="Removes every profile, list and addon"><ActionButton className="text-destructive" onClick={() => setDialog('delete')}>Delete</ActionButton></SettingRow>
     </Section>
