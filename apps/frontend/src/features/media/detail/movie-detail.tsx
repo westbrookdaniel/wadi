@@ -1,70 +1,41 @@
-import { useStreams } from './use-streams'
 import { useQuery } from '@tanstack/react-query'
 
-import { defaultWatchState, findWatchState, watchDataQuery } from '@/api/queries'
+import { watchDataQuery } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 
-import { DetailShell } from './detail-shell'
 import { SourceList, SourcesHeading } from './source-list'
+import { WatchDataError } from './title-actions'
+import { TitlePage } from './title-page'
 import type { PlaybackTarget, PlayableStream } from './types'
-import { useWatchToggle } from './use-watch-toggle'
-import { WatchDataError, WatchedButton } from './watch-state'
+import { useStreams } from './use-streams'
 
-export function MovieDetailPage({
-  media,
-  detailsLoading,
-  listAction,
-  onBack,
-  onPlay,
-}: {
+/** A film, and anything else that plays without episodes. */
+export function MovieDetailPage({ media, detailsLoading, actions, below, onBack, onPlay }: {
   media: MediaPreview
   detailsLoading?: boolean
-  listAction?: React.ReactNode
+  actions?: React.ReactNode
+  below?: React.ReactNode
   onBack: () => void
   onPlay: (stream: PlayableStream, target: PlaybackTarget) => void
 }) {
-  const streams = useStreams(media.type, media.id, Boolean(media))
-  const watchData = useQuery(watchDataQuery(media.type, media.id, Boolean(media)))
-  const watchState = findWatchState(watchData.data, null) ?? defaultWatchState(media.type, media.id, null)
-  const toggleWatched = useWatchToggle(media.type, media.id, null)
-
+  const streams = useStreams(media.type, media.id, true)
+  const watchData = useQuery(watchDataQuery(media.type, media.id))
   return (
-    <DetailShell
+    <TitlePage
       media={media}
       detailsLoading={detailsLoading}
       onBack={onBack}
+      below={below}
+      actions={<>{actions}{watchData.error ? <WatchDataError error={watchData.error} onRetry={() => void watchData.refetch()} /> : null}</>}
       sideLabel="Available sources"
-      sideTitle={<SourcesHeading sources={streams}>Sources</SourcesHeading>}
-      sideContent={
+      side={<div className="title-pane">
+        <h2 className="title-side-heading"><SourcesHeading sources={streams}>Sources</SourcesHeading></h2>
         <SourceList
-          key={`${media.type}:${media.id}`}
           target={{ mediaType: media.type, mediaId: media.id, videoId: null }}
           sources={streams}
-          onPlay={(stream) =>
-            onPlay(stream, {
-              mediaType: media.type,
-              mediaId: media.id,
-              overrideMediaId: media.id,
-              videoId: null,
-              episodeContext: null,
-            })
-          }
+          onPlay={stream => onPlay(stream, { mediaType: media.type, mediaId: media.id, overrideMediaId: media.id, videoId: null, episodeContext: null })}
         />
-      }
-    >
-      <div className="flex flex-wrap items-start gap-2">
-      {media.type === 'movie' ? (
-        <WatchedButton
-          watched={watchState.watched}
-          isPending={toggleWatched.isPending || watchData.isLoading}
-          disabled={watchData.isError}
-          onClick={() => toggleWatched.mutate(!watchState.watched)}
-        />
-      ) : null}
-      {listAction}
-      </div>
-      {toggleWatched.error ? <p role="alert" className="text-xs text-destructive">{toggleWatched.error.message}</p> : null}
-      {watchData.error ? <WatchDataError error={watchData.error} onRetry={() => void watchData.refetch()} /> : null}
-    </DetailShell>
+      </div>}
+    />
   )
 }

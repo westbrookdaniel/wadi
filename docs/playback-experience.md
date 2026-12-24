@@ -1,6 +1,6 @@
 # Playback defaults and source controls
 
-Movie details always show the full list of sources, with a chip for each addon above it; choosing a source starts playback directly. Series details first offer season/episode pickers, then show the selected episode and its sources, with **Back** returning to episode selection. Legacy skip-selection settings do not bypass movie details. Settings → **Playback** has the everyday choices, including three picture presets; **Fine tuning** under it holds every option: source ranking, quality limits, recovery, next-episode preparation and watch-progress thresholds. A preset only fills in the options it controls, so both pages always show the same values.
+A film's page always shows the full list of sources, with a chip for each addon above it; choosing a source starts playback directly. A show's page lists its episodes, and choosing one slides its sources in over them. **Back to episodes** returns to the same place in the list. See [Film and show pages](episode-tracking.md#film-and-show-pages). Legacy skip-selection settings do not bypass a film's page. Settings → **Playback** has the everyday choices, including three picture presets; **Fine tuning** under it holds every option: source ranking, quality limits, recovery, next-episode preparation and watch-progress thresholds. A preset only fills in the options it controls, so both pages always show the same values.
 
 Sources from each addon appear independently as they arrive, without moving the row under the pointer or the focused row. Existing rows remain available during a refresh; successful addon results replace that addon's rows, while failed addons retain their previous results. Each addon has a ten-second request timeout. The addon's chip turns into **Retry**, and the reason is under the list when known. Other providers' results remain usable.
 
@@ -10,7 +10,7 @@ Signed-in viewers save defaults to their active **profile**, synced across sessi
 
 ## The list of sources
 
-The best match comes first, then the rest by resolution. A row shows only what the addon said about the source: picture, sound, languages and size. Its raw names and **Copy link** are behind the details button.
+The best match comes first, then the rest by resolution. A row shows only what the addon said about the source: picture, sound, languages and size. Why the first one was picked is said to screen readers only. Its raw names and **Copy link** are behind the details button.
 
 Wadi works out whether a source starts right away from what common addons write in its name and description. `apps/frontend/src/features/media/detail/starts-right-away.ts` lists the markers. A source is ready, has to download first, or unknown. Only the second kind is called out, in **Need to download first**. A marker typed under **How to spot them** in Fine tuning replaces all of this. **Only use sources that start right away** still allows unknown sources from an addon that never says either way, after ready ones. Sources outside the profile's rules are under **Hidden by your rules** and can still be played.
 

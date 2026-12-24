@@ -83,6 +83,8 @@ const server = createServer(async (req, res) => {
     }
     if (path.startsWith('/api/meta/') && metadata[path.slice('/api/meta/'.length)]) return json(res,{responses:[{addon_id:'qa-addon',response:{meta:metadata[path.slice('/api/meta/'.length)]}}]});
     if (path === '/api/episodes/series/qa-show') return json(res,{media_type:'series',media_id:'qa-show',stale:false,items:episodes,sources:[{addonId:'qa-addon',fetchedAt:new Date().toISOString(),stale:false}]});
+    if (/^\/api\/titles\/[^/]+\/[^/]+\/similar$/.test(path)) return json(res,{items:[]});
+    if (/^\/api\/people\/[^/]+\/titles$/.test(path)) return json(res,{items:[],pending:0,failed:false});
     if (path === '/api/episode-library') return json(res,{items:[],truncated:false});
     if (path === '/api/continue-watching') return json(res,{items:[...watches.values()].filter(item=>item.position_seconds>0&&!item.watched)});
     if (path.startsWith('/api/subtitles/') && streamTargets[path.slice('/api/subtitles/'.length)]) return json(res,{responses:[]});

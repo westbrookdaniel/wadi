@@ -62,6 +62,8 @@ export const queryKeys = {
   episodeLibrary: (listId: string) => scopedKey(['lists', 'episode-library', listId]),
   get browseLayout() { return scopedKey(['browse-layout']) },
   get picks() { return scopedKey(['picks']) },
+  similar: (type: string, id: string) => scopedKey(['similar', type, id]),
+  person: (name: string) => scopedKey(['person', name]),
   get profiles() { return scopedKey(['profiles']) },
   get invites() { return scopedKey(['invites']) },
   playbackPreferences: ['playback-preferences'] as const,
@@ -90,7 +92,7 @@ const SHORT_STALE_TIME = 30 * 1000
 
 /** Call after addons are added, removed, reordered or configured. */
 export function refreshAddonContent(client: QueryClient) {
-  return Promise.all([queryKeys.addons, queryKeys.catalogs, ['catalog'], ['meta'], ['episodes'], ['lists', 'episode-library']]
+  return Promise.all([queryKeys.addons, queryKeys.catalogs, ['catalog'], ['meta'], ['episodes'], ['similar'], ['person'], ['lists', 'episode-library']]
     .map(queryKey => client.invalidateQueries({ queryKey })))
 }
 
@@ -234,6 +236,35 @@ export const refreshPicksQuery = () => queryOptions({
   staleTime: 0,
   retry: false,
 })
+
+type TitleCard = Omit<MediaPreview, 'raw'>
+const toPreview = (title: TitleCard): MediaPreview => ({ ...title, raw: { ...title } })
+/** Titles like this one, that this viewer has not seen. */
+export const similarQuery = (type: string, id: string) => queryOptions({
+  queryKey: queryKeys.similar(type, id),
+  queryFn: async ({ signal }) => (await apiRequest<ApiListResponse<TitleCard>>(`/api/titles/${encodeURIComponent(type)}/${encodeURIComponent(id)}/similar?day=${localDay()}`, { signal })).items.map(toPreview),
+  staleTime: 30 * 60_000,
+  retry: false,
+})
+
+const PERSON_TURNS = 5
+/** What someone is in. The server looks up a few at a time, so this asks again until it has them all or has asked often enough. */
+export const personQuery = (name: string) => {
+  const queryKey = queryKeys.person(name)
+  return queryOptions({
+    queryKey,
+    queryFn: async ({ client, signal }) => {
+      const answer = await apiRequest<ApiListResponse<TitleCard> & { pending: number; failed: boolean }>(`/api/people/${encodeURIComponent(name)}/titles?day=${localDay()}`, { signal })
+      const before = client.getQueryData<{ items: MediaPreview[]; pending: number; failed: boolean; turn: number }>(queryKey), going = before?.pending ? before : undefined, turn = (going?.turn ?? 0) + 1
+      // Those on screen keep their place.
+      const shown = going?.items ?? [], added = answer.items.filter(item => !shown.some(old => old.id === item.id && old.type === item.type)).map(toPreview)
+      return { items: [...shown, ...added], failed: answer.failed, pending: turn < PERSON_TURNS ? answer.pending : 0, turn }
+    },
+    refetchInterval: ({ state }) => state.data?.pending && !state.error ? 50 : false,
+    staleTime: 30 * 60_000,
+    retry: false,
+  })
+}
 
 const dismissalPath = (media: MediaPreview) => `/api/picks/dismissals/${encodeURIComponent(media.type)}/${encodeURIComponent(media.id)}`
 export const dismissPick = (media: MediaPreview) => libraryChanged(apiRequest<null>(dismissalPath(media), { method: 'PUT' }), media)

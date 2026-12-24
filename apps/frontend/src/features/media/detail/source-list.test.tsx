@@ -1,8 +1,10 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from '@tanstack/react-router'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ComponentProps } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { useAutoPlayback } from '@/store/auto-playback'
 import { SourceList } from './source-list'
 import type { PlayableStream } from './types'
@@ -11,18 +13,22 @@ import { MediaDetailPage } from './index'
 import type { MediaPreview } from '@/api/types'
 
 const request = vi.fn()
+vi.mock('@/components/dialogs', () => ({ useDialogManager: () => ({ openDialog: vi.fn() }) }))
 vi.mock('@/api/client', () => ({ apiRequest: (...args: unknown[]) => request(...args), ApiError: class extends Error {} }))
 const streams = [{ title: '1080p Synthetic A', url: 'https://example.invalid/a.webm' }, { title: '720p Synthetic B', url: 'https://example.invalid/b.webm' }]
 const movie: MediaPreview = { type: 'movie', id: 'film-a', name: 'Synthetic film', description: 'A generated test film', raw: {} }
 const series: MediaPreview = { type: 'series', id: 'show-a', name: 'Synthetic show', raw: { videos: [{ id: 'episode-a', title: 'Pilot', season: 1, episode: 1 }, { id: 'episode-b', title: 'Second', season: 1, episode: 2 }] } }
+const Page = (props: Omit<ComponentProps<typeof MediaDetailPage>, 'onOpenMedia' | 'onMakeChannel'>) => <TooltipProvider><MediaDetailPage {...props} onOpenMedia={() => {}} onMakeChannel={() => {}} /></TooltipProvider>
 function client() { return new QueryClient({ defaultOptions: { queries: { retry: false } } }) }
 const response = (data = streams) => ({ responses: [{ addon_id: 'synthetic', response: { streams: data } }], items: [{ id: 'synthetic', manifest: { name: 'Synthetic', resources: ['stream'], types: ['movie', 'series'] } }] })
-afterEach(() => { cleanup(); request.mockReset(); useAutoPlayback.getState().reset(); localStorage.clear(); vi.restoreAllMocks() })
+// The viewer never scrolls down to what is like the title.
+beforeEach(() => { vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} }) })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); request.mockReset(); useAutoPlayback.getState().reset(); localStorage.clear(); vi.restoreAllMocks() })
 
 it.each([[false, false], [true, false], [true, true]])('keeps movie details with auto-select=%s and legacy skip=%s until a stream is clicked', async (enabled, skipSelection) => {
   request.mockResolvedValue(response()); useAutoPlayback.getState().update({ enabled, skipSelection })
   const play = vi.fn(), back = vi.fn()
-  render(<QueryClientProvider client={client()}><MediaDetailPage media={movie} onPlay={play} onBack={back} /></QueryClientProvider>)
+  render(<QueryClientProvider client={client()}><Page media={movie} onPlay={play} onBack={back} /></QueryClientProvider>)
   expect(screen.getByLabelText('Synthetic film details')).toBeInTheDocument()
   expect(screen.getByText(movie.description!)).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Watch' })).not.toBeInTheDocument()
@@ -60,6 +66,7 @@ it('handles loading, errors/retry, empty and unavailable sources without launchi
   await userEvent.click(screen.getByRole('button', { name: 'Retry' })); expect(refetch).toHaveBeenCalledOnce()
   view.show(sourcesOf([])); expect(screen.getByText('No sources found')).toBeInTheDocument()
   view.show(sourcesOf([], {}, { Aurora: 'failed' })); expect(screen.getByText('No sources loaded')).toBeInTheDocument()
+  act(() => onlineManager.setOnline(false)); expect(screen.getByText('You’re offline')).toBeInTheDocument(); act(() => onlineManager.setOnline(true))
   view.show(sourcesOf([source('Broken source', { url: '' })]))
   const broken = screen.getByRole('button', { name: /Broken source.*Unavailable/ })
   expect(broken).toBeDisabled(); await userEvent.click(broken)
@@ -210,7 +217,7 @@ it('ignores a late previous-title response and plays the new movie stream', asyn
   let resolveOld!: (value: unknown) => void
   request.mockImplementation((path: string) => path.startsWith('/api/streams/movie/film-a') ? new Promise(resolve => { resolveOld = resolve }) : Promise.resolve(response([streams[1]])))
   const play = vi.fn(), qc = client()
-  const page = (media: MediaPreview) => <QueryClientProvider client={qc}><MediaDetailPage media={media} onPlay={play} onBack={vi.fn()} /></QueryClientProvider>
+  const page = (media: MediaPreview) => <QueryClientProvider client={qc}><Page media={media} onPlay={play} onBack={vi.fn()} /></QueryClientProvider>
   const view = render(page(movie))
   await waitFor(() => expect(resolveOld).toBeDefined())
   view.rerender(page({ ...movie, id: 'film-b', name: 'New film' }))
@@ -225,9 +232,9 @@ it('binds streams to episodes and discards late responses', async () => {
   let resolveOld!: (value: unknown) => void
   request.mockImplementation((path: string) => path.startsWith('/api/streams/series/episode-a') ? new Promise(resolve => { resolveOld = resolve }) : Promise.resolve(response([streams[1]])))
   const play = vi.fn(), user = userEvent.setup()
-  render(<QueryClientProvider client={client()}><MediaDetailPage media={series} onPlay={play} onBack={vi.fn()} /></QueryClientProvider>)
-  await user.click(screen.getByText('Pilot')); await waitFor(() => expect(resolveOld).toBeDefined())
-  await user.click(within(screen.getByLabelText('Available sources')).getByRole('button', { name: 'Back' })); await user.click(screen.getByText('Second'))
+  render(<QueryClientProvider client={client()}><Page media={series} onPlay={play} onBack={vi.fn()} /></QueryClientProvider>)
+  await user.click(await screen.findByText('1. Pilot')); await waitFor(() => expect(resolveOld).toBeDefined())
+  await user.click(screen.getByRole('button', { name: 'Back to episodes' })); await user.click(screen.getByText('2. Second'))
   await act(async () => resolveOld(response([streams[0]])))
   await user.click(await screen.findByRole('button', { name: /^720p Synthetic B/ }))
   expect(screen.queryByRole('button', { name: /^1080p Synthetic A/ })).not.toBeInTheDocument()
@@ -238,7 +245,7 @@ it('keeps cached streams usable through a refetch and error, replacing only on s
   let resolveRefresh!: (value: unknown) => void
   request.mockResolvedValue(response())
   const play = vi.fn(), qc = client()
-  render(<QueryClientProvider client={qc}><MediaDetailPage media={movie} onPlay={play} onBack={vi.fn()} /></QueryClientProvider>)
+  render(<QueryClientProvider client={qc}><Page media={movie} onPlay={play} onBack={vi.fn()} /></QueryClientProvider>)
   await screen.findByRole('button', { name: /^1080p Synthetic A/ })
   request.mockImplementation((path: string) => path.startsWith('/api/streams/') ? new Promise(resolve => { resolveRefresh = resolve }) : Promise.resolve(response()))
   let refresh!: Promise<void>
@@ -249,7 +256,7 @@ it('keeps cached streams usable through a refetch and error, replacing only on s
   await act(async () => { resolveRefresh(response([streams[1]])); await refresh })
   await waitFor(() => expect(screen.queryByRole('button', { name: /^1080p Synthetic A/ })).not.toBeInTheDocument())
   expect(screen.getByRole('button', { name: /^720p Synthetic B/ })).toBeEnabled()
-  request.mockRejectedValue(new Error('Provider unavailable'))
+  request.mockImplementation((path: string) => path.startsWith('/api/streams/') ? Promise.reject(new Error('Provider unavailable')) : Promise.resolve(response()))
   await act(async () => { await qc.invalidateQueries({ queryKey: ['streams', 'movie', movie.id] }) })
   expect(await screen.findByRole('alert')).toHaveTextContent('Provider unavailable')
   expect(screen.getByRole('button', { name: /^720p Synthetic B/ })).toBeEnabled()
@@ -264,7 +271,7 @@ it('shows a named partial provider failure with its reason and retries only that
     return Promise.resolve(response([streams[path.endsWith('addon_id=torbox') ? 1 : 0]]))
   })
   const play = vi.fn()
-  render(<QueryClientProvider client={client()}><MediaDetailPage media={movie} onPlay={play} onBack={vi.fn()} /></QueryClientProvider>)
+  render(<QueryClientProvider client={client()}><Page media={movie} onPlay={play} onBack={vi.fn()} /></QueryClientProvider>)
   expect(await screen.findByRole('alert')).toHaveTextContent('TorBox: HTTP 401. Check your provider API key.')
   await userEvent.click(screen.getByRole('button', { name: /^1080p Synthetic A/ }))
   expect(play).toHaveBeenCalledOnce()
@@ -280,7 +287,7 @@ it('shows a named partial provider failure with its reason and retries only that
 it('shows all failed addons with separate retries without blocking the detail page', async () => {
   const addons = ['TorBox', 'Other provider'].map(id => ({ id, manifest: { name: id, resources: ['stream'], types: ['movie'] } }))
   request.mockImplementation((path: string) => Promise.resolve(path === '/api/addons' ? { items: addons } : path.startsWith('/api/streams/') ? { responses: [], errors: [{ addon_id: 'failed', error: 'Provider took too long to respond.' }] } : response([])))
-  render(<QueryClientProvider client={client()}><MediaDetailPage media={movie} onPlay={vi.fn()} onBack={vi.fn()} /></QueryClientProvider>)
+  render(<QueryClientProvider client={client()}><Page media={movie} onPlay={vi.fn()} onBack={vi.fn()} /></QueryClientProvider>)
   expect(await screen.findByRole('button', { name: 'Retry TorBox' })).toBeEnabled()
   expect(await screen.findByRole('button', { name: 'Retry Other provider' })).toBeEnabled()
   expect(screen.getAllByRole('alert')).toHaveLength(2)

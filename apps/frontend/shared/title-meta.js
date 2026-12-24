@@ -9,6 +9,7 @@ export const list = value => (Array.isArray(value) ? value : typeof value === 's
 /** Newer addons only describe people, genres and the rating through `links`.
  * @param {any} meta @param {string} category */
 export const linked = (meta, category) => list((Array.isArray(meta.links) ? meta.links : []).filter(link => typeof link?.category === 'string' && link.category.toLowerCase() === category).map(link => link.name))
+/** @param {unknown} value @param {string[]} others */
 const either = (value, others) => list(value).length ? list(value) : others
 /** @param {any} meta */
 export const genresOf = meta => either(meta.genres ?? meta.genre, linked(meta, 'genres'))
