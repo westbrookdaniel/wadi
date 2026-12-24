@@ -3,8 +3,10 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { freeName, matchNamed, MAX_PROFILES } from '../shared/profiles.js';
+import { topSources } from '../shared/top-of-home.js';
 import { publicLink } from './addon-fetch.js';
 import { channelColours, channelConfigSchema, MAX_CHANNELS } from './channels.js';
+import { clearEpisodes } from './episodes.js';
 import { date, identity, plain, seconds, text } from './import.js';
 
 const VERSION = 1;
@@ -17,6 +19,8 @@ const listsInput = part(z.object({ id, name: text(100), description: text(1000).
 const itemsInput = part(z.object({ list: id, type: kind, id: identity, video: identity.nullable(), title: text(512), poster: z.unknown(), year: text(100).nullable(), at: date }), 500);
 const historyInput = part(z.object({ type: kind, id: identity, video: identity.nullable(), watched: z.boolean(), position: seconds, duration: seconds.min(1).nullable(), created: date, at: date, dismissed: date.nullable() }), 500);
 const dismissalsInput = part(z.object({ type: z.enum(['movie', 'series']), id: identity, at: date }), 500);
+const clearedInput = part(z.object({ show: identity, video: identity, at: date }), 500);
+const openedInput = part(z.object({ at: date }), 1);
 const channelsInput = part(z.object({ id, key: z.unknown(), name: z.unknown(), number: z.unknown(), colour: z.unknown(), config: z.unknown(), aired: z.unknown() }), MAX_CHANNELS, { ...known, taken: z.array(id).max(1000).default([]) });
 const settingsInput = part(z.object({ layout: z.unknown(), playback: z.unknown(), automatic: z.unknown(), subtitles: z.unknown(), skip: z.boolean().nullable() }), 1, known);
 const playerInput = part(z.object({ type: plain(512), id: plain(512), value: z.unknown() }), 500);
@@ -106,6 +110,9 @@ export function addRestoreRoutes(app, { db, admit, allowPrivate, schemas }) {
       user.id, user.profile_id, JSON.stringify(rows.map(row => ({ key: randomUUID(), ...row }))));
   });
   route('dismissals', dismissalsInput, (tx, { items }, user) => tx.run('INSERT INTO pick_dismissals(profile_id,media_type,media_id,created_at) SELECT ?,t.type,t.id,t.at FROM json_to_recordset(?::json) AS t(type text,id text,at text) ON CONFLICT DO NOTHING', user.profile_id, JSON.stringify(items)));
+  // The bell's list. Nothing cleared here since comes back, and nothing seen since is new again.
+  route('cleared', clearedInput, (tx, { items }, user) => clearEpisodes(tx, user.profile_id, items));
+  route('opened', openedInput, (tx, { items: [{ at }] }, user) => tx.run('INSERT INTO new_episodes_opened AS n (profile_id,opened_at) VALUES(?,?) ON CONFLICT(profile_id) DO UPDATE SET opened_at=GREATEST(n.opened_at,excluded.opened_at)', user.profile_id, at));
 
   /** A channel as this profile can have it: its own lists only, and pictures from public addresses. */
   function channelOf(item, list) {
@@ -144,6 +151,13 @@ export function addRestoreRoutes(app, { db, admit, allowPrivate, schemas }) {
     return { ids: result };
   });
 
+  /** The top of Home. When nothing that was on is here, Made for you is. */
+  function heroOf(hero, row) {
+    if (!hero.sources) return { ...hero, source: row(hero.source) ?? 'auto' };
+    const here = topSources(hero).flatMap(({ key, on }) => row(key) ? [{ key: row(key), on }] : []);
+    const sources = hero.hidden || here.some(source => source.on) ? here : here.map(source => ({ ...source, on: source.key === 'auto' }));
+    return { ...hero, sources, source: sources.find(source => source.on)?.key ?? row(hero.source) ?? 'auto' };
+  }
   /** The rows of Home, without those of lists and addons that are not here. */
   function layoutOf(layout, { list, addon }) {
     const row = key => {
@@ -152,7 +166,7 @@ export function addRestoreRoutes(app, { db, admit, allowPrivate, schemas }) {
     };
     const rows = keys => keys.flatMap(key => row(key) ?? []), pages = Object.entries(layout.pages).map(([name, page]) => [name, { ...page, order: rows(page.order), hidden: rows(page.hidden),
       ...page.catalogModes && { catalogModes: Object.fromEntries(Object.entries(page.catalogModes).flatMap(([key, mode]) => row(key) ? [[row(key), mode]] : [])) } }]);
-    return { ...layout, pages: Object.fromEntries(pages), ...layout.hero && { hero: { ...layout.hero, source: row(layout.hero.source) ?? 'auto' } }, ...layout.newEpisodes && { newEpisodes: { ...layout.newEpisodes, listId: list(layout.newEpisodes.listId) ?? '' } } };
+    return { ...layout, pages: Object.fromEntries(pages), ...layout.hero && { hero: heroOf(layout.hero, row) }, ...layout.newEpisodes && { newEpisodes: { ...layout.newEpisodes, listId: list(layout.newEpisodes.listId) ?? '' } } };
   }
   // A part of Home from another version of Wadi is left out, not all of Home with it.
   const layoutSchema = schemas.layout.extend(Object.fromEntries(['hero', 'newEpisodes', 'madeForYou'].map(key => [key, schemas.layout.shape[key].catch(undefined)])));

@@ -14,7 +14,7 @@ import { useReveal } from './settings-target'
 type RowInfo = { id: string; label: string; describedBy?: string }
 const RowContext = createContext<RowInfo>({ id: '', label: '' })
 
-type Back = { to: '/settings' | '/settings/playback' | '/settings/subtitles'; label: string; phoneOnly?: boolean }
+type Back = { to: '/settings' | '/settings/home' | '/settings/playback' | '/settings/subtitles'; label: string; phoneOnly?: boolean }
 const toSettings: Back = { to: '/settings', label: 'Settings', phoneOnly: true }
 export function PageHeader({ title, back = toSettings, help, action }: { title: string; back?: Back | null; help?: ReactNode; action?: ReactNode }) {
   const router = useRouter()
@@ -65,7 +65,7 @@ export function SettingRow({ id, label = settings[id].label, help, error, change
   </div>
 }
 
-export function LinkRow({ id, help, value, to }: { id: SettingId; help?: string; value?: string; to: '/settings/playback/fine-tuning' | '/settings/subtitles/exact' }) {
+export function LinkRow({ id, help, value, to }: { id: SettingId; help?: string; value?: string; to: '/settings/home/top' | '/settings/playback/fine-tuning' | '/settings/subtitles/exact' }) {
   const ref = useRef<HTMLDivElement>(null)
   useReveal(ref, id)
   return <div ref={ref} data-setting={id} className="settings-target settings-row p-0!">

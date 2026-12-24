@@ -15,7 +15,8 @@ const seen = (profile: string, count: number) => Array.from({ length: count }, (
 const contents = { version: 1, account: { email: 'maya@example.test' }, profiles: [person('old-1', 'Robin'), person('old-2', 'Wren')],
   addons: ['maple', 'silent'].map(host => ({ id: `old-${host}`, source_url: `https://${host}.example.test/PRIVATE/manifest.json`, manifest_json: JSON.stringify({ id: host, name: host === 'maple' ? 'Maple' : 'Old Harbour' }), config_json: null })),
   lists: [{ id: 'l1', profile_id: 'old-1', name: 'Saved', created_at: at }, { id: 'l2', profile_id: 'old-2', name: 'Friday', created_at: at }], list_items: [{ list_id: 'l2', profile_id: 'old-2', media_type: 'movie', media_id: 'tt1', title: 'Film', created_at: at }],
-  watch_states: [...seen('old-1', 700), ...seen('old-2', 2)], channels: [{ id: 'c1', profile_id: 'old-2', kind: 'own', name: 'Friday', number: 4, config_json: JSON.stringify({ sources: [{ list: 'l2', name: 'Friday' }] }) }], user_settings: [{ profile_id: 'old-1' }, { profile_id: 'old-2' }] }
+  watch_states: [...seen('old-1', 700), ...seen('old-2', 2)], channels: [{ id: 'c1', profile_id: 'old-2', kind: 'own', name: 'Friday', number: 4, config_json: JSON.stringify({ sources: [{ list: 'l2', name: 'Friday' }] }) }], user_settings: [{ profile_id: 'old-1' }, { profile_id: 'old-2' }],
+  cleared_episodes: [{ profile_id: 'old-2', media_id: 'tt1', video_id: 'tt1:1:1', cleared_at: at }], new_episodes_opened: [{ profile_id: 'old-1', opened_at: at }] }
 const file = (value: unknown = contents) => new File([typeof value === 'string' ? value : JSON.stringify(value)], 'wadi-account.json', { type: 'application/json' })
 
 async function start(state = {}) {
@@ -45,6 +46,8 @@ describe('Restore from Wadi', () => {
     expect(app.writes('/api/restore/lists')).toMatchObject([{ profileId: 'qa-profile', body: { version: 1, create: true, items: [{ id: 'l1' }] } }, { profileId: wren.id, body: { items: [{ id: 'l2' }] } }])
     expect(app.writes('/api/restore/items')).toMatchObject([{ profileId: wren.id, body: { items: [{ list: 'l2-here', id: 'tt1' }] } }])
     expect(app.writes('/api/restore/history').map(call => [call.profileId, (call.body as { items: unknown[] }).items.length])).toEqual([['qa-profile', 500], ['qa-profile', 200], [wren.id, 2]])
+    expect(app.writes('/api/restore/cleared')).toMatchObject([{ profileId: wren.id, body: { items: [{ show: 'tt1', video: 'tt1:1:1', at }] } }])
+    expect(app.writes('/api/restore/opened')).toMatchObject([{ profileId: 'qa-profile', body: { items: [{ at }] } }])
     expect(app.writes('/api/restore/channels')).toMatchObject([{ profileId: wren.id, body: { lists: { l2: 'l2-here' } } }])
     expect(app.writes('/api/restore/settings')).toMatchObject([{ profileId: 'qa-profile', body: { addons: { 'old-maple': expect.stringContaining('added-') } } }, { profileId: wren.id }])
     expect(JSON.stringify(app.calls)).not.toMatch(/maya/); expect(document.body.textContent).not.toMatch(/PRIVATE/)
@@ -89,7 +92,7 @@ describe('Restore from Wadi', () => {
     await userEvent.click(toggle(dialog, 'Addons'))
     await restore(dialog)
     await within(dialog).findByRole('button', { name: 'Done' })
-    expect(new Set(app.calls.filter(call => call.path.startsWith('/api/restore/')).map(call => `${call.path} ${call.profileId}`))).toEqual(new Set(['/api/restore/lists qa-profile', '/api/restore/history qa-profile']))
+    expect(new Set(app.calls.filter(call => call.path.startsWith('/api/restore/')).map(call => `${call.path} ${call.profileId}`))).toEqual(new Set(['/api/restore/lists qa-profile', '/api/restore/history qa-profile', '/api/restore/opened qa-profile']))
     for (const label of ['Profiles', 'Channels', 'Addons', 'Settings']) expect(within(dialog).queryByText(label)).toBeNull()
   })
 

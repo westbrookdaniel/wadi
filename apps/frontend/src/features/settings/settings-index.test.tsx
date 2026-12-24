@@ -15,12 +15,6 @@ const found = (query: string) => searchSettings(query, everything).map(entry => 
 
 // Things that only appear once something is opened or chosen.
 const reveal: Partial<Record<SettingsPageId, () => Promise<void>>> = {
-  home: async () => {
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Options for New episodes' }))
-    await user.click(await screen.findByRole('menuitem', { name: 'New episodes options' }))
-    await screen.findByRole('dialog')
-  },
   account: async () => { await userEvent.click(await screen.findByRole('button', { name: 'Connect' })); await screen.findByRole('dialog') },
   device: async () => { fireEvent.change(await screen.findByRole('combobox', { name: 'Play videos in' }), { target: { value: 'custom' } }); await screen.findByRole('textbox', { name: 'Custom player link' }) },
 }
@@ -65,7 +59,7 @@ describe('the search index', () => {
       ['plugins', 'installed-addons'], ['codec', 'video-format'], ['cached', 'cached-indicator'], ['cached streams', 'cached-mode'], ['hero content', 'top-of-home'], ['skip segments', 'skip-segments'], ['auto-pick', 'pick-for-me'],
       ['recommend a stream', 'pick-for-me'], ['preferred provider', 'preferred-addon'], ['retry limit', 'retry-limit'], ['startup wait limit', 'startup-wait'], ['prefer smaller files', 'size-weight'], ['external player', 'play-videos-in'],
       ['copy stream link', 'play-videos-in'], ['custom player url template', 'custom-player'], ['outline width', 'subtitle-outline-weight'], ['font scale', 'subtitle-scale'], ['subtitle defaults', 'exact-values'], ['api keys', 'connected-apps'],
-      ['revoke', 'connected-apps'], ['export', 'download-data'], ['theme', 'appearance'], ['dark mode', 'appearance'], ['oled', 'appearance'], ['zoom', 'size'], ['scale', 'size'], ['spoilers', 'spoilers'], ['blur', 'spoilers'], ['conversion', 'conversion'], ['fullscreen', 'start-fullscreen'], ['logout', 'sign-out'], ['release calendar', 'release-calendar'],
+      ['revoke', 'connected-apps'], ['export', 'download-data'], ['theme', 'appearance'], ['dark mode', 'appearance'], ['oled', 'appearance'], ['zoom', 'size'], ['scale', 'size'], ['spoilers', 'spoilers'], ['blur', 'spoilers'], ['conversion', 'conversion'], ['fullscreen', 'start-fullscreen'], ['logout', 'sign-out'], ['release calendar', 'new-episodes'], ['notifications', 'new-episodes'], ['bell', 'new-episodes'],
       ['use device defaults', 'device-defaults'], ['who’s watching', 'ask-profile'], ["who's watching", 'ask-profile'], ['manifest', 'add-addon'], ['import', 'import-addons'], ['stremio', 'import-addons'], ['move', 'import-addons'], ['switch', 'import-addons'], ['backup', 'import-addons'], ['restore', 'restore-data'], ['upload', 'restore-data'],
       ['show hero', 'top-of-home'], ['first available catalog', 'top-of-home'], ['for you', 'top-of-home'], ['suggestions in search', 'search-suggestions'], ['ready-made channels', 'ready-channels'], ['detect provider placeholder clips', 'placeholder-clips'],
     ]
@@ -83,14 +77,14 @@ describe('the search index', () => {
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Video format' })).toHaveFocus())
     expect(router.state.location.pathname).toBe('/settings/playback/fine-tuning')
     expect(search).toHaveValue('')
-    await userEvent.type(search, 'specials')
-    await userEvent.click(within(screen.getByRole('list', { name: 'Search results' })).getByRole('link', { name: /Include specials/ }))
-    await waitFor(() => expect(screen.getByRole('switch', { name: 'Include specials' })).toHaveFocus())
+    await userEvent.type(search, 'mcp server')
+    await userEvent.click(within(screen.getByRole('list', { name: 'Search results' })).getByRole('link', { name: /MCP server URL/ }))
+    await waitFor(() => expect(document.querySelector('[data-setting="mcp-url"]')).toContainElement(document.activeElement as HTMLElement))
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     // Choosing it again opens it again.
-    await userEvent.type(search, 'specials{Enter}')
-    await waitFor(() => expect(screen.getByRole('switch', { name: 'Include specials' })).toHaveFocus())
+    await userEvent.type(search, 'mcp server{Enter}')
+    await waitFor(() => expect(document.querySelector('[data-setting="mcp-url"]')).toContainElement(document.activeElement as HTMLElement))
   })
 
   it('says when nothing matches and clears with Escape', async () => {

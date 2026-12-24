@@ -6,11 +6,12 @@ const FLICK = 0.4
 type Drag = { id: number; element: HTMLElement; x: number; y: number; at: number; axis?: 'x' | 'y' }
 
 /**
- * Lets something on the bottom of the screen be thrown away: down, and sideways too for a message.
+ * Lets something be thrown away: down for a sheet, sideways for a line in a list, and both for a message.
  * Spread the result on the element that moves, and give it a `touch-action` that leaves those directions alone.
  */
-export function useSwipeAway({ sideways = false, far, onHold, onAway }: {
+export function useSwipeAway({ sideways = false, down = true, far, onHold, onAway }: {
   sideways?: boolean
+  down?: boolean
   /** How many pixels are enough without a flick. */
   far: number
   /** Whether something is held, and by what. */
@@ -49,7 +50,7 @@ export function useSwipeAway({ sideways = false, far, onHold, onAway }: {
       if (!held.axis) {
         const x = Math.abs(event.clientX - held.x), y = Math.abs(event.clientY - held.y)
         if (Math.max(x, y) < 6) return
-        if (x > y && !sideways) { drag.current = null; onHold?.(false, event.pointerType); return }
+        if (!(x > y ? sideways : down)) { drag.current = null; onHold?.(false, event.pointerType); return }
         held.axis = x > y ? 'x' : 'y'
         dragged.current = true
         held.element.setPointerCapture?.(event.pointerId)

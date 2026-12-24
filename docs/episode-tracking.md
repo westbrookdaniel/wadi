@@ -8,7 +8,18 @@ Each episode retains alternate provider video IDs, addon IDs, release precision,
 
 Exact timestamps normalize to UTC. Date-only releases retain their date and are considered released only after that UTC day ends. Missing, ambiguous, or contradictory dates have unknown release status. A release date does not establish stream availability.
 
-Provider failures retain previously fetched episodes and mark the response stale. First-time failures return empty source entries with an error. New home rows, badges, a calendar, auto-pick, and autoplay are deferred for review.
+Provider failures retain previously fetched episodes and mark the response stale. First-time failures return empty source entries with an error.
+
+## New episodes
+
+The bell at the top of the navigation lists episodes that came out lately from saved shows. On a phone the list is behind the middle button of the bar (`apps/frontend/src/features/app-shell/shortcuts.tsx`) and opens as a sheet, without headings for the days, where a line can also be swiped away (`apps/frontend/src/features/catalog/new-episodes*.ts*`, `release-provider.tsx`, `release-feed.ts`).
+
+- **What is listed.** Episodes that are out, by the date rules above, within the chosen number of days, not watched and not cleared. Upcoming episodes never are. Episodes with conflicting dates aren't either, and specials only when that is on. Each show is one line, on the day of its newest episode, and opens the first unwatched one.
+- **Spoilers.** The picture, and the title when that was chosen, of an episode nobody has watched or begun follow **Hide spoilers** in Appearance.
+- **What is new.** Shows with an episode that came out after the list was last opened. They make up the count and have a dot, which stays until the list closes.
+- **Where it is kept.** `new_episodes_opened` and `cleared_episodes`, per profile and in the account download. Neither is a setting, so opening the list never makes a `user_settings` row, which says that a profile has settings of its own. An episode is cleared under every ID addons know it by, so it stays cleared when the order of addons changes. Both can be [restored](development.md#restore-from-wadi). Rows older than 100 days go when something else is cleared, as the list never goes back further than 90, and so do all but the newest 10,000.
+- **Requests.** `GET /api/episode-library?releases=1` answers with the releases of up to 50 shows and the bell's state together, from what is already stored. Home, Discover, Watchlists and Search refresh shows without a current catalog, at most four at a time. Other pages ask once, when nothing is known yet. Opening the list asks again if the answer is over a minute old. `PUT /api/new-episodes/opened` and `PUT /api/new-episodes/cleared` save changes.
+- **Off.** The switch in Home settings puts `new_episodes` among the hidden rows of Home, where these episodes used to be a row. The release before this one reads it the same way. `showCalendar` is still saved because that release refuses settings without it.
 
 ## Film and show pages
 

@@ -48,6 +48,15 @@ describe('a Wadi download', () => {
     expect(read({ channel_places: [{ channel_id: 'c1', aired: { main: { x: 'y' } } }, null, 7] }).channels[0].value.aired).toEqual({ main: { x: 'y' } })
   })
 
+  it('takes along what was cleared from New episodes, and when that was last opened', () => {
+    const cleared = (video: unknown, profile = 'p1') => ({ profile_id: profile, media_id: 'tt1', video_id: video, cleared_at: at(3) })
+    const file = read({ watch_states: [], cleared_episodes: [cleared('tt1:1:1'), cleared('x', 'gone'), cleared(null), cleared('tt1:1:2', 'p2')], new_episodes_opened: [{ profile_id: 'p2', opened_at: '2999-01-01T00:00:00.000Z' }, { profile_id: 'p1', opened_at: 'soon' }] })
+    expect(file.history).toEqual([
+      { to: 'cleared', profile: 'p1', quiet: true, value: { show: 'tt1', video: 'tt1:1:1', at: at(3) } }, { to: 'cleared', profile: 'p2', quiet: true, value: { show: 'tt1', video: 'tt1:1:2', at: at(3) } },
+      { to: 'opened', profile: 'p2', quiet: true, value: { at: at(9) } },
+    ])
+  })
+
   it('has nothing from after it was made, so a wrong date cannot win again and again', () => {
     const file = read({ watch_states: [state('p1', 'tt1', { updated_at: '2999-01-01T00:00:00.000Z', dismissed_at: '2999-01-01T00:00:00.000Z' })] })
     expect(file.history[0].value).toMatchObject({ at: at(9), dismissed: at(9) })

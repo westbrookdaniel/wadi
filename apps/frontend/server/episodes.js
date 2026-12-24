@@ -50,7 +50,18 @@ const suppliesMetadata = (addon, type, id) => addon.manifest.resources.some(reso
   const prefixes = typeof resource === 'string' ? addon.manifest.idPrefixes : resource.idPrefixes;
   return name === 'meta' && types.includes(type) && (!prefixes.length || prefixes.some(prefix => id.startsWith(prefix)));
 });
-// The longest release window a viewer can choose is 90 days back and 7 days ahead.
+// The key of cleared_episodes holds two of these, and Postgres refuses one over 2,700 bytes.
+const videoId = z.string().min(1).max(512).refine(value => Buffer.byteLength(value) <= 1000 && !value.includes('\0'));
+const MAX_CLEARED = 10000;
+/** Takes episodes out of the bell's list, inside a transaction that holds the profile. Of two times the later counts. */
+export async function clearEpisodes(tx, profile, items, now = Date.now()) {
+  await tx.run(`INSERT INTO cleared_episodes(profile_id,media_id,video_id,cleared_at) SELECT ?,show,video,max(at) FROM json_to_recordset(?::json) AS t(show text,video text,at text) GROUP BY show,video
+    ON CONFLICT(profile_id,media_id,video_id) DO UPDATE SET cleared_at=GREATEST(cleared_episodes.cleared_at,excluded.cleared_at)`, profile, JSON.stringify(items));
+  // Those are too old by now to be listed at all, or more than anyone could have cleared by hand.
+  await tx.run('DELETE FROM cleared_episodes WHERE profile_id=? AND (cleared_at<? OR (media_id,video_id) IN (SELECT media_id,video_id FROM cleared_episodes WHERE profile_id=? ORDER BY cleared_at DESC OFFSET ?))', profile, new Date(now - 100 * 86400000).toISOString(), profile, MAX_CLEARED);
+}
+const clearedInput = z.object({ items: z.array(z.object({ media_id: videoId, video_ids: z.array(videoId).min(1).max(1000) })).min(1).max(50), cleared: z.boolean() });
+// The longest time a viewer can choose is 90 days back. A week ahead, so an app left open lists an episode when it comes out.
 const inReleaseWindow = (episode, now) => episode.released && Date.parse(episode.released) >= now - 91 * 86400000 && Date.parse(episode.released) <= now + 8 * 86400000;
 
 export function addEpisodeRoutes(app, { db, userAddons, fetchMetadata, clock = Date.now, ttlMs = 6 * 60 * 60 * 1000 }) {
@@ -72,6 +83,28 @@ export function addEpisodeRoutes(app, { db, userAddons, fetchMetadata, clock = D
       return { ...show, fresh: sources.every(({ addon, cached }) => isFresh(cached, addon)), episodes: mergeEpisodeSources(known, states.filter(state => state.media_id === show.media_id), clock()).filter(episode => inReleaseWindow(episode, clock())) };
     });
   }
+  // Travels with the shared answer, so the bell needs no request of its own.
+  const readBell = async ({ profile_id }) => {
+    const row = await db.get(`SELECT (SELECT opened_at FROM new_episodes_opened WHERE profile_id=?) AS opened_at,
+      (SELECT json_agg(json_build_array(media_id,video_id)) FROM cleared_episodes WHERE profile_id=?) AS cleared`, profile_id, profile_id);
+    return { opened_at: row.opened_at, cleared: row.cleared ?? [] };
+  };
+  app.put('/api/new-episodes/opened', async (req, res) => {
+    const opened_at = new Date(clock()).toISOString();
+    await db.run('INSERT INTO new_episodes_opened(profile_id,opened_at) VALUES(?,?) ON CONFLICT(profile_id) DO UPDATE SET opened_at=excluded.opened_at', req.user.profile_id, opened_at);
+    res.json({ opened_at });
+  });
+  app.put('/api/new-episodes/cleared', async (req, res) => {
+    const { items, cleared } = clearedInput.parse(req.body), profile = req.user.profile_id;
+    const at = new Date(clock()).toISOString(), episodes = items.flatMap(item => item.video_ids.map(video => ({ show: item.media_id, video, at })));
+    await db.transaction(async tx => {
+      // Two devices clearing the same episodes take turns, instead of each waiting for the other.
+      await tx.get('SELECT 1 FROM profiles WHERE id=? FOR NO KEY UPDATE', profile);
+      if (cleared) await clearEpisodes(tx, profile, episodes, clock());
+      else await tx.run('DELETE FROM cleared_episodes WHERE profile_id=? AND (media_id,video_id) IN (SELECT show,video FROM json_to_recordset(?::json) AS t(show text,video text))', profile, JSON.stringify(episodes));
+    });
+    res.sendStatus(204);
+  });
   app.get('/api/episode-library', async (req, res) => {
     const parsed = z.string().max(512).optional().safeParse(req.query.listId);
     if (!parsed.success) return res.status(400).json({ error: 'Invalid list ID' });
@@ -81,7 +114,10 @@ export function addEpisodeRoutes(app, { db, userAddons, fetchMetadata, clock = D
     const rows = await db.all(`SELECT media_id,title,poster FROM (SELECT DISTINCT ON (media_id) media_id,title,poster,created_at FROM list_items WHERE user_id=? AND profile_id=? AND media_type='series' ${parsed.data ? 'AND list_id=?' : ''} ORDER BY media_id,created_at DESC) saved
       ORDER BY GREATEST(created_at,(SELECT max(updated_at) FROM watch_states w WHERE w.user_id=? AND w.profile_id=? AND w.media_type='series' AND w.media_id=saved.media_id)) DESC,media_id LIMIT 51`, ...params, req.user.id, req.user.profile_id);
     const shows = rows.slice(0,50);
-    res.json({ items: req.query.releases === '1' ? await withReleases(req, shows) : shows, truncated: rows.length > 50 });
+    const truncated = rows.length > 50;
+    if (req.query.releases !== '1') return res.json({ items: shows, truncated });
+    const [items, bell] = await Promise.all([withReleases(req, shows), readBell(req.user)]);
+    res.json({ items, truncated, bell });
   });
   app.get('/api/episodes/:type/:id', async (req, res) => {
     const { type, id } = req.params;

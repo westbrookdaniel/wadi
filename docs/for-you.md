@@ -1,6 +1,6 @@
 # For you
 
-Wadi picks up to 18 titles a day for each profile. The first six with artwork are the top of Home, one row of them is **Suggested** on an empty Search page, and the For You channel starts from them. The same saved list feeds all three.
+Wadi picks up to 18 titles a day for each profile. The first six with artwork are at the top of Home, alone or [between other sources](#top-of-home), one row of them is **Suggested** on an empty Search page, and the For You channel starts from them. The same saved list feeds all three.
 
 ## Where it runs
 
@@ -15,9 +15,19 @@ On the server, in `apps/frontend/server`:
 
 `GET /api/picks` only reads the database, so it never waits for an addon. When it says `stale`, the page asks for `POST /api/picks/refresh` once it has settled (five seconds on Home, at once on Search if there are no picks yet) and keeps the result for the next visit. Nothing on screen is swapped. The viewer's own date is sent along, so picks change overnight for them.
 
-Home starts from the picks it had last time: from this visit, or from the copy of the last one that `src/api/last-visit.ts` keeps on the device for one session and one profile. Fresh picks arriving behind it are used the next time Home opens. The copy holds twelve titles, and none when the top of Home shows something else. A title that is started, saved or turned down leaves it at once (`src/api/known-titles.ts`).
+Home starts from the picks it had last time: from this visit, or from the copy of the last one that `src/api/last-visit.ts` keeps on the device for one session and one profile. Fresh picks arriving behind it are used the next time Home opens. The copy holds twelve titles, and none when they are not at the top of Home. A title that is started, saved or turned down leaves it at once (`src/api/known-titles.ts`).
 
-With nothing to start from, Home waits at most two seconds for saved picks, then uses the first catalog as before. The first visit of a new profile does the same while its picks are made.
+With nothing to start from, Home waits at most two seconds for saved picks, then uses the first catalog, unless something else is chosen too. The first visit of a new profile does the same while its picks are made.
+
+## Top of Home
+
+Settings → Home → Top of Home lists what feeds the banner: Made for you, any catalog and any watchlist, each with a switch and in the viewer's order. `src/features/catalog/top-of-home.ts` takes one title from each in turn, six in all, without doubles.
+
+- **Loading.** Only the first six sources that are on are asked, and another when one of those has nothing. They share their requests with the rows below. One that has not answered keeps its places as empty dots, so whoever answers first is shown where it belongs and nothing moves when the others follow.
+- **What was first shown stays** while the page is open. Newer titles are used the next time Home opens, as with picks. A source that failed is shown as soon as it does answer, if nothing else is there by then.
+- **Failing, empty or missing sources** are skipped. When that leaves nothing, the first catalog is shown, except when only empty watchlists are chosen: then there is no banner. The page offers to remove what is gone.
+- **Above the title** stands a pick's own reason, or the name of the catalog or list.
+- **As rows too.** With that off, the chosen catalogs and lists are left out below for as long as they are on. The order, switches and types of those rows are kept.
 
 ## Limits
 
@@ -48,9 +58,9 @@ The page asks for similar titles only when the viewer scrolls down to them, and 
 `browse_layout_json` holds the choices, per profile:
 
 ```json
-{ "hero": { "hidden": false, "source": "auto", "rotate": true }, "madeForYou": { "search": true, "channels": true } }
+{ "hero": { "hidden": false, "source": "auto", "rotate": true, "keepRows": true, "sources": [{ "key": "auto", "on": true }, { "key": "watchlist:…", "on": true }] }, "madeForYou": { "search": true, "channels": true } }
 ```
 
-`hero.source` is the only choice for the top of Home: `auto` is For you, `first` is the first available catalog, anything else is a row key, and `hidden` turns it off. `src/features/for-you/preferences.ts` reads and writes all of this. With everything off, nothing is ranked or fetched. An app from before these switches saves the layout without `madeForYou`; the server then keeps what was chosen.
+`hero.sources` is what the top of Home may show, in order: `auto` is Made for you, `first` is the first available catalog, anything else is a row key. `hidden` and `source` repeat the first one that is on, for the release before this one. That release changes only those two, or drops `sources`, so `shared/top-of-home.js` lets them win where they disagree. Always read the list through it. `src/features/for-you/preferences.ts` has the two switches beside it. With everything off, nothing is ranked or fetched. An app from before these switches saves the layout without `madeForYou`; the server then keeps what was chosen.
 
 The account export includes each profile's picks and the titles it turned down. Both go with the profile or the account.

@@ -163,6 +163,29 @@ test('of watch history the newest wins, cleared or not, and again changes nothin
   assert.deepEqual(await db.all('SELECT profile_id,media_id,created_at FROM pick_dismissals'), [{ profile_id: 'u-a', media_id: 'tt5', created_at: day(1) }]);
 });
 
+test('what was cleared from New episodes stays away, and when that was last opened is the later of the two', async t => {
+  const { db, call, send } = await setUp(t), ago = days => new Date(Date.now() - days * 86400000).toISOString();
+  const cleared = (video, at) => ({ show: 'tt1', video, at }), bell = async () => (await call('GET', '/api/episode-library?releases=1')).body.bell;
+  const items = [cleared('tt1:1:1', ago(9)), cleared('tt1:1:1', ago(5)), cleared('tt1:1:2', '2999-01-01T00:00:00Z'), cleared('tt1:1:3', ago(200))];
+  await send('cleared', items); await send('opened', [{ at: ago(4) }]);
+  const first = await bell(), rows = () => db.all('SELECT * FROM cleared_episodes ORDER BY video_id'), saved = await rows();
+  assert.deepEqual(first.cleared.sort(), [['tt1', 'tt1:1:1'], ['tt1', 'tt1:1:2']]); assert.ok(saved[0].cleared_at > ago(6)); assert.ok(saved[1].cleared_at <= new Date().toISOString());
+  await send('cleared', items.slice(0, 1)); await send('opened', [{ at: ago(8) }]);
+  assert.deepEqual([(await bell()).opened_at, await rows()], [first.opened_at, saved], 'again, or from an older download');
+  await call('PUT', '/api/new-episodes/opened'); await call('PUT', '/api/new-episodes/cleared', { cleared: true, items: [{ media_id: 'tt2', video_ids: ['tt2:1:1'] }] });
+  const since = await bell();
+  await send('cleared', items); await send('opened', [{ at: ago(4) }]);
+  assert.deepEqual([(await bell()).opened_at, (await bell()).cleared.length], [since.opened_at, 3]);
+  await send('opened', [{ at: new Date().toISOString() }]);
+  assert.ok((await bell()).opened_at > since.opened_at);
+  // Looking at the list is not using the profile, or choosing settings.
+  await call('PUT', '/api/new-episodes/opened', undefined, { user: 'other' });
+  assert.deepEqual((await call('GET', '/api/restore', undefined, { user: 'other' })).body, { settings: false });
+  assert.equal((await send('profiles', [person('p1', 'Maya')], {}, { user: 'other' })).ids[0], 'other-a');
+  const { body } = await call('GET', '/api/account/export');
+  assert.deepEqual([body.new_episodes_opened.length, body.cleared_episodes.length], [1, 3]);
+});
+
 test('channels come back with their lists and how far they had got', async t => {
   const { db, call, send, lists } = await setUp(t);
   const [friday] = await lists(['Friday']), [theirs] = await lists(['Theirs'], { user: 'other' });
@@ -246,6 +269,23 @@ test('settings replace the ones here, for this profile’s own lists and addons'
   assert.deepEqual(await db.all('SELECT * FROM player_settings ORDER BY media_id'), [{ profile_id: 'u-a', media_type: '', media_id: '', value: '{"playback_speed":1.5}' }, { profile_id: 'u-a', media_type: 'movie', media_id: 'tt1', value: '{"subtitle_language":"en"}' }]);
 });
 
+test('the top of Home comes back with every source that is here, in order', async t => {
+  const { call, send, lists, addon } = await setUp(t);
+  await addon('mine');
+  const [friday] = await lists(['Friday']), ids = { lists: { 'old-Friday': friday }, addons: { 'old-addon': 'mine' } };
+  const restored = async hero => { await send('settings', [{ layout: { hero: { rotate: true, ...hero }, pages: { home: {} } }, playback: {}, automatic: {}, subtitles: {}, skip: null }], ids); return (await call('GET', '/api/settings/browse-layout')).body.hero; };
+  const on = (key, value = true) => ({ key, on: value }), catalog = id => `catalog:${id}:movie:top`, list = id => `watchlist:${id}`;
+  assert.deepEqual(await restored({ hidden: false, source: list('old-Friday'), keepRows: false, sources: [on('auto', false), on(list('old-Friday')), on(catalog('gone')), on(catalog('old-addon')), on('first', false)] }),
+    { hidden: false, source: list(friday), rotate: true, keepRows: false, sources: [on('auto', false), on(list(friday)), on(catalog('mine')), on('first', false)] });
+  // The first of them is not here. The next one leads, and none is turned off for it.
+  assert.deepEqual(await restored({ hidden: false, source: catalog('gone'), sources: [on(catalog('gone')), on(catalog('old-addon')), on(list('old-Friday'))] }),
+    { hidden: false, source: catalog('mine'), rotate: true, sources: [on(catalog('mine')), on(list(friday)), on('auto', false)] });
+  assert.deepEqual(await restored({ hidden: false, source: catalog('gone'), sources: [on(catalog('gone')), on('auto', false)] }), { hidden: false, source: 'auto', rotate: true, sources: [on('auto')] }, 'as before there were several');
+  assert.deepEqual(await restored({ hidden: true, source: list('old-Friday'), sources: [on(list('old-Friday'), false), on('auto', false)] }), { hidden: true, source: list(friday), rotate: true, sources: [on(list(friday), false), on('auto', false)] });
+  // Changed last in the release that knows only one.
+  assert.deepEqual(await restored({ hidden: false, source: 'first', sources: [on(catalog('old-addon'))] }), { hidden: false, source: 'first', rotate: true, sources: [on('first'), on(catalog('mine'), false), on('auto', false)] });
+});
+
 test('anything out of bounds is refused, and nothing of another account is touched', async t => {
   const { db, call } = await setUp(t);
   const refused = async (part, body, status = 400, options) => { const answer = await call('POST', `/api/restore/${part}`, body, options); assert.equal(answer.status, status, `${part} ${JSON.stringify(body).slice(0, 200)} ${JSON.stringify(answer.body)}`); return answer.body.error; };
@@ -254,8 +294,9 @@ test('anything out of bounds is refused, and nothing of another account is touch
   await refused('profiles', { version: 1, items: [person('p', 'x'.repeat(41))] }); await refused('profiles', { version: 1, items: Array.from({ length: 51 }, (_, index) => person(`p${index}`, `P${index}`)) });
   await refused('lists', { version: 1, create: true, items: [{ id: 'l', name: 'a\0', description: null, at: day(1), changed: day(1) }] });
   await refused('player', { version: 1, items: [{ type: 'movie\0', id: 'tt1', value: {} }] });
+  await refused('cleared', { version: 1, items: [{ show: 'tt1', video: 'é'.repeat(501), at: day(1) }] }); await refused('opened', { version: 1, items: [{ at: 'yesterday' }] });
   await refused('channels', { version: 1, items: Array(31).fill(channel('c', 'C')) });
-  for (const part of ['lists', 'items', 'history', 'dismissals', 'channels', 'settings', 'player']) await refused(part, { version: 1, items: [seen('tt1')] }, 404, { profile: 'other-a' });
+  for (const part of ['lists', 'items', 'history', 'dismissals', 'cleared', 'opened', 'channels', 'settings', 'player']) await refused(part, { version: 1, items: [seen('tt1')] }, 404, { profile: 'other-a' });
   await refused('history', { version: 1, items: [seen('tt1', { title: 'x'.repeat(1_100_000) })] }, 413);
   // More than was asked for is not kept: not a role, not another owner.
   assert.equal((await call('POST', '/api/restore/history', { version: 1, role: 'admin', items: [{ ...seen('tt1'), user_id: 'other', profile_id: 'other-a', last_stream_url: 'https://x.example.test' }] })).status, 200);

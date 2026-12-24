@@ -56,3 +56,46 @@ test('episode catalog refresh, outage fallback, provider removal and profile iso
   const removed=await request('/api/episodes/series/show');assert.deepEqual(removed.items[0].videoIds,['b:1']);
   await request('/api/episodes/movie/show','GET',undefined,400);
 });
+
+test('the bell is kept per profile, clears and brings back episodes, and goes with the account', async t => {
+  let code;
+  const {app,db}=createApp({database:await testDatabase(t),allowPrivateAddons:true,sendVerificationEmail:async value=>{code=value.code;}});
+  const server=createServer(app),base=await listen(server);
+  t.after(async()=>{server.closeAllConnections();server.close();await db.close();});
+  let token,profile;
+  async function request(path,method='GET',body,status=200){const response=await fetch(base+path,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:`Bearer ${token}`}:{}),...(profile?{'X-Wadi-Profile':profile}:{})},body:body?JSON.stringify(body):undefined});assert.equal(response.status,status);return response.status===204?null:response.json();}
+  await request('/api/new-episodes/opened','PUT',{},401);await request('/api/new-episodes/cleared','PUT',{items:[]},401);
+  const pending=await request('/api/auth/register','POST',{email:'bell@example.com',password:'local-episode-test'},202);
+  token=(await request('/api/auth/verify-email','POST',{challenge:pending.challenge,code})).token;
+  const second=(await request('/api/profiles','POST',{name:'Second',avatar_key:'avatar-2'},201)).id;
+  const bell=async()=>(await request('/api/episode-library?releases=1')).bell,clear=(items,cleared=true,status=204)=>request('/api/new-episodes/cleared','PUT',{items,cleared},status);
+  assert.deepEqual(await bell(),{opened_at:null,cleared:[]});
+  assert.equal('bell' in await request('/api/episode-library'),false);
+  const {opened_at}=await request('/api/new-episodes/opened','PUT');
+  assert.ok(Math.abs(Date.parse(opened_at)-Date.now())<60000);
+  await clear([{media_id:'show',video_ids:['a:1','b:1']},{media_id:'other',video_ids:['x']}]);
+  await clear([{media_id:'show',video_ids:['a:1']}]);
+  const sorted=async()=>(await bell()).cleared.map(pair=>pair.join()).sort();
+  assert.deepEqual(await sorted(),['other,x','show,a:1','show,b:1']);assert.equal((await bell()).opened_at,opened_at);
+  // Looking at the list is not a setting: a row there means this profile has chosen some of its own.
+  assert.equal((await db.all('SELECT 1 FROM user_settings')).length,0);
+  await clear([{media_id:'show',video_ids:['a:1','b:1']}],false);assert.deepEqual(await sorted(),['other,x']);
+  for(const items of [[],[{media_id:'show',video_ids:[]}],[{media_id:'',video_ids:['x']}],[{media_id:'show',video_ids:['a\0']}],[{media_id:'字'.repeat(512),video_ids:['x']}],Array(51).fill({media_id:'a',video_ids:['x']})])await clear(items,true,400);
+  const exported=await request('/api/account/export'),text=JSON.stringify(exported);
+  assert.ok(text.includes('"cleared_episodes":[{'));assert.ok(text.includes(opened_at));
+  await db.run("UPDATE cleared_episodes SET cleared_at='2000-01-01T00:00:00Z'");
+  await clear([{media_id:'show',video_ids:['c']}]);assert.deepEqual(await sorted(),['show,c'],'old ones are forgotten');
+  const both=Array.from({length:40},(_,show)=>({media_id:`many-${show}`,video_ids:Array.from({length:150},(_,video)=>`${video}`)}));
+  for(const cleared of [true,false,true,false,true,false])await Promise.all([clear(both,cleared),clear(both.toReversed(),cleared)]);
+  assert.deepEqual(await sorted(),['show,c'],'two devices at once');
+  const many=Array.from({length:12},(_,show)=>({media_id:`many-${show}`,video_ids:Array.from({length:1000},(_,video)=>`${video}`)}));
+  await clear(many);await clear([{media_id:'show',video_ids:['d']}]);
+  const kept=await sorted();assert.equal(kept.length,10000,'nobody can fill the table');assert.ok(kept.includes('show,d'));
+  await db.run("DELETE FROM cleared_episodes WHERE video_id<>'c'");
+  const first=(await request('/api/profiles')).items.find(item=>item.id!==second).id;
+  profile=second;assert.deepEqual(await bell(),{opened_at:null,cleared:[]});
+  await clear([{media_id:'show',video_ids:['c']}]);profile=first;await clear([{media_id:'show',video_ids:['c']}],false);
+  profile=second;assert.deepEqual(await sorted(),['show,c']);
+  profile=first;await request('/api/profiles/'+second,'DELETE',undefined,204);
+  assert.equal((await db.all('SELECT 1 FROM cleared_episodes')).length,0);
+});

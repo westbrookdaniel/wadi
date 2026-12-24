@@ -7,7 +7,7 @@ import { useIsPhone } from '@/hooks/use-media-query'
 import { cn } from '@/lib/utils'
 import { menuItem, menuPanel } from './menu-styles'
 
-export type MenuOption = { label: string; icon?: ComponentType<{ className?: string }>; onSelect: () => void; danger?: boolean; disabled?: boolean; /** A choice, and whether it is the current one. */ checked?: boolean }
+export type MenuOption = { label: string; /** Beside the label, to tell two of the same name apart. */ detail?: string; icon?: ComponentType<{ className?: string }>; onSelect: () => void; danger?: boolean; disabled?: boolean; /** A choice, and whether it is the current one. */ checked?: boolean }
 
 /** A menu behind "…" or another button: a popover with a pointer, a sheet of buttons on a phone. */
 export function OptionsMenu({ label, options, trigger, align = 'end', className = 'grid size-10 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring data-[state=open]:bg-muted' }: {
@@ -18,7 +18,7 @@ export function OptionsMenu({ label, options, trigger, align = 'end', className 
   const button = trigger ?? <button type="button" aria-label={label} className={className}><Ellipsis className="size-5" aria-hidden="true" /></button>
   const content = (option: MenuOption) => {
     const Icon = option.icon
-    return <>{Icon ? <Icon className="size-[18px] shrink-0 opacity-70" aria-hidden="true" /> : null}<span className="min-w-0 flex-1 truncate text-left">{option.label}</span>{option.checked ? <Check className="size-4 shrink-0" aria-hidden="true" /> : null}</>
+    return <>{Icon ? <Icon className="size-[18px] shrink-0 opacity-70" aria-hidden="true" /> : null}<span className="min-w-0 flex-1 truncate text-left">{option.label}</span>{option.detail ? <span className="max-w-[45%] truncate text-sm font-normal text-muted-foreground">{option.detail}</span> : null}{option.checked ? <Check className="size-4 shrink-0" aria-hidden="true" /> : null}</>
   }
   if (phone) return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild>{button}</DialogTrigger>

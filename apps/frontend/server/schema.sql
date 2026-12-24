@@ -172,6 +172,19 @@ CREATE TABLE IF NOT EXISTS episode_catalogs (
   fetched_at TEXT NOT NULL,
   PRIMARY KEY(user_id, addon_id, media_type, media_id)
 );
+-- New episodes, per profile: when the list was last opened, and which episodes were cleared from it.
+-- Not in user_settings: a row there says that a profile has settings of its own.
+CREATE TABLE IF NOT EXISTS new_episodes_opened (
+  profile_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+  opened_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cleared_episodes (
+  profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  media_id TEXT NOT NULL,
+  video_id TEXT NOT NULL,
+  cleared_at TEXT NOT NULL,
+  PRIMARY KEY(profile_id, media_id, video_id)
+);
 
 -- Default for profiles that have not chosen their own (see user_settings.skip_segments_enabled).
 ALTER TABLE users ADD COLUMN IF NOT EXISTS introdb_enabled BOOLEAN NOT NULL DEFAULT TRUE;

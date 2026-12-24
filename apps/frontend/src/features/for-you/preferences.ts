@@ -6,34 +6,18 @@ import { normalizeBrowseLayout } from '@/features/catalog/browse-layout'
 import { dismissSettingActions } from '@/components/ui/toast-context'
 import { flushAutosaves } from '@/lib/autosave'
 
-/**
- * What a profile wants made for it. Stored in the Home layout:
- * the top of Home is one choice (`hero.source`, or `hero.hidden` for off), so no second switch
- * can disagree with it. Search and channels sit beside it in `madeForYou`.
- */
-export type MadeForYou = {
-  /** 'auto' is For you, 'first' is the first available catalog, 'off' hides it. Anything else is a row key. */
-  topOfHome: string
-  search: boolean
-  channels: boolean
-}
+/** What a profile wants made for it, besides the top of Home (`shared/top-of-home.js`). Stored in the Home layout. */
+export type MadeForYou = { search: boolean; channels: boolean }
 
 export function readMadeForYou(layout: Partial<BrowseLayout> | null | undefined): MadeForYou {
   return {
-    topOfHome: layout?.hero?.hidden ? 'off' : layout?.hero?.source ?? 'auto',
     search: layout?.madeForYou?.search ?? true,
     channels: layout?.madeForYou?.channels ?? true,
   }
 }
 
 export function writeMadeForYou(layout: BrowseLayout, change: Partial<MadeForYou>): BrowseLayout {
-  const { topOfHome, ...switches } = change
-  const hero = { hidden: false, source: 'auto', rotate: true, ...layout.hero }
-  return {
-    ...layout,
-    ...(topOfHome === undefined ? {} : { hero: topOfHome === 'off' ? { ...hero, hidden: true } : { ...hero, hidden: false, source: topOfHome } }),
-    ...(Object.keys(switches).length ? { madeForYou: { search: true, channels: true, ...layout.madeForYou, ...switches } } : {}),
-  }
+  return { ...layout, madeForYou: { search: true, channels: true, ...layout.madeForYou, ...change } }
 }
 
 /** The saved choices, and a way to change them without touching the rest of the Home layout. */

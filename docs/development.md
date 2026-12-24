@@ -271,15 +271,15 @@ The file never leaves the browser. Only the chosen addons, titles and places are
 | --- | --- | --- |
 | Profiles | Name, picture and colour | Matched by id, then by name. Others are made while there is room (5). The `Main` of a new account becomes the first one while it is unused and has never been edited |
 | Lists | Lists and their titles, with their dates | Matched by id, then by name, and never two as one: a second `Films` becomes `Films 2`. Titles are only added |
-| Watch history | Watched, places to continue, and what was put away or turned down | Whatever changed last wins, cleared places included |
+| Watch history | Watched, places to continue, what was put away or turned down, and what was cleared from New episodes | Whatever changed last wins, cleared places included. New episodes counts from the later time its list was opened |
 | Channels | Your own and kept ones, and where "In order" had got to | Matched by id, ready-made key, then name. A taken number becomes the next free one |
 | Addons | Link and setup | Those already here stay as they are. New ones have to answer. After **Try again** the settings are sent once more, because Home and the source rules name addons |
 | Settings | Home, playback, source rules, subtitles, skipping | Replaced, so the switch starts off when the account has settings |
 
-- Email, password, sessions, connected apps, API keys, invites and the admin role are never read from the file. Settings that belong to a device (theme, player, conversion) are not in it.
-- Restoring twice changes nothing, and a restore that was stopped can be run again. Titles taken off a list since the download do come back.
+- Email, password, sessions, connected apps, API keys, invites and the admin role are never read from the file. Settings that belong to a device (theme, size, spoilers, player, conversion) are not in it.
+- Restoring twice changes nothing, and a restore that was stopped can be run again. Titles taken off a list since the download do come back, and episodes brought back with Undo are cleared again.
 - Without **Profiles**, only profiles that are already here are filled in.
-- Dates later than `exported_at` count as that moment. A part of Home that is not known here is left out, without the rest of it.
+- Dates later than `exported_at` count as that moment. A part of Home that is not known here is left out, without the rest of it. The top of Home keeps its sources that are here, in order; when none that was on is, it shows Made for you.
 - Requests for one profile wait for each other, so two restores at once end as one would.
 - A file with another `version` is refused. Tables that are not known are ignored, and older files may lack some, so adding to the export needs no new version.
 - The export is sent in pieces, and leaves out the episode lists inside saved shows. `channel_places` holds where channels that play in order have got to. The rest of a timetable is made again.

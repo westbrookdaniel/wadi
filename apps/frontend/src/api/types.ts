@@ -203,12 +203,13 @@ export type BrowseLayoutPage = {
   hidden: string[]
 }
 
+/** `showCalendar` no longer does anything. The release before this one cannot save without it. */
 export type NewEpisodesPreferences = { showBadges: boolean; showCalendar: boolean; days: number; includeSpecials: boolean; listId: string }
 
 export type BrowseLayout = {
   newEpisodes?: NewEpisodesPreferences
-  /** source: 'auto' is For you, 'first' is the first available catalog, anything else is a row key. */
-  hero?: { hidden: boolean; source: string; rotate: boolean }
+  /** Read with `topSources`. `hidden` and `source` repeat the first of `sources` for the release before this one. `keepRows` false takes them out of the rows. */
+  hero?: { hidden: boolean; source: string; rotate: boolean; sources?: { key: string; on: boolean }[]; keepRows?: boolean }
   madeForYou?: { search: boolean; channels: boolean }
   pages: { home: BrowseLayoutPage }
 }

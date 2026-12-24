@@ -9,6 +9,7 @@ import { useDeviceStore } from '@/store/device-store'
 import { usePlaybackDefaults } from '@/store/use-playback-defaults'
 import { ProfileAvatar } from '../app-shell/profile-avatar'
 import { buildBrowseRowCandidates } from '../catalog/browse-layout'
+import { topSummary } from '../catalog/top-of-home'
 import { PageHeader } from './controls'
 import { pictureLabel } from './presets'
 import { fromHash, pageTitles, themeNames } from './settings-index'
@@ -75,9 +76,8 @@ function usePageValues(): Partial<Record<TopPage, string>> {
   const playback = usePlaybackDefaults(), subtitles = useQuery(subtitleStyleQuery(profileId)).data
   const addons = useQuery(addonsQuery()).data, profiles = useQuery(profilesQuery()).data
   const theme = useDeviceStore(state => state.theme)
-  const source = layout?.hero?.source ?? 'auto'
   return {
-    home: layout ? layout.hero?.hidden ? 'Nothing on top' : source === 'auto' ? 'For you' : source === 'first' ? 'First catalog' : catalogs && lists ? buildBrowseRowCandidates(catalogs, lists).find(row => row.key === source)?.title : undefined : undefined,
+    home: layout && catalogs && lists ? topSummary(layout, buildBrowseRowCandidates(catalogs, lists)) : undefined,
     playback: playback.ready && !playback.profileError ? pictureLabel(playback.settings) : undefined,
     subtitles: subtitles ? sizeLabel(subtitles.style ?? subtitles.device) : undefined,
     addons: addons ? String(addons.length) : undefined,

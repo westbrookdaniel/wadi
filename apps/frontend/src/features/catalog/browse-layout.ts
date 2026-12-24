@@ -5,7 +5,7 @@ import type {
   UserList,
 } from '@/api/types'
 
-type BrowseRowKind = 'catalog' | 'watchlist' | 'continue' | 'new-episodes'
+type BrowseRowKind = 'catalog' | 'watchlist' | 'continue'
 
 export type BrowseRowCandidate = {
   key: string
@@ -18,6 +18,8 @@ export type BrowseRowCandidate = {
 }
 
 export const CONTINUE_WATCHING_ROW_KEY = 'continue_watching'
+/** New episodes were a row on Home once. Hiding that row is still what turns them off, so both releases agree. */
+export const NEW_EPISODES_ROW_KEY = 'new_episodes'
 
 const emptyPage = (): BrowseLayoutPage => ({ order: [], hidden: [] })
 
@@ -77,7 +79,6 @@ export function buildBrowseRowCandidates(
   const rows: BrowseRowCandidate[] = []
 
   rows.push({ key: CONTINUE_WATCHING_ROW_KEY, kind: 'continue', title: 'Continue Watching' })
-  rows.push({ key: 'new_episodes', kind: 'new-episodes', title: 'New episodes', subtitle: 'Releases from shows in your lists' })
 
   for (const entry of catalogs) {
     if (entry.catalog.extra?.some(extra => extra.name === 'search' && extra.isRequired)) continue

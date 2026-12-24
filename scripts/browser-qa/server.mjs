@@ -85,7 +85,7 @@ const server = createServer(async (req, res) => {
     if (path === '/api/episodes/series/qa-show') return json(res,{media_type:'series',media_id:'qa-show',stale:false,items:episodes,sources:[{addonId:'qa-addon',fetchedAt:new Date().toISOString(),stale:false}]});
     if (/^\/api\/titles\/[^/]+\/[^/]+\/similar$/.test(path)) return json(res,{items:[]});
     if (/^\/api\/people\/[^/]+\/titles$/.test(path)) return json(res,{items:[],pending:0,failed:false});
-    if (path === '/api/episode-library') return json(res,{items:[],truncated:false});
+    if (path === '/api/episode-library') return json(res,{items:[],truncated:false,bell:{opened_at:null,cleared:[]}});
     if (path === '/api/continue-watching') return json(res,{items:[...watches.values()].filter(item=>item.position_seconds>0&&!item.watched)});
     if (path.startsWith('/api/subtitles/') && streamTargets[path.slice('/api/subtitles/'.length)]) return json(res,{responses:[]});
     if (path.startsWith('/api/streams/') && streamTargets[path.slice('/api/streams/'.length)]) return json(res,{responses:[{addon_id:'qa-addon',response:{streams:rule.empty?[]:rule.unavailable?[{name:'Unavailable synthetic stream',url:''}]:streamTargets[path.slice('/api/streams/'.length)].map(source=>({name:`QA ${source}`,url:`http://127.0.0.1:${port}/multitrack.webm?token=synthetic-only&source=${source}`,subtitles:[['qa-en','eng','english.srt'],['qa-fr','fra','french.srt'],['qa-en-alt','eng','english-alternate.srt']].map(([id,lang,file])=>({id,lang,url:`http://127.0.0.1:${port}/${file}`}))}))}}]});

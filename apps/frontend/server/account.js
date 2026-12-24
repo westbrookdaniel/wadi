@@ -33,7 +33,7 @@ export function addAccountRoutes(app, db) {
       // Like the integrations above, without the code that gives access.
       result.invites = await tx.all('SELECT id,profile_id,allowed,max_joins,joined,created_at,expires_at FROM invites WHERE user_id=?', req.user.id);
       result.player_settings = await tx.all('SELECT player_settings.* FROM player_settings JOIN profiles ON profiles.id=player_settings.profile_id WHERE profiles.user_id=?', req.user.id);
-      for (const table of ['profile_picks','pick_dismissals']) result[table] = await tx.all(`SELECT ${table}.* FROM ${table} JOIN profiles ON profiles.id=${table}.profile_id WHERE profiles.user_id=?`, req.user.id);
+      for (const table of ['profile_picks','pick_dismissals','new_episodes_opened','cleared_episodes']) result[table] = await tx.all(`SELECT ${table}.* FROM ${table} JOIN profiles ON profiles.id=${table}.profile_id WHERE profiles.user_id=?`, req.user.id);
       // The episodes of a saved show are its addon's to tell, and many times larger than everything else.
       for (const item of result.list_items) if (item.meta_json?.includes('"videos"')) item.meta_json = JSON.stringify({ ...JSON.parse(item.meta_json), videos: undefined });
       // Where channels that play in order have got to. The rest of a timetable is made again.

@@ -85,6 +85,32 @@ The desktop development build and sign-in window were opened, and the web login 
 - Delay one addon while another responds quickly. Fast results should appear immediately, and late ones must not move the row under the pointer or the focused row; a hung addon should fail after its own ten-second timeout.
 - Fail one provider (including TorBox), then all providers. Confirm named non-blocking messages, a reason where known, and a retry for each failed addon. Retry should not refetch successful addons, and working/cached streams should remain usable. Repeat in the Sources drawer and the player's episode picker.
 
+## New episodes
+
+- Save shows with episodes that came out today, yesterday and last week, one with several, and one with only upcoming episodes. The bell counts the shows that are new, the list groups them by day, and nothing upcoming is in it. Open and close it: the count goes, and the dots with it the next time.
+- Clear one line with the mouse and one with the keyboard, then everything, and use Undo each time without the list closing. Sign in on another device: the same lines are gone there, for this profile only.
+- Watch an episode and mark another watched. Both leave the list and the +1 badges.
+- Close the list with Escape, Back, and a press beside it. The bell has the focus again. Press a line for several episodes: the first unwatched one opens.
+- Try it at 900 pixels wide, in a window under 560 pixels high (the bell joins the links), with fifty shows, with none, with very long names, in Light, Sand and Oasis, at 80% and 150%, and on Settings and a title's page.
+- Turn on **Hide spoilers**: the pictures of unwatched episodes are blurred from the start, and with titles hidden a line says only S1 E9. An episode that was begun shows both.
+- Turn off **Show new episodes** in Home settings: the bell goes, also while Wadi loads, and the +1 badges stay. A profile that had hidden the old row starts like that.
+
+## The bar on a phone
+
+- The bar has Home, Search, the middle button, Watchlists and the profile picture. Press the middle one: Channels, New episodes and Discover spring out of it, and go back in with the X, a press beside them, Back, Escape or another button of the bar. Press again halfway through either way: they turn around without a jump.
+- Press the middle button, slide to a choice and let go there, on a real iPhone and Android phone as well. Let go beside the choices: they stay. Swipe home from the bottom edge starting on the button: they go.
+- With something new there is a dot on the button and a count on New episodes, and both go once the list has been open. On Channels, Discover and titles opened from them the middle button is the current one. Turn off **Show new episodes**: the other two come out, evenly.
+- In the list, swipe a line left and right, clear one with its X, clear everything, and use Undo each time without the list closing. Pull the sheet down on its handle, its title and a line. With fifty shows it scrolls, and scrolling never clears a line. On an iPhone, swipe back from the left edge over a line: the line stays.
+- Repeat at 320 pixels, on its side, installed on a phone with a home indicator, with larger text, in Light, Sand and Oasis, at 110% and 125% where they are offered, with reduced motion (a fade only) and with VoiceOver or TalkBack. Up to 800 pixels wide a mouse gets the same bar, and from 801 the rail and its bell are as before.
+
+## Top of Home
+
+- Before updating, choose For you, First catalog, one catalog, one watchlist and Nothing on different profiles. After it each shows the same as before, and the page lists that choice.
+- Settings → Home → Top of Home: add a catalog and a watchlist, drag them with the mouse, by touch and with the keyboard (Space on the handle, arrows, Space), and turn them off and on. The banner on the page follows, and Home shows the same titles in the same order.
+- Slow one addon down: Home shows a title of another source at once and nothing moves when the slow one answers. Break an addon: its titles are left out without a message. Uninstall one: the page says it is no longer available and can remove it.
+- Reload Home: the banner is there at once with the last titles. Turn everything off: no banner. Turn off **Also keep these as rows**: those rows go from Home, and come back as they were.
+- Change the top of Home in the release before this one, on another device. The new one follows.
+
 ## Profile pictures
 
 - On a real iPhone and Android phone, edit a profile: scroll to the last picture, choose it and save, then type a name with the keyboard open. **Save** stays in reach, also in landscape.

@@ -5,7 +5,7 @@ import { count, identity, isObject, parse, readAddons, text, type ImportedAddon,
 // behind here, and the server looks at everything again. Email, connected apps and invites are never even read.
 
 /** Something to send: where to, and for which profile of the file. */
-export type Unit = { to: 'profiles' | 'lists' | 'items' | 'history' | 'dismissals' | 'channels' | 'settings' | 'player'; profile: string; value: Loose; /** Sent without being counted. */ quiet?: true }
+export type Unit = { to: 'profiles' | 'lists' | 'items' | 'history' | 'dismissals' | 'cleared' | 'opened' | 'channels' | 'settings' | 'player'; profile: string; value: Loose; /** Sent without being counted. */ quiet?: true }
 export type FileAddon = ImportedAddon & { /** What the file calls it. */ id?: string }
 export type WadiExport = { profiles: Pick<Profile, 'id' | 'name'>[]; addons: FileAddon[] } & Record<'people' | 'lists' | 'history' | 'channels' | 'settings', Unit[]>
 
@@ -62,6 +62,12 @@ export function readWadiExport(source: string, installed: { source_url: string; 
     const id = identity(row.media_id), type = row.media_type, at = date(row.created_at)
     return id && at && (type === 'movie' || type === 'series') ? { to: 'dismissals', quiet: true, value: { type, id, at } } : null
   })
+  // The bell: what was cleared from its list, and when that was last opened.
+  const cleared = perProfile(file.cleared_episodes, row => {
+    const show = identity(row.media_id), video = identity(row.video_id), at = date(row.cleared_at)
+    return show && video && at ? { to: 'cleared', quiet: true, value: { show, video, at } } : null
+  })
+  const opened = perProfile(file.new_episodes_opened, row => { const at = date(row.opened_at); return at ? { to: 'opened', quiet: true, value: { at } } : null }, 1)
 
   const places = new Map(rows(file.channel_places).map(row => [row.channel_id, row.aired]))
   const own = rows(file.channels).filter(row => row.kind === 'own').sort((a, b) => count(a.number) - count(b.number))
@@ -86,7 +92,7 @@ export function readWadiExport(source: string, installed: { source_url: string; 
   const addons = rows(file.addons).sort((a, b) => count(a.sort_order) - count(b.sort_order) || first('installed_at')(a, b)).map(row => ({ transportUrl: row.source_url, manifest: parse(row.manifest_json), config: parse(row.config_json), id: row.id })), byLink = new Map(addons.map(row => [text(row.transportUrl, 16385), row]))
   return {
     profiles: [...profiles.values()], people: [...profiles.values()].map(value => ({ to: 'profiles', profile: '', value })),
-    lists: [...lists, ...items], history: [...states, ...dismissals], channels, settings: [...settings, ...player],
+    lists: [...lists, ...items], history: [...states, ...dismissals, ...cleared, ...opened], channels, settings: [...settings, ...player],
     addons: readAddons(addons, installed, MAX_ADDONS).map(addon => { const row = byLink.get(addon.url); return { ...addon, id: identity(row?.id), ...isObject(row?.config) && size(row.config) <= 16_000 ? { config: row.config } : {} } }),
   }
 }
