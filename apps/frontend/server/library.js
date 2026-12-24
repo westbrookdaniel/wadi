@@ -10,6 +10,8 @@ const MAX_CATALOGS = 6, ITEMS_PER_CATALOG = 60, CONCURRENCY = 2;
 const MAX_PAGES = 24, ITEMS_PER_PAGE = 100, ENOUGH = 60, FEW_ON_A_PAGE = 20, PAGE = ' ? ';
 /** Pages kept for an account, the latest asked for, and titles found by a person's name that are looked up for one mix. */
 const PAGES_KEPT = 80, NAMED = 36;
+/** Titles this account only came across, whose facts are kept, the latest looked up. */
+const FACTS_KEPT = 1000;
 // Facts that came free say nothing about whether a lookup was tried.
 const NEVER = new Date(0).toISOString();
 const age = (at, now) => at ? now - Date.parse(at) : Infinity;
@@ -89,10 +91,11 @@ export function library({ db, userAddons, fetchMetadata, fetchCatalog, clock = D
   /**
    * Titles for a mix: what is known, and more pages of the right catalogs until `count` finds enough. Reads at most
    * `budget.lookups` of them now, two at a time; `pending` says there is more to read. `failed` is when no addon answered.
+   * With `searchOnly` nothing is read but searches for the people in its rules.
    */
-  async function gather(user, mix, { like = [], count, deadline, budget, retryMs = 10 * 60000 }) {
+  async function gather(user, mix, { like = [], count, deadline, budget, retryMs = 10 * 60000, searchOnly = false }) {
     const addons = await userAddons({ user }), pages = await known(user, addons), now = clock();
-    const runs = mixRuns(addons, mix, like).map(run => ({ ...run, page: 0, skip: 0 }));
+    const runs = mixRuns(addons, mix, like).filter(run => !searchOnly || run.extras.search).map(run => ({ ...run, page: 0, skip: 0 }));
     const skips = new Map(), candidates = () => [...pages].flatMap(([id, { items }]) => { const good = rated(items); return isSearch(id) ? [] : items.map((facts, index) => ({ facts, position: (skips.get(id) ?? 0) + index, size: 250, rated: good })); });
     const searches = () => [...skips.keys()].filter(isSearch);
     const result = (pending, failed = false) => ({ candidates: candidates(), found: searches().flatMap((id, _, all) => pages.get(id)?.items.slice(0, Math.min(12, Math.ceil(NAMED / all.length))) ?? []), pending, failed });
@@ -125,19 +128,27 @@ export function library({ db, userAddons, fetchMetadata, fetchCatalog, clock = D
     return result(0, tried && !answered);
   }
 
-  /** One metadata lookup, tried against at most two addons. An episode list that comes with it is kept too. */
-  async function lookup(user, addons, type, id) {
+  /** One metadata lookup, tried against at most two addons. An episode list that comes with it is kept too, unless only facts are wanted. */
+  async function lookup(user, addons, type, id, { deadline = Infinity, factsOnly = false } = {}) {
     let found = null;
-    for (const addon of addons.filter(item => supportsMeta(item, type, id)).slice(0, 2)) {
+    for (const [index, addon] of addons.filter(item => supportsMeta(item, type, id)).slice(0, 2).entries()) {
+      if (index && Date.now() >= deadline) break;
       const meta = (await fetchMetadata(addon, type, id).catch(() => null))?.meta;
       found ??= titleFacts(meta && { ...meta, id }, type);
-      if (type === 'series' && Array.isArray(meta?.videos)) await db.run('INSERT INTO episode_catalogs(user_id,addon_id,media_type,media_id,source_version,episodes_json,fetched_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,addon_id,media_type,media_id) DO UPDATE SET source_version=excluded.source_version,episodes_json=excluded.episodes_json,fetched_at=excluded.fetched_at',
+      if (!factsOnly && type === 'series' && Array.isArray(meta?.videos)) await db.run('INSERT INTO episode_catalogs(user_id,addon_id,media_type,media_id,source_version,episodes_json,fetched_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,addon_id,media_type,media_id) DO UPDATE SET source_version=excluded.source_version,episodes_json=excluded.episodes_json,fetched_at=excluded.fetched_at',
         user.id, addon.id, type, id, addon.updated_at, JSON.stringify(normalizeEpisodes(meta.videos)), stamp()).catch(() => { /* The addon was removed meanwhile. */ });
-      if (found && (type === 'movie' || meta?.videos?.length)) break;
+      if (found && (factsOnly || type === 'movie' || meta?.videos?.length)) break;
     }
     await saveFacts(user.id, type, id, found);
     return found;
   }
+
+  /** Forgets the oldest facts about titles that nobody on this account watched, saved or dismissed. Anyone can browse on forever. */
+  const forgetFacts = user => db.run(`DELETE FROM title_facts f USING (SELECT media_type,media_id FROM title_facts t WHERE user_id=?
+      AND NOT EXISTS (SELECT 1 FROM watch_states o WHERE o.user_id=t.user_id AND o.media_type=t.media_type AND o.media_id=t.media_id)
+      AND NOT EXISTS (SELECT 1 FROM list_items o WHERE o.user_id=t.user_id AND o.media_type=t.media_type AND o.media_id=t.media_id)
+      AND NOT EXISTS (SELECT 1 FROM pick_dismissals o JOIN profiles p ON p.id=o.profile_id WHERE p.user_id=t.user_id AND o.media_type=t.media_type AND o.media_id=t.media_id)
+      ORDER BY attempted_at DESC OFFSET ?) old WHERE f.user_id=? AND f.media_type=old.media_type AND f.media_id=old.media_id`, user.id, FACTS_KEPT, user.id);
 
   /**
    * Everything this profile did that says something about taste. Facts come free from saved
@@ -191,5 +202,5 @@ export function library({ db, userAddons, fetchMetadata, fetchCatalog, clock = D
       pending: Math.max(0, lookable.length - lookups),
     };
   }
-  return { pool, gather, known, history, lookup, saveFacts };
+  return { pool, gather, known, history, lookup, forgetFacts, saveFacts };
 }

@@ -10,7 +10,7 @@ type ArtworkProps = {
   alt?: string
   className?: string
   eager?: boolean
-  backdropSource?: 'detail' | 'catalog'
+  backdropSource?: 'catalog'
 }
 
 export function Artwork({ src, fallback, alt = '', className, eager = false, backdropSource }: ArtworkProps) {

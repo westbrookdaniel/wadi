@@ -248,7 +248,7 @@ Detail pages, the player source chooser and episode selection use independent Re
 
 Refetching retains cached rows; each successful addon response replaces its own rows, including a successful empty list. Failed requests retain that addon's cached rows and expose a named retry without hiding successful providers. Upstream HTTP status and recognized JSON debrid failure reasons are shown without configured paths, raw payloads or credentials. Unknown provider errors use a generic configuration/retry message. The API must be deployed with the frontend for scoped stream requests to take effect.
 
-Movie sources are always shown, and series use season/episode pickers before showing the selected episode's sources. The player's Copy link button copies the active URL.
+A film's sources are always shown; a show's appear over the episode list once an episode is chosen. The player's Copy link button copies the active URL.
 
 ## Profile isolation and playback session limits
 

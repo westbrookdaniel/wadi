@@ -8,8 +8,8 @@ import {
 } from './use-dynamic-backdrop-color'
 
 describe('route matching', () => {
-  it('matches media and browse routes', () => {
-    expect(isMediaDrivenPath('/media/movie/tt123')).toBe(true)
+  it('matches browse routes', () => {
+    expect(isMediaDrivenPath('/media/movie/tt123')).toBe(false)
     expect(isMediaDrivenPath('/home')).toBe(true)
     expect(isMediaDrivenPath('/discover')).toBe(true)
     expect(isMediaDrivenPath('/settings')).toBe(false)
@@ -17,18 +17,6 @@ describe('route matching', () => {
 })
 
 describe('resolveBackdropPosterSource', () => {
-  it('prefers detail image on media routes', () => {
-    const root = document.createElement('div')
-    root.innerHTML = `
-      <img data-bg-source="catalog" src="https://cdn.example/catalog.jpg" />
-      <img data-bg-source="detail" src="https://cdn.example/detail.jpg" />
-    `
-
-    expect(resolveBackdropPosterSource('/media/movie/1', root)).toBe(
-      'https://cdn.example/detail.jpg',
-    )
-  })
-
   it('uses first rendered catalog image for browse pages', () => {
     const root = document.createElement('div')
     root.innerHTML = `
@@ -186,13 +174,13 @@ describe('useDynamicBackdropColor', () => {
     })
   })
 
-  it('applies accent from detail poster and falls back when extraction fails', async () => {
+  it('applies accent from a poster and falls back when extraction fails', async () => {
     const extractAccent = vi
       .fn<
         (sourceUrl: string, signal: AbortSignal) => Promise<string | null>
       >()
       .mockImplementation(async (sourceUrl) => {
-        if (sourceUrl.endsWith('/detail-a.jpg')) {
+        if (sourceUrl.endsWith('/one.jpg')) {
           return '33 120 200'
         }
         throw new Error('cors blocked')
@@ -200,8 +188,8 @@ describe('useDynamicBackdropColor', () => {
 
     const { rerender } = render(
       <BackdropHarness
-        pathname="/media/movie/tt123"
-        detailSrc="https://cdn.example/detail-a.jpg"
+        pathname="/home"
+        catalogSources={['https://cdn.example/one.jpg']}
         extractAccent={extractAccent}
       />,
     )
@@ -238,8 +226,8 @@ describe('useDynamicBackdropColor', () => {
 
     rerender(
       <BackdropHarness
-        pathname="/media/movie/tt123"
-        detailSrc="https://cdn.example/detail-b.jpg"
+        pathname="/home"
+        catalogSources={['https://cdn.example/two.jpg']}
         extractAccent={extractAccent}
       />,
     )
@@ -280,13 +268,11 @@ describe('useDynamicBackdropColor', () => {
 
 function BackdropHarness({
   pathname,
-  detailSrc,
   catalogSources = [],
   catalogRects = {},
   extractAccent,
 }: {
   pathname: string
-  detailSrc?: string
   catalogSources?: string[]
   catalogRects?: Record<
     string,
@@ -298,9 +284,6 @@ function BackdropHarness({
 
   return (
     <div>
-      {detailSrc ? (
-        <img data-bg-source="detail" src={detailSrc} alt="" />
-      ) : null}
       {catalogSources.map((source) => (
         <img
           data-bg-source="catalog"

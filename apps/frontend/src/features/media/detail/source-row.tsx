@@ -1,4 +1,4 @@
-import { Copy, Ellipsis, Languages, Play, Volume2 } from 'lucide-react'
+import { Copy, Ellipsis, Play } from 'lucide-react'
 import { memo, useState, type ReactNode } from 'react'
 import type { AddonRecord } from '@/api/types'
 import { AddonAvatar } from '@/components/addon-avatar'
@@ -18,7 +18,7 @@ type Props = {
   whole?: boolean
   /** Tells it apart from a row that otherwise reads the same. */
   hint?: string
-  /** The large first row, with the one reason it is there. */
+  /** The large first row. Why it is there is only read out. */
   best?: string
   /** Stands out in place of a fact, such as "Playing now". */
   note?: ReactNode
@@ -40,15 +40,16 @@ export const SourceRow = memo(function SourceRow({ stream, addon, whole = true, 
     <span className="source-title">{facts.title}{facts.extra && !best ? <span> {facts.extra}</span> : null}</span>
     <span className="source-facts">
       {note ? <span className="source-note">{note}</span> : null}
-      {facts.sound ? <span><Volume2 aria-hidden="true" />{facts.sound}</span> : null}
-      {facts.languages ? <span><Languages aria-hidden="true" />{facts.languages}</span> : null}
+      {best && facts.languages ? <span>{facts.languages}</span> : null}
+      {facts.sound ? <span>{facts.sound}</span> : null}
+      {!best && facts.languages ? <span>{facts.languages}</span> : null}
       {best && facts.size ? <span>{facts.size}</span> : null}
       {hint ? <span className="source-hint">{hint}</span> : null}
       {kind ? <span>{kind}</span> : null}
     </span>
   </span>
   const content = best
-    ? <>{words}<span className="source-play"><Play aria-hidden="true" /></span><span className="source-reason">{avatar}{best}</span></>
+    ? <>{words}<span className="source-play"><Play aria-hidden="true" /></span></>
     : <>{avatar}{words}{facts.size ? <span className="source-size">{facts.size}</span> : null}</>
 
   return (

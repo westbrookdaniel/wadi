@@ -11,10 +11,13 @@ export function MediaCard({
   media,
   onOpen,
   action,
+  nameOnly = false,
 }: {
   media: CardMedia
   onOpen?: () => void
   action?: React.ReactNode
+  /** Without the line saying what kind of title it is and from when. */
+  nameOnly?: boolean
 }) {
   const { counts } = useContext(ReleaseContext)
   const count = counts['name' in media ? media.id : media.media_id] ?? 0
@@ -39,9 +42,9 @@ export function MediaCard({
       <div className="flex min-w-0 justify-between gap-1">
         <div className="min-w-0">
           <h3 className="m-0 max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-[0.95rem] tracking-normal max-[800px]:text-xs">{title}</h3>
-          <p className={cn('mt-1 mb-0 truncate text-[0.82rem] text-muted-foreground max-[800px]:text-[10px]')}>
+          {nameOnly ? null : <p className={cn('mt-1 mb-0 truncate text-[0.82rem] text-muted-foreground max-[800px]:text-[10px]')}>
             {[type, release].filter(Boolean).join(' • ')}
-          </p>
+          </p>}
         </div>
         {action}
       </div>

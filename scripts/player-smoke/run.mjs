@@ -292,9 +292,10 @@ try {
       await control({rules:{[path]:{}}});await button('Retry Synthetic QA').click();await expect(error).toBeHidden();await expect(page.getByRole('group',{name:'Show sources from',exact:true})).toBeVisible();
     });
     await phase('show seasons episode-bound choices ignore late responses and restore Back',async()=>{
+      const season=name=>page.getByRole('tab',{name,exact:true}),episodeRow=name=>page.getByRole('button').filter({has:page.getByText(name,{exact:true})});
       const oldPath='/api/streams/series/qa-episode-1';await control({rules:{[oldPath]:{hold:true}}});await page.goto(origin+'/media/series/qa-show');
-      await expect(detail('Synthetic QA show')).toBeVisible();await page.getByRole('button').filter({has:page.getByText('Synthetic episode 1',{exact:true})}).click();await expect.poll(async()=> (await state()).pending).toContain(oldPath);await expect(anySeek).toBeHidden();
-      await page.getByRole('complementary',{name:'Available sources'}).getByRole('button',{name:'Back',exact:true}).click();await button('Next season').click();await page.getByRole('button').filter({has:page.getByText('Synthetic episode 2',{exact:true})}).click();await expect(page.getByRole('group',{name:'Show sources from',exact:true})).toBeVisible();await expect(anySeek).toBeHidden();
+      await expect(detail('Synthetic QA show')).toBeVisible();await episodeRow('1. Synthetic episode 1').click();await expect.poll(async()=> (await state()).pending).toContain(oldPath);await expect(anySeek).toBeHidden();
+      await button('Back to episodes').click();await season('Season 2').click();await episodeRow('2. Synthetic episode 2').click();await expect(page.getByRole('group',{name:'Show sources from',exact:true})).toBeVisible();await expect(anySeek).toBeHidden();
       const requestedBefore=(await state()).requests.filter(row=>row.path===oldPath).length;await control({rules:{[oldPath]:{}},release:oldPath});await expect.poll(async()=> { const value=await state(); return [...value.completed,...value.aborted].filter(row=>row.path===oldPath).length; }).toBeGreaterThanOrEqual(requestedBefore);
       await expect(streamRow(7)).toBeEnabled();await expect(streamRow(5)).toBeHidden();await streamRow(8).click();await expect(anySeek).toHaveAttribute('aria-disabled','false');await startPlaying();await frequency(440);
       const selected=await selectedSession();expect(selected.target).toMatchObject({mediaType:'series',mediaId:'qa-show',videoId:'qa-episode-2',episodeContext:{season:2,episode:2}});expect(selected.stream.url).toBe(source(8));evidence.detailEpisode={target:selected.target,source:selected.stream.url};
@@ -304,7 +305,7 @@ try {
       await expect.poll(async()=> (await state()).writes.some(write=>write.media_type==='series'&&write.media_id==='qa-show'&&write.video_id==='qa-episode-2'&&write.position>=20&&write.position<=22)).toBe(true);
       expect((await state()).watches.find(watch=>watch.media_type==='series'&&watch.media_id==='qa-show'&&watch.video_id==='qa-episode-1').position_seconds).toBe(15);
       await expect(streamRow(8)).toBeEnabled();
-      await page.getByRole('complementary',{name:'Available sources'}).getByRole('button',{name:'Back',exact:true}).click();await expect(page.getByRole('combobox',{name:'Season',exact:true})).toContainText('Season 2');await button('Previous season').click();await page.getByRole('button').filter({has:page.getByText('Synthetic episode 1',{exact:true})}).click();await expect(page.getByRole('group',{name:'Show sources from',exact:true})).toBeVisible();await expect(streamRow(5)).toBeEnabled();await expect(streamRow(8)).toBeHidden();await expect(anySeek).toBeHidden();
+      await button('Back to episodes').click();await expect(season('Season 2')).toHaveAttribute('aria-selected','true');await season('Season 1').click();await episodeRow('1. Synthetic episode 1').click();await expect(page.getByRole('group',{name:'Show sources from',exact:true})).toBeVisible();await expect(streamRow(5)).toBeEnabled();await expect(streamRow(8)).toBeHidden();await expect(anySeek).toBeHidden();
       await page.screenshot({path:join(output,'series-detail.png')});
     });
   }

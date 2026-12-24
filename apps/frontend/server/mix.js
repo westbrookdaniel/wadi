@@ -51,11 +51,13 @@ const LENGTHS = { any: () => true, short: minutes => minutes <= 32, hour: minute
 /** Genres nothing is ever made from. */
 export const ADULT = /^(?:adult|erotica?|hentai|porn\w*|xxx)$/;
 const within = (facts, { from, to }) => facts.year >= from && facts.year <= to;
+/** The same name can be spelt with an accented letter or with a letter and an accent. */
+const sameName = (a, b) => a.normalize('NFKC').toLowerCase() === b.normalize('NFKC').toLowerCase();
 const matches = {
   genre: (facts, rule) => rule.value.split('&').every(genre => facts.genres?.includes(genre)),
   anime: facts => Boolean(facts.genres?.includes('anime')),
   country: (facts, rule) => facts.country === rule.value,
-  person: (facts, rule) => [...facts.directors ?? [], ...facts.cast ?? []].some(name => name.toLowerCase() === rule.value.toLowerCase()),
+  person: (facts, rule) => [...facts.directors ?? [], ...facts.cast ?? []].some(name => sameName(name, rule.value)),
   years: within,
   // Only says what to put first.
   like: () => true,

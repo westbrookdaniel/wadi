@@ -7,6 +7,7 @@ import {
   createRoute,
   createRouter,
   defaultParseSearch,
+  defaultStringifySearch,
   useLocation,
   useMatches,
   useNavigate,
@@ -20,26 +21,21 @@ import { Button } from '@/components/ui/button'
 import { SettingsSelect } from '@/components/ui/settings-select'
 import { readPlaybackSession, savePlaybackSession } from '@/features/media/detail/playback-session'
 
-import { episodesQuery, metaQuery, playbackPreferencesQuery, queryKeys } from '@/api/queries'
+import { episodesQuery, metaQuery, playbackPreferencesQuery, queryKeys, watchDataQuery } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 import { AppShell } from '@/features/app-shell/app-shell'
 import type { NavPath } from '@/features/app-shell/nav-items'
-import { ErrorState } from '@/components/status'
 import { ProtectedRoute } from '@/features/app-shell/protected-route'
 import { AuthPage } from '@/features/auth/auth-pages'
 import { discoverSearchSchema, type DiscoverSearch } from '@/features/catalog/discover'
 import { forgetRemembered } from '@/features/channels/opened-channel'
 import { HomePage } from '@/features/catalog/home-page'
-import { DetailShellSkeleton } from '@/features/media/detail/detail-skeleton'
+import { TitlePageSkeleton } from '@/features/media/detail/detail-skeleton'
 import { metasIn } from '@/features/catalog/media-preview'
 import { StreamPlaybackPage } from '@/features/media/detail/stream-playback-page'
 import type { PlaybackTarget, PlayableStream } from '@/features/media/detail'
-import {
-  nextSeriesSearchState,
-  preferredEpisodeIdFromSearch,
-  type SeriesSearchState,
-} from '@/features/media/detail/series-url-state'
-import { WatchlistAddButton } from '@/features/watchlists/watchlist-add-button'
+import { seasonToSearchParam } from '@/features/media/detail/series-url-state'
+import { leave, openHistory } from '@/lib/back'
 import { lazyPage } from '@/lib/lazy-page'
 import { stringValue } from '@/lib/utils'
 import { useAppStore } from '@/store/app-store'
@@ -133,32 +129,29 @@ const seriesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/serie
 function DiscoverRoute() {
   const search = discoverRoute.useSearch()
   const navigate = useNavigate()
-  const change = (search: DiscoverSearch, options?: { replace?: boolean }) => {
-    void navigate({ to: '/discover', search, ...options })
-    // The history library joins changes made together, so opening a title next would drop this one.
-    router.history.flush()
-  }
+  const change = (search: DiscoverSearch, options?: { replace?: boolean }) => void navigate({ to: '/discover', search, ...options })
   return <BrowseRoute label="Discover page">{openMedia => <DiscoverPage search={search} onChange={change} onOpenMedia={openMedia} />}</BrowseRoute>
 }
 
 // The page is rebuilt when the path changes, so moving between channels or into time slots only changes the search.
-type ChannelsSearch = { channel?: string; start?: true; slots?: true; add?: 'mix' | 'lists' | 'titles' }
+type ChannelsSearch = { channel?: string; start?: true; slots?: true; add?: 'mix' | 'lists' | 'titles'; /** Starts a new channel of titles like this one. */ like?: { type: 'movie' | 'series'; id: string; name: string } }
 const channelsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/channels', component: () => <ChannelsRoute /> })
 const channelRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/channels/$',
-  validateSearch: (search: Record<string, unknown>): ChannelsSearch => ({ channel: typeof search.channel === 'string' ? search.channel : undefined, start: search.start === true || undefined, slots: search.slots === true || undefined, add: search.add === 'mix' || search.add === 'lists' || search.add === 'titles' ? search.add : undefined }),
+  validateSearch: (search: Record<string, unknown>): ChannelsSearch => ({ channel: typeof search.channel === 'string' ? search.channel : undefined, start: search.start === true || undefined, slots: search.slots === true || undefined, add: search.add === 'mix' || search.add === 'lists' || search.add === 'titles' ? search.add : undefined, like: likeFromSearch(search.like) }),
   component: () => <ChannelsRoute path={channelRoute.useParams()._splat} search={channelRoute.useSearch()} />,
 })
+function likeFromSearch(value: unknown): ChannelsSearch['like'] {
+  const { type, id, name } = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>, title = stringValue(name)
+  return (type === 'movie' || type === 'series') && typeof id === 'string' && id && id.length <= 512 && title ? { type, id, name: title.slice(0, 300) } : undefined
+}
 function ChannelsRoute({ path = '', search = {} }: { path?: string; search?: ChannelsSearch }) {
   const navigate = useNavigate()
   const openMedia = useOpenMedia()
   const openDetails: typeof openMedia = (media, video) => {
-    if (search.start) {
-      // Coming back to this address would start the programme over again.
-      void navigate({ to: '/channels/$', params: { _splat: path }, search: { ...search, start: undefined }, replace: true })
-      router.history.flush()
-    }
+    // Coming back to this address would start the programme over again.
+    if (search.start) void navigate({ to: '/channels/$', params: { _splat: path }, search: { ...search, start: undefined }, replace: true })
     openMedia(media, video)
   }
   return <ProtectedRoute>{() => <AppShell activePath="/channels" hideNavigation={path === 'watch'} className="channels-page p-0 max-[800px]:p-0" label="channels page" onNavigate={to => navigate({ to })}>
@@ -189,17 +182,25 @@ const settingsRoutes = [
   createRoute({ getParentRoute: () => settingsRoute, path: '/account/add-addon', beforeLoad: () => { throw redirect({ to: '/settings/addons', hash: 'add-addon', replace: true }) } }),
 ] as const
 
+/** `episode` is the one whose sources are open. */
+type MediaSearch = { playback?: string; episode?: string; season?: string; from?: string }
 const mediaRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/media/$type/$id',
-  validateSearch: (search: Record<string, unknown>): { playback?: string; videoId?: string; episode?: string; season?: string; from?: string; manual?: boolean } => ({
-    manual: search.manual === true ? true : undefined,
+  validateSearch: (search: Record<string, unknown>): MediaSearch => ({
     playback: stringValue(search.playback),
-    videoId: stringValue(search.videoId),
-    episode: stringValue(search.episode),
+    // Older links say videoId.
+    episode: stringValue(search.episode) ?? stringValue(search.videoId),
     season: stringValue(search.season),
     from: stringValue(search.from),
   }),
+  beforeLoad: ({ location, search, params, preload }) => {
+    const before = preload ? undefined : lastLocation(), was: MediaSearch = before?.search ?? {}
+    if (before?.pathname !== location.pathname || !(was.playback && !search.playback || was.episode && !search.episode)) return
+    // The player may have moved on to another episode. What it was opened over follows, whichever way the player was left.
+    const episode = search.episode && (was.episode ?? search.episode), season = search.season && (was.season ?? search.season)
+    if (episode !== search.episode || season !== search.season) throw redirect({ to: '/media/$type/$id', params, search: { ...search, episode, season }, replace: true, resetScroll: false })
+  },
   component: MediaRoute,
 })
 
@@ -220,9 +221,15 @@ const routeTree = rootRoute.addChildren([
   mediaRoute,
 ])
 
-export const router = createRouter({ routeTree, scrollRestoration: true })
+export const router = createRouter({ routeTree, history: openHistory(), scrollRestoration: true })
+function lastLocation() { return router.state.resolvedLocation }
 // Whoever goes to any other page has left the channel they were watching in another app. Loading a page early doesn't come through here.
 router.subscribe('onBeforeLoad', ({ toLocation }) => { if (toLocation.pathname !== '/channels/watch') forgetRemembered() })
+// A title's page stays put while sources open and close on it, and keeps its own place.
+router.subscribe('onBeforeLoad', ({ fromLocation, toLocation }) => {
+  const played = [fromLocation, toLocation].some(location => (location?.search as MediaSearch | undefined)?.playback)
+  if (fromLocation?.pathname === toLocation.pathname && toLocation.pathname.startsWith('/media/') && !played) router.resetNextScroll = false
+})
 
 declare module '@tanstack/react-router' {
   interface HistoryState {
@@ -277,26 +284,27 @@ function useOpenMedia() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   return (media: MediaPreview, preferredVideoId: string | null = null) => {
-    queryClient.setQueryData(queryKeys.openedMedia(media.type, media.id), { ...media, raw: { id: media.id, type: media.type, background: media.background } })
+    const page = { to: '/media/$type/$id', params: { type: media.type, id: media.id } } as const
+    // Pressed twice.
+    if (router.buildLocation(page).pathname === router.latestLocation.pathname) return
+    queryClient.setQueryData(queryKeys.openedMedia(media.type, media.id), { ...media, raw: { id: media.id, type: media.type, background: media.background, genres: media.raw.genres ?? media.raw.genre, runtime: media.raw.runtime, imdbRating: media.raw.imdbRating } })
     // Ask for the details with the click. Streams wait for the page, which knows what the viewer chose.
     void queryClient.prefetchQuery(metaQuery(media.type, media.id))
-    if (media.type === 'series') void queryClient.prefetchQuery(episodesQuery(media.id, useAppStore.getState().activeProfileId))
-    navigate({
-      to: '/media/$type/$id',
-      params: {
-        type: media.type,
-        id: media.id,
-      },
-      search: {
-        // The page may have changed its own address in this same click.
-        from: router.latestLocation.href,
-        manual: undefined,
-        videoId: undefined,
-        episode: preferredVideoId || undefined,
-        season: undefined,
-      },
-    })
+    if (media.type === 'series') {
+      void queryClient.prefetchQuery(episodesQuery(media.id, useAppStore.getState().activeProfileId))
+      // Says which episode the page opens on.
+      void queryClient.prefetchQuery(watchDataQuery(media.type, media.id))
+    }
+    // The page may have changed its own address in this same click.
+    void navigate({ ...page, search: { from: hereForBack(), episode: preferredVideoId || undefined } })
   }
+}
+
+/** The address to come back to. From one title to the next each holds the last, so a long way back is cut short. */
+function hereForBack() {
+  const { href, search } = router.latestLocation
+  if (href.length <= 1500) return href
+  return href.split('?')[0] + defaultStringifySearch({ ...search, from: undefined })
 }
 
 function BrowseRoute({
@@ -334,8 +342,9 @@ function MediaRoute() {
   const { failure: launchFailure, setFailure: setLaunchFailure } = externalLaunch
   const [chosenPlayer, setChosenPlayer] = useState("vlc")
   const navigate = useNavigate()
+  const openMedia = useOpenMedia()
   const { type, id } = mediaRoute.useParams()
-  const { videoId, episode, season, from, playback } = mediaRoute.useSearch()
+  const { episode, season, from, playback } = mediaRoute.useSearch()
   const session = useMemo(() => readPlaybackSession(playback, type, id), [playback, type, id])
   const selectedStream = session?.stream
   const selectedPlaybackTarget = session?.target
@@ -350,13 +359,13 @@ function MediaRoute() {
   const detailsLoading = routeMedia.isFetching && (!routeMedia.data || 'partial' in routeMedia.data)
   // Joins the request already under way, so a title saved early is stored with everything the addon says about it.
   const loadDetails = () => queryClient.fetchQuery(metaQuery(type, id)).then(data => mediaPreviewFromMeta(displayMedia, data) ?? displayMedia, () => displayMedia)
-  const backPath = browsePath(from?.split('?')[0])
-  const fromSearch: Record<string, unknown> = from?.includes('?') ? defaultParseSearch(from.slice(from.indexOf('?'))) : {}
+  const backPath = browsePath(rootOf(from)?.split('?')[0])
+  const fromSearch = searchIn(from)
   const backSearch = backPath === '/discover' ? discoverSearchSchema.parse(fromSearch) : undefined
   const watching = from?.startsWith('/channels/watch?') ? stringValue(fromSearch.channel) : undefined
-  const goBack = () => watching ? navigate({ to: '/channels/$', params: { _splat: 'watch' }, search: { channel: watching } }) : navigate({ to: backPath, search: backSearch })
+  const goBack = () => leave(router, from?.startsWith('/media/') ? from : router.buildLocation(watching ? { to: '/channels/$', params: { _splat: 'watch' }, search: { channel: watching } } : { to: backPath, search: backSearch }).href)
 
-  const detailSkeleton = <DetailShellSkeleton onBack={goBack} />
+  const detailSkeleton = <TitlePageSkeleton type={type} onBack={goBack} />
 
   const playStream = (stream: PlayableStream, target: PlaybackTarget) => {
     externalLaunch.dismiss()
@@ -370,26 +379,15 @@ function MediaRoute() {
       return
     }
     const key = savePlaybackSession(stream, target)
-    void navigate({ to: '/media/$type/$id', params: { type, id }, search: previous => ({ ...previous, manual: true, playback: key, episode: target.videoId ?? undefined, season: target.episodeContext?.season?.toString() }), replace: Boolean(playback) })
+    void navigate({ to: '/media/$type/$id', params: { type, id }, search: previous => ({ ...previous, playback: key, episode: target.videoId ?? undefined, season: target.episodeContext ? seasonToSearchParam(target.episodeContext.season) : undefined }), replace: Boolean((router.latestLocation.search as MediaSearch).playback) })
   }
 
-  const updateSeriesSelection = ({
-    season: nextSeason,
-    episodeId,
-  }: {
-    season: number | null
-    episodeId: string | null
-  }) => {
-    navigate({
-      to: '/media/$type/$id',
-      params: { type, id },
-      search: (previous) => ({
-        videoId: undefined,
-        ...nextSeriesSearchState(previous as SeriesSearchState, nextSeason, episodeId),
-        manual: undefined,
-      }),
-      replace: true,
-    })
+  const closeTo = (search: MediaSearch) => leave(router, router.buildLocation({ to: '/media/$type/$id', params: { type, id }, search: { from, ...search } }).href, { resetScroll: false })
+  const updateSeriesSelection = (next: { season: number | null; episodeId: string | null }) => {
+    const search = { season: seasonToSearchParam(next.season), episode: next.episodeId ?? undefined }
+    if (episode && !search.episode) closeTo(search)
+    // Opening an episode's sources is a step. Another season isn't.
+    else void navigate({ to: '/media/$type/$id', params: { type, id }, search: { from, ...search }, replace: !search.episode, resetScroll: false })
   }
 
   return (
@@ -426,22 +424,21 @@ function MediaRoute() {
               stream={selectedStream}
               target={selectedPlaybackTarget}
               onPlaybackChange={playStream}
-              onBack={() => {
-                void navigate({ to: '/media/$type/$id', params: { type, id }, search: previous => ({ ...previous, playback: undefined, manual: true }), replace: true })
-              }}
+              onBack={() => closeTo({ episode, season })}
             />
           ) : isLoadingMediaDetails ? detailSkeleton : (
             <Suspense fallback={detailSkeleton}><MediaDetailPage
               media={knownMedia ?? { ...selectedMedia, name: 'Title unavailable' }}
               detailsLoading={detailsLoading}
-              preferredVideoId={preferredEpisodeIdFromSearch({ episode, videoId })}
+              preferredVideoId={episode}
               preferredSeason={season}
               onSeriesSelectionChange={updateSeriesSelection}
               onBack={goBack}
               onPlay={playStream}
-              listAction={knownMedia ? <WatchlistAddButton media={knownMedia} loadDetails={detailsLoading ? loadDetails : undefined} />
-                // Saving now would put a title without a name in a list.
-                : <ErrorState error={routeMedia.error ?? new Error('Your addons returned no details for this title.')} onRetry={() => void routeMedia.refetch()} />}
+              loadDetails={detailsLoading ? loadDetails : undefined}
+              problem={knownMedia ? undefined : { error: routeMedia.error ?? new Error('Your addons returned no details for this title.'), onRetry: () => void routeMedia.refetch() }}
+              onOpenMedia={openMedia}
+              onMakeChannel={({ name }) => void navigate({ to: '/channels/$', params: { _splat: 'new' }, search: { like: { type: type === 'movie' ? 'movie' : 'series', id, name } } })}
             /></Suspense>
           )}
         </AppShell>
@@ -476,6 +473,12 @@ function mediaPreviewFromMeta(media: MediaPreview, data: unknown): MediaPreview 
     }
   }
   return null
+}
+
+const searchIn = (href: string | undefined): Record<string, unknown> => href?.includes('?') ? defaultParseSearch(href.slice(href.indexOf('?'))) : {}
+/** Where browsing began, for a title opened from another title's page. */
+function rootOf(from: string | undefined): string | undefined {
+  return from?.startsWith('/media/') ? rootOf(stringValue(searchIn(from).from)) : from
 }
 
 function browsePath(path: string | undefined): NavPath {

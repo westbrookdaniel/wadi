@@ -145,19 +145,13 @@ export function useDynamicBackdropColor(
 }
 
 export function isMediaDrivenPath(pathname: string) {
-  return pathname.startsWith('/media/') || MEDIA_BROWSE_PATHS.has(pathname)
+  return MEDIA_BROWSE_PATHS.has(pathname)
 }
 
 export function resolveBackdropPosterSource(
   pathname: string,
   root: ParentNode,
 ): string | null {
-  if (pathname.startsWith('/media/')) {
-    return imageSource(
-      root.querySelector<HTMLImageElement>('img[data-bg-source="detail"]'),
-    )
-  }
-
   if (!MEDIA_BROWSE_PATHS.has(pathname)) {
     return null
   }

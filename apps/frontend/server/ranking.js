@@ -29,13 +29,21 @@ export function titleKeys(facts) {
   return [`${facts.type}:${facts.id}`, ...(facts.imdbId ? [`${facts.type}:${facts.imdbId}`] : []), ...(facts.year ? [`${facts.type}:${plain(facts.name)}:${facts.year}`] : [])];
 }
 export const franchise = name => plain(name.split(/[:–—]| - /)[0]).replace(/\b(?:part|chapter|vol|volume|season)\b.*$/, '').replace(/\s+(?:\d+|i{1,3}|iv|v|vi)$/, '').trim();
-const people = facts => [...facts.directors ?? [], ...facts.cast ?? []];
+/** Who a title is known for: a small part in it is no reason to like another. */
+const leads = facts => (facts.cast ?? []).slice(0, 5);
+export const people = facts => [...facts.directors ?? [], ...leads(facts)];
 
 /** Watching one episode says a little, a whole season says as much as a film, and no show says more than that. */
 export function signalWeight({ signal, episodes = 0, at }, now) {
   const base = signal === 'watched' ? 1 - 0.5 ** (episodes / 2) : WEIGHT[signal] ?? 0;
   const age = Math.max(0, (now - Date.parse(at)) / DAY);
   return base * 0.5 ** ((Number.isFinite(age) ? age : 365) / HALF_LIFE_DAYS);
+}
+
+/** Whether a title has something in common with another that not every second title has. */
+export function resembles(facts, other) {
+  const telling = other.genres.filter(genre => !BROAD.has(genre));
+  return (telling.length ? telling : other.genres).some(genre => facts.genres?.includes(genre));
 }
 
 /** One candidate per title, with the best position and everything any copy said. `keys` are all the ids it goes by. */
@@ -160,7 +168,7 @@ function explain(facts, liked, { similar, frequency, total, mentions }) {
   // Among equally good links, name one we have not already named.
   const link = close.filter(item => item.link >= close[0].link * 0.85).sort((a, b) => (mentions.get(a.item.facts.id) ?? 0) - (mentions.get(b.item.facts.id) ?? 0) || b.link - a.link)[0];
   if (link && (mentions.get(link.item.facts.id) ?? 0) < 3) return mention(link.item.facts.id, { kind: link.item.signal, title: link.item.facts.name, text: `Because you ${verb[link.item.signal]} ${link.item.facts.name}` });
-  const actor = (facts.cast ?? []).map(name => ({ name, from: seen.find(item => item.facts.cast?.includes(name)) })).find(item => item.from);
+  const actor = leads(facts).map(name => ({ name, from: seen.find(item => leads(item.facts).includes(name)) })).find(item => item.from);
   if (actor) return { kind: 'person', text: `With ${actor.name}, from ${actor.from.facts.name}` };
   const watched = liked.filter(item => item.signal !== 'saved');
   const genre = (facts.genres ?? []).map(name => ({ name, count: watched.filter(item => item.facts.genres?.includes(name)).length }))
