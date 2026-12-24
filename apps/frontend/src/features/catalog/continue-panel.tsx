@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Check, X } from 'lucide-react'
 import { useRef } from 'react'
 import { metaQuery } from '@/api/queries'
+import { buttons } from '@/features/controller/buttons'
 import type { ContinueWatchingItem, MediaPreview } from '@/api/types'
 import { Artwork } from '@/components/artwork'
 import { Button } from '@/components/ui/button'
@@ -40,7 +41,7 @@ function ContinueItem({ item, onOpen, onAction }: { item: ContinueWatchingItem; 
   // A series can have several episodes here, and each button acts on one of them.
   const name = [media?.name ?? 'this title', episode].filter(Boolean).join(' ')
   const progress = item.duration_seconds && item.duration_seconds > 0 ? Math.min(100, item.position_seconds / item.duration_seconds * 100) : 0
-  return <li className="flex min-w-0 items-center gap-1 rounded-lg p-1 transition hover:bg-foreground/5">
+  return <li ref={buttons(() => ({ save: media ?? undefined }))} className="flex min-w-0 items-center gap-1 rounded-lg p-1 transition hover:bg-foreground/5">
     <button type="button" disabled={loading} onClick={() => media ? onOpen(media, item.video_id) : void query.refetch()} className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-2 focus-visible:outline-primary" aria-label={media ? `Continue ${name}` : loading ? 'Loading title' : 'Title unavailable, try again'}>
       {loading ? <Skeleton className="h-24 w-16 shrink-0 rounded-md" /> : <Artwork src={media?.poster} className="h-24 w-16 shrink-0 rounded-md" />}
       <span className="block min-w-0 flex-1">

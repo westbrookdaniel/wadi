@@ -7,6 +7,7 @@ import type { MediaPreview } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast-context'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { buttons } from '@/features/controller/buttons'
 import { desktopBridge } from '@/lib/desktop'
 import { stateBlock } from '@/lib/styles'
 import { cn } from '@/lib/utils'
@@ -23,6 +24,7 @@ import { soundProblem } from '../provider-status'
 import { pictureFacts } from '../stream-metadata'
 import { normalizePlaybackPreferences } from '../stream-playback'
 import type { Episode, PlaybackTarget, PlayableStream } from '../types'
+import { playerButtons } from './controller-buttons'
 import { PlayerCaptions } from './captions'
 import { ChannelPlaybackContext } from './channel-playback'
 import { CopyStreamLink } from './copy-stream-link'
@@ -200,12 +202,16 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
 
   if (!streamUrl) return <NoLink stream={firstStream} onBack={onBack} />
   const panelOpen = sourcesOpen || tracksOpen
+  /** Something in place of the video has to be answered. */
+  const choosing = failed || asking || Boolean(channel) && sources.exhausted && state.status !== 'ready'
   return (
     <TooltipProvider>
       <div className="min-h-dvh bg-black">
         <div
           className="dark player-viewport group/player relative grid h-dvh overflow-hidden bg-black text-white"
           data-panel-open={panelOpen || undefined}
+          data-rest={choosing ? undefined : ''}
+          ref={buttons(focused => choosing ? {} : playerButtons(focused, { state: player.state, controls, onTogglePlay, onSeek, own: channel?.buttons }))}
           onPointerMove={controls.reveal}
           onPointerDown={controls.reveal}
           onClick={event => { if (event.target === event.currentTarget || event.target === videoRef.current) player.toggle() }}

@@ -81,7 +81,7 @@ export function SourceList({ sources, target, best = true, without = [], onPlay 
     <div className="source-list" ref={root} onKeyDown={moveBetweenRows} onPointerMove={event => { pointed.current ||= reallyMoved(event) }}>
       <AddonChips sources={sources} selected={addon} onSelect={id => { setAddon(id); setLifted(settled?.key) }} />
       <p role="status" className="sr-only">{sources.isSearching ? total ? `${sourceCount(total)} so far` : '' : total ? sourceCount(total) : ''}</p>
-      <div className="source-scroll">
+      <div className="source-scroll" data-lands="">
         <HoldStill rows={ranked}>
           {!total && sources.isSearching ? <SourceRowsSkeleton best={picks} /> : !total ? (
             <div role="status" className="source-message">

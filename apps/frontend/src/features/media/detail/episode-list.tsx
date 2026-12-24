@@ -34,7 +34,7 @@ export function EpisodeList({ mediaId, episodes, states, watchReady, usualLength
   const wanted = useRef(false)
   useEffect(() => { if (all && wanted.current) { wanted.current = false; scroller.current?.querySelector<HTMLElement>('.episode-main')?.focus({ preventScroll: true }) } }, [all])
   return (
-    <ul ref={scroller} className="episode-list">
+    <ul ref={scroller} className="episode-list" data-lands="">
       {before ? <li><button type="button" className="episode-earlier" aria-label={`Show the ${before} episodes before`} onClick={() => { wanted.current = true; setAll(true) }}><ChevronUp aria-hidden="true" />{episodes[0].episode ?? 1}–{episodes[before - 1].episode ?? before}</button></li> : null}
       {episodes.slice(before).map(episode => <EpisodeRow key={episode.id} mediaId={mediaId} episode={episode} state={states.get(episode.id)} watchReady={watchReady} usualLength={usualLength} current={episode.id === upTo} onSelect={onSelect} />)}
     </ul>

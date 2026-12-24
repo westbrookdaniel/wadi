@@ -9,6 +9,7 @@ export function useControlsVisible() {
     clearTimeout(timer.current)
     timer.current = setTimeout(() => setVisible(false), 2800)
   }, [])
+  const hide = useCallback(() => { clearTimeout(timer.current); setVisible(false) }, [])
   useEffect(() => () => clearTimeout(timer.current), [])
-  return { visible, reveal }
+  return { visible, reveal, hide }
 }

@@ -34,7 +34,7 @@ export function WhatPlays({ tab, tabs = ['mix', 'lists', 'titles'], heading = 'W
   // Focus follows the page, without opening a phone's keyboard.
   useEffect(() => { window.scrollTo?.(0, 0); (switched ? current : title).current?.focus({ preventScroll: true }); setTimeout(() => { switched = false }) }, [])
   return <div className="what-plays grid min-h-svh grid-cols-[400px_minmax(0,1fr)] max-[1100px]:grid-cols-[320px_minmax(0,1fr)] max-[800px]:block max-[800px]:px-5 max-[800px]:pt-[max(1.25rem,env(safe-area-inset-top))] max-[800px]:pb-[calc(110px+env(safe-area-inset-bottom))]">
-    <section aria-label={heading} className="flex flex-col bg-card/60 min-[801px]:sticky min-[801px]:top-0 min-[801px]:h-svh min-[801px]:overflow-y-auto min-[801px]:border-r min-[801px]:border-border min-[801px]:px-8 min-[801px]:pt-8 max-[1100px]:min-[801px]:px-5 max-[800px]:bg-transparent">
+    <section aria-label={heading} className="flex flex-col bg-card/60 min-[801px]:sticky min-[801px]:top-0 min-[801px]:h-[calc(100svh-var(--covered,0px))] min-[801px]:overflow-y-auto min-[801px]:border-r min-[801px]:border-border min-[801px]:px-8 min-[801px]:pt-8 max-[1100px]:min-[801px]:px-5 max-[800px]:bg-transparent">
       <header className="mb-5 flex items-center gap-1.5">
         <Button type="button" variant="ghost" size="icon-lg" className="-ml-2.5 size-11 rounded-full" aria-label="Back to the channel" onClick={onBack}><ArrowLeft aria-hidden="true" /></Button>
         <h1 ref={title} tabIndex={-1} className="text-xl font-semibold tracking-tight outline-none">{heading}</h1>

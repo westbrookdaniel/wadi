@@ -1,4 +1,5 @@
 import { createContext, type ReactNode } from 'react'
+import type { Buttons } from '@/features/controller/buttons'
 import type { PlayableStream } from '../types'
 import type { PlayerState } from './state'
 
@@ -10,6 +11,8 @@ export type ChannelPlayback = {
   /** Such as "3 Harbour nights, S2 E4". */
   line?: string
   onEnded: () => void
+  /** What a controller does here instead. */
+  buttons?: Buttons
   render: (player: ChannelPlayer) => ReactNode
 }
 

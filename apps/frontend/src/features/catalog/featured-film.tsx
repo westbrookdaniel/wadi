@@ -4,6 +4,7 @@ import type { MediaPreview } from '@/api/types'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Artwork } from '@/components/artwork'
 import { useDismissals } from '@/features/for-you/use-dismissals'
+import { buttons } from '@/features/controller/buttons'
 import { cn } from '@/lib/utils'
 import { TOP_TITLES, type TopFilm } from './top-of-home'
 
@@ -47,7 +48,7 @@ export function FeaturedTitles({ films: all, loading = false, failed = false, on
   if (!film && !notice) return <section className={cn('featured-film !bg-muted', preview && previewSize)} aria-label={loading ? 'Loading suggestions' : 'No suggestions available'}>{loading ? <Skeleton className="absolute inset-0 rounded-[14px]" /> : <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">{failed ? 'Suggestions are temporarily unavailable.' : 'No suggestions available.'}</p>}</section>
   const count = films.filter(Boolean).length
   return (
-    <section className={cn('featured-film', preview && previewSize)} aria-label={preview ? 'Preview' : 'Suggestions'} onMouseEnter={() => setInteracting(true)} onMouseLeave={() => setInteracting(false)} onFocus={() => setInteracting(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setInteracting(false) }}>
+    <section ref={buttons(() => ({ save: preview || !film ? undefined : film }))} className={cn('featured-film', preview && previewSize)} aria-label={preview ? 'Preview' : 'Suggestions'} onMouseEnter={() => setInteracting(true)} onMouseLeave={() => setInteracting(false)} onFocus={() => setInteracting(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setInteracting(false) }}>
       {film ? <div key={`${film.type}:${film.id}`} className="featured-film-slide">
         <Artwork className="featured-film-art" src={film.background} fallback={film.poster} eager />
         <div className="featured-film-shade" />

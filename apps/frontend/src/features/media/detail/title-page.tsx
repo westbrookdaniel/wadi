@@ -2,6 +2,7 @@ import { ArrowLeft, Star } from 'lucide-react'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import type { MediaPreview } from '@/api/types'
+import { buttons } from '@/features/controller/buttons'
 import { Artwork } from '@/components/artwork'
 import { Skeleton } from '@/components/ui/skeleton'
 import { stringValue } from '@/lib/utils'
@@ -21,7 +22,7 @@ export function TitlePage({ media, detailsLoading = false, actions, side, sideLa
 }) {
   const { facts, rating } = titleFacts(media)
   return (
-    <div aria-label={`${media.name} details`} role="group">
+    <div ref={buttons(() => ({ save: media }))} aria-label={`${media.name} details`} role="group">
       <div className="title-page">
         <div className="title-hero">
           <div className="title-top">

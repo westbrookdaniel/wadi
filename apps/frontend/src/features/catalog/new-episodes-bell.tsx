@@ -25,7 +25,7 @@ export function NewEpisodesBell({ onOpenMedia }: { onOpenMedia: OpenMedia }) {
       onOpenAutoFocus={event => { event.preventDefault(); (event.currentTarget as HTMLElement).focus() }}
       // Undo is outside, and leaves the list open.
       onInteractOutside={event => { if ((event.target as Element).closest('[data-toasts]')) event.preventDefault() }}
-      className="z-50 flex max-h-[calc(var(--radix-popover-content-available-height)/var(--zoom))] w-[436px] max-w-[calc(var(--radix-popover-content-available-width)/var(--zoom))] origin-[var(--radix-popover-content-transform-origin)] flex-col overflow-hidden rounded-[22px] border border-border bg-popover px-3 pt-4 pb-3.5 text-popover-foreground shadow-[0_30px_80px_hsl(0_0%_0%/45%)] outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.97] motion-reduce:animate-none">
+      className="z-50 flex max-h-[calc(var(--radix-popover-content-available-height)/var(--zoom)-var(--hint-bar))] w-[436px] max-w-[calc(var(--radix-popover-content-available-width)/var(--zoom))] origin-[var(--radix-popover-content-transform-origin)] flex-col overflow-hidden rounded-[22px] border border-border bg-popover px-3 pt-4 pb-3.5 text-popover-foreground shadow-[0_30px_80px_hsl(0_0%_0%/45%)] outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.97] motion-reduce:animate-none">
       <NewEpisodesPanel list={list} title={Title} onOpenMedia={onOpenMedia} />
     </Popover.Content></Popover.Portal>
   </Popover.Root></div>

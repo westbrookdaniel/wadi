@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "./features/settings/settings.css";
+@import "./features/controller/controller.css";
 @source "./";
 
 @custom-variant dark (&:is(.dark *));
@@ -704,7 +705,7 @@ section:not(:has(.source-fold)) + section > .source-fold { margin-top: 1.25rem; 
 .title-action-icon { width: 46px; padding: 0; }
 :is(.title-back, .title-action, .title-description button, .title-side-button, .season-tabs button, .episode-earlier, .title-cast button):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
-.title-side { grid-area: 1 / 2 / span 2; position: sticky; top: 0; height: 100dvh; min-width: 0; overflow: clip; background: var(--sidebar); }
+.title-side { grid-area: 1 / 2 / span 2; position: sticky; top: 0; height: 100dvh; padding-bottom: var(--hint-bar); min-width: 0; overflow: clip; background: var(--sidebar); }
 .title-slide { position: relative; height: 100%; }
 .title-pane { display: flex; flex-direction: column; height: 100%; padding: 32px 20px 0; }
 .title-slide > .title-pane { position: absolute; inset: 0; }
@@ -798,7 +799,7 @@ button.episode-main { cursor: pointer; }
 /* Over the right of the video, or the bottom of a phone, with the player's controls beside it. */
 :root { --source-side: min(420px, 60vw); }
 .player-panel { scroll-padding-top: 68px; top: 0; right: 0; left: auto; display: block; width: var(--source-side); max-width: none; height: 100dvh; max-height: none; translate: none; overflow-y: auto; padding-top: 0; border-width: 0 0 0 1px; border-radius: 0; background: #11141a; font-size: 14px; scrollbar-width: thin; --tw-enter-opacity: 1; --tw-exit-opacity: 1; --tw-enter-scale: 1; --tw-exit-scale: 1; --tw-enter-translate-x: 100%; --tw-exit-translate-x: 100%; animation-duration: 200ms; }
-.player-panel .source-scroll { overflow: visible; }
+.player-panel .source-scroll { flex: none; overflow: visible; }
 .player-panel .source-list { margin-top: 1rem; }
 .player-panel > :is(section, .source-row, .source-options, .track-tab) { margin-inline: -.75rem; }
 .player-panel-title { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; margin-inline: -1.25rem; padding: max(.75rem, env(safe-area-inset-top)) .75rem .5rem 1.25rem; background: inherit; }
@@ -855,7 +856,7 @@ button.episode-main { cursor: pointer; }
   /* Leaves the player's controls room on a short phone. */
   :root { --source-sheet: min(66dvh, 100dvh - 290px); }
   .player-panel { top: auto; bottom: 0; right: 0; left: 0; width: 100%; height: var(--source-sheet); border-width: 1px 0 0; border-radius: 18px 18px 0 0; --tw-enter-translate-x: 0; --tw-exit-translate-x: 0; --tw-enter-translate-y: 100%; --tw-exit-translate-y: 100%; }
-  .player-panel { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0; scroll-padding-top: 88px; }
+  .player-panel { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; align-content: start; gap: 0; scroll-padding-top: 88px; }
   .player-panel > [data-slot="dialog-handle"] { top: 0; z-index: 2; height: 24px; min-height: 0; margin: 0 -1.25rem; background: inherit; }
   .player-panel-title { top: 24px; padding-top: 0; touch-action: none; }
   .player-viewport[data-panel-open] { --player-side: 0px; --player-above-controls: calc(var(--player-controls-room, 124px) - 12px); }
