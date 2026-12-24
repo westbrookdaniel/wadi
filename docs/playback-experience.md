@@ -66,3 +66,13 @@ Successful playback can prefer the provider's `bingeGroup` release family across
 Production deploys apply the schema: the additive `user_settings.auto_playback_json` column stores profile defaults. Existing rows default to an empty override, and account exports include the new column. Explicit profile paths check ownership, so a delayed save cannot target a newly selected profile.
 
 Frontend tests cover position/pause preservation, retry bounds, stale decoder errors, startup timeouts, profile cache isolation, late saves, quality selection and next-episode prefetch. API tests use disposable Postgres schemas to verify authentication, ownership, profile/session isolation, validation, reset and account export. The browser QA fixture supports profile-default saves and multiple synthetic sources; its generated video bytes do not prove live-provider compatibility.
+
+## Back
+
+The browser's Back and the arrows on screen follow one rule, in `apps/frontend/src/lib/back.ts`: Back undoes the last thing that opened, once.
+
+- **What is a step.** Another page, an episode's sources, the player, and the pages over a channel being made. A season, a tab, a filter typed into Discover, another source, the next episode and another channel replace the step they are on.
+- **Arrows** call `leave(router, address)`. If that address is what the page was opened over, it goes back there, past anything opened on the page since. Otherwise it takes the page's place, so a link opened from outside leads to the title's list or Home and never out of Wadi. To know which, every history entry carries the places behind it (`trail`). It survives a reload.
+- **After another episode** in the player, the sources and the season underneath move to that episode before they are shown (`beforeLoad` of the title's route).
+- **Sheets, panels, dialogs and menus** have no entries of their own. When one is open, Back steps forward again and closes it the way Escape does. This needs a step behind it: on the very first page of a visit there is none, and Back leaves as the browser sees fit.
+- New layers over a page go in `layers` in that file. A new kind of panel only has to be a Radix one.

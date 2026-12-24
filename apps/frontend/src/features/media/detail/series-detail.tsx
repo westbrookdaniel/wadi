@@ -32,6 +32,7 @@ export function SeriesDetailPage({ media, detailsLoading, actions, below, prefer
   below?: React.ReactNode
   preferredVideoId?: string | null
   preferredSeason?: string
+  /** The address holds what is chosen, and gives it back as `preferredSeason` and `preferredVideoId`. */
   onSelectionChange?: (selection: Selection) => void
   onBack: () => void
   onPlay: Play
@@ -56,19 +57,17 @@ export function SeriesDetailPage({ media, detailsLoading, actions, below, prefer
     return { season: remembered !== undefined && seasons.includes(remembered) ? remembered : defaultSeason(seasons) }
   })
 
-  const [chosen, setChosen] = useState<Selection>()
-  const wanted = chosen ? chosen.season : linked ? linked.season : landing?.season ?? null, season = seasons.includes(wanted) ? wanted : defaultSeason(seasons)
+  const wanted = linked ? linked.season : asked !== undefined && seasons.includes(asked) ? asked : landing?.season ?? null, season = seasons.includes(wanted) ? wanted : defaultSeason(seasons)
   useEffect(() => { if (landing) saveLastSeason(profileId, media.id, season) }, [landing, media.id, profileId, season])
   // The id a link came with, which can be another addon's for the same episode.
-  const openId = chosen ? chosen.episodeId : linked ? preferredVideoId ?? linked.id : null, open = episodes.find(episode => matchesEpisode(episode, openId))
-  const choose = useCallback((selection: Selection) => { setChosen(selection); onSelectionChange?.(selection) }, [onSelectionChange])
-  const openEpisode = useCallback((episode: Episode) => choose({ season: episode.season, episodeId: episode.id }), [choose])
+  const openId = linked ? preferredVideoId ?? linked.id : null
+  const openEpisode = useCallback((episode: Episode) => onSelectionChange?.({ season: episode.season, episodeId: episode.id }), [onSelectionChange])
   const shown = useMemo(() => inSeason(episodes, season), [episodes, season])
   const usualLength = runtimeMinutes(media.raw.runtime)
 
-  // Kept for the way back, after `open` is gone.
+  // Kept for the way back, after `linked` is gone.
   const [last, setLast] = useState<{ episode: Episode; id: string }>()
-  if (open && openId && (open !== last?.episode || openId !== last.id)) setLast({ episode: open, id: openId })
+  if (linked && openId && (linked !== last?.episode || openId !== last.id)) setLast({ episode: linked, id: openId })
 
   return (
     <TitlePage
@@ -77,18 +76,18 @@ export function SeriesDetailPage({ media, detailsLoading, actions, below, prefer
       onBack={onBack}
       below={below}
       actions={<>{actions}{watchData.error ? <WatchDataError error={watchData.error} onRetry={() => void watchData.refetch()} /> : null}</>}
-      sideLabel={open ? 'Available sources' : 'Available episodes'}
+      sideLabel={linked ? 'Available sources' : 'Available episodes'}
       side={<Slide
-        open={Boolean(open)}
+        open={Boolean(linked)}
         returnTo={list => last && list.querySelector<HTMLElement>(`[data-episode="${CSS.escape(last.episode.id)}"] .episode-main`)}
         under={landing && episodes.length ? (
-          <SeasonTabs seasons={seasons} season={season} onSeason={next => choose({ season: next, episodeId: null })}>
+          <SeasonTabs seasons={seasons} season={season} onSeason={next => onSelectionChange?.({ season: next, episodeId: null })}>
             <EpisodeList key={landing.episodeId} mediaId={media.id} episodes={shown} states={states} watchReady={Boolean(watchData.data)} usualLength={usualLength} upTo={upTo?.id} startAt={landing.episodeId} onSelect={openEpisode} />
           </SeasonTabs>
         ) : episodes.length || catalog.isLoading || detailsLoading ? <EpisodeListSkeleton />
           : catalog.error ? <div role="alert" className="title-side-message"><p>Could not load episodes. {catalog.error.message}</p><Button variant="secondary" onClick={() => void catalog.refetch()}>Retry</Button></div>
           : <p className="title-side-message">No episodes found for this series.</p>}
-        over={last ? <EpisodeSources key={last.id} media={media} episode={last.episode} videoId={last.id} episodes={episodes} onBack={() => choose({ season: last.episode.season, episodeId: null })} onPlay={onPlay} /> : null}
+        over={last ? <EpisodeSources key={last.id} media={media} episode={last.episode} videoId={last.id} episodes={episodes} onBack={() => onSelectionChange?.({ season: last.episode.season, episodeId: null })} onPlay={onPlay} /> : null}
       />}
     />
   )
