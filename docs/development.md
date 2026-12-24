@@ -49,7 +49,6 @@ Imported accounts are always members, so [choose an admin](#invites-and-the-admi
 | `SESSION_TTL_DAYS` | Vercel server | Session lifetime |
 | `NEXT_PUBLIC_DESKTOP_DOWNLOAD_URL` | Web build | Optional direct installer/release-page link |
 | `NEXT_PUBLIC_DESKTOP_RELEASES_URL` | Web build | Release listing linked by `/desktop/download` |
-| `NEXT_PUBLIC_CHROMECAST_RECEIVER_APP_ID` | Web build | Optional custom Cast receiver |
 | `WADI_WEB_ORIGIN` | Desktop build | Hosted Wadi origin, e.g. `https://watchwadi.com` |
 | `WADI_VIDEO_ENCODER` | Desktop runtime | Optional `libx264`, `h264_videotoolbox`, `h264_nvenc`, `h264_qsv`, `h264_amf` |
 
@@ -121,7 +120,7 @@ The static Linux build crashes on MPEG-TS files with a service name when glibc l
 
 A `progress` or `status` answer is `{ error, retry?, reconnecting? }`. `retry` means the session was lost but the source may be fine, so the player starts a new one at the same position, at most twice in a minute. A session ends after five missed heartbeats, counted in timer ticks so that sleep does not end it.
 
-This revision does not promise real-time 4K conversion on every computer, picture subtitle rendering, torrent downloading or local conversion served to other devices. The shared external subtitle overlay remains available. Local media URLs are authenticated, loopback-only and scoped to this app; Chromecast cannot fetch them. Use web casting for directly supported provider URLs.
+This revision does not promise real-time 4K conversion on every computer, picture subtitle rendering, torrent downloading or local conversion served to other devices. The shared external subtitle overlay remains available. Local media URLs are authenticated, loopback-only and scoped to this app.
 
 ## External players
 
@@ -140,6 +139,19 @@ TEST_DATABASE_URL=postgresql://... pnpm --filter frontend test:api
 ```
 
 Targeted frontend, API and synthetic FFmpeg checks have been run during development. Provider compatibility and signed installer upgrades still need manual verification; see [the checklist](manual-testing.md).
+
+### The web player
+
+`player/use-video-player.ts` holds what a viewer notices: position, pause, recovery, offline, the end of a film, sound language. Desktop and web both use it, each with its own engine behind one `<video>` element. `use-desktop-player.ts` talks to the local service. `use-web-player.ts` works in the browser alone, and the video goes straight from the provider to the viewer. It tries these in order:
+
+1. **The browser's own player.** It gets the link when it can play the container and every track, and the file has at most one sound track. HLS goes to Safari's own player, or to hls.js elsewhere. A provider that keeps web pages from reading the file (no CORS) always ends up here, because an element needs no permission. Nothing can be inspected then, so the element is the one to say whether it plays.
+2. **Repackaging.** `web-source.ts` reads the file by byte ranges with mediabunny, and `web-remux.ts` copies it as MP4 into MediaSource, or ManagedMediaSource on iPhone. The picture is never converted. Sound the browser can't take is converted to AAC, or to Opus where there is no AAC encoder. Picture and sound have separate buffers, so changing the sound track leaves the picture alone.
+
+The decoders for Dolby Digital (Plus) and DTS load only for files that need them, about 305 KB and 431 KB compressed. They are FFmpeg builds under the LGPL, wrapped in MPL-2.0 packages. Nothing decodes Dolby TrueHD: Wadi takes another track in the same language when there is one, and otherwise the source fails. Picture formats depend on the browser and the computer.
+
+About 30 seconds are kept ready, and at most two connections to a source are open. A repackaged seek waits for the whole group of pictures it lands in, because the muxer writes one at a time. Subtitles inside a file are not offered on the web, because mediabunny does not read them. iPhones before iOS 17.1 have no MediaSource and only play what their own player opens.
+
+`scripts/player-smoke/web-formats.mjs` checks all this in real browsers; see [its README](../scripts/player-smoke/README.md).
 
 ### Playback controls and shortcuts
 
@@ -167,7 +179,7 @@ When enabled, the built-in player requests `/api/skip-segments` through the norm
 
 Successful lookups and missing entries are cached for one hour in a bounded process-local cache; upstream failures are cached for one minute. Requests time out after five seconds and identical in-flight lookups are shared. The optional metadata never blocks playback. Timestamps are seconds, validated before use, and hidden when they exceed the current stream duration. Unknown addon IDs are not guessed or resolved via extra services.
 
-Skip buttons use the existing player seek handler (including desktop conversion and web casting), preserving pause state and progress handling. Skipping is manual; the outro button seeks to the segment end rather than forcing the next episode. The hosted API must be deployed alongside this frontend feature for desktop lookups to work.
+Skip buttons use the existing player seek handler (including desktop conversion), preserving pause state and progress handling. Skipping is manual; the outro button seeks to the segment end rather than forcing the next episode. The hosted API must be deployed alongside this frontend feature for desktop lookups to work.
 
 Run `node --test apps/frontend/server/introdb.test.js` for the isolated proxy checks and the frontend test suite for segment identity, boundaries and player controls.
 
@@ -218,7 +230,7 @@ Detail pages, the player source chooser and episode selection use independent Re
 
 Refetching retains cached rows; each successful addon response replaces its own rows, including a successful empty list. Failed requests retain that addon's cached rows and expose a named retry without hiding successful providers. Upstream HTTP status and recognized JSON debrid failure reasons are shown without configured paths, raw payloads or credentials. Unknown provider errors use a generic configuration/retry message. The API must be deployed with the frontend for scoped stream requests to take effect.
 
-Movie sources are always shown, and series use season/episode pickers before showing the selected episode's sources. The player's Copy link button copies the active URL. Cast playback retains its supported transport commands; speed and audio-track selection are hidden while connected because the default receiver has no handlers for them.
+Movie sources are always shown, and series use season/episode pickers before showing the selected episode's sources. The player's Copy link button copies the active URL.
 
 ## Profile isolation and playback session limits
 

@@ -44,7 +44,7 @@ When a programme can't be played, the screen lists the sources that were tried a
 
 **Details**, in the guide and while watching, opens the title's page on that episode, and Back returns to the channel. A channel that waits carries on from its place, and one that keeps going is joined where it is by then. A channel that opens another app doesn't open it again by itself.
 
-Changing source keeps the place in the programme. A channel sent to a TV starts there from the same place. What the TV says is ignored until it has loaded the programme, because until then it is still talking about the one before. It only says how far it has got, so the next programme is sent when the last second and a half is reached.
+Changing source keeps the place in the programme.
 
 ## History
 

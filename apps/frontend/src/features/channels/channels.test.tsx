@@ -25,16 +25,16 @@ vi.mock('@tanstack/react-router', async original => ({ ...await original<object>
 vi.mock('@/api/client', () => ({ apiRequest: (...args: unknown[]) => api(...args), ApiError: class ApiError extends Error {} }))
 
 // Stands in for the player: it shows what it was asked to do and lets a test drive playback.
-let drive: (next: Partial<ChannelPlayer['state']> & { failed?: boolean; casting?: boolean }) => void = () => {}
+let drive: (next: Partial<ChannelPlayer['state']> & { failed?: boolean }) => void = () => {}
 let endProgramme = () => {}
 const seek = vi.fn(), openSources = vi.fn()
 vi.mock('@/features/media/detail/player', async () => {
   const { useState } = await import('react')
   return { MediaPlayerPage: ({ target, stream }: { target: PlaybackTarget; stream: PlayableStream }) => {
     const channel = useContext(ChannelPlaybackContext)
-    const [{ failed = false, casting = false, ...state }, setState] = useState<Partial<ChannelPlayer['state']> & { failed?: boolean; casting?: boolean }>({ status: 'loading', currentTime: 0, duration: 0 })
+    const [{ failed = false, ...state }, setState] = useState<Partial<ChannelPlayer['state']> & { failed?: boolean }>({ status: 'loading', currentTime: 0, duration: 0 })
     drive = next => setState(current => ({ ...current, ...next })); endProgramme = () => channel?.onEnded()
-    return <div data-testid="player" className="player-viewport" data-channel={String(target.channel)} data-video={target.videoId ?? target.mediaId} data-start={Math.round(channel?.startAt ?? -1)} data-url={stream.url}>{channel?.render({ state: state as ChannelPlayer['state'], seek, controlsVisible: true, failed, casting, failures: failed ? [{ stream, reason: 'HTTP 404' }] : [], stream, openSources })}</div>
+    return <div data-testid="player" className="player-viewport" data-channel={String(target.channel)} data-video={target.videoId ?? target.mediaId} data-start={Math.round(channel?.startAt ?? -1)} data-url={stream.url}>{channel?.render({ state: state as ChannelPlayer['state'], seek, controlsVisible: true, failed, failures: failed ? [{ stream, reason: 'HTTP 404' }] : [], stream, openSources })}</div>
   } }
 })
 
@@ -392,19 +392,10 @@ describe('watching', () => {
     act(() => drive({ status: 'loading', duration: 0, currentTime: 1800 }))
     expect(screen.queryByText('Tuning in…')).not.toBeInTheDocument()
   })
-  it('goes on by itself on a TV, which reports where it is but never that it ended', async () => {
-    watch(); await player()
-    act(() => drive({ status: 'ready', duration: 2700, currentTime: 1800 }))
-    // The TV knows neither position nor length until it has loaded the programme.
-    act(() => drive({ casting: true, duration: 0, currentTime: 0 })); act(() => drive({ duration: 2700, currentTime: 1801 }))
-    expect(screen.getByTestId('player').dataset.video).toMatch(/^Orchard/)
-    act(() => drive({ currentTime: 2699 }))
-    await waitFor(() => expect(screen.getByTestId('player').dataset.video).toMatch(/^Signal/)); expect(screen.getByTestId('player').dataset.start).toBe('0')
-  })
-  it('does not lose the place of a channel that waits while a TV is still loading', async () => {
+  it('does not lose the place of a channel that waits while another source is still loading', async () => {
     channels[0].position = 600; watch('foryou'); await player()
     act(() => drive({ status: 'ready', duration: 3600, currentTime: 620 }))
-    act(() => drive({ casting: true, duration: 0, currentTime: 0 })); act(() => drive({ duration: 3600, currentTime: 640 }))
+    act(() => drive({ status: 'loading', duration: 0, currentTime: 0 })); act(() => drive({ status: 'ready', duration: 3600, currentTime: 640 }))
     await waitFor(() => expect(sent('/playing').at(-1)?.[1].body).toMatchObject({ position: 640 }))
     expect(sent('/playing').some(([, options]) => options?.body?.position === 0)).toBe(false)
   })
