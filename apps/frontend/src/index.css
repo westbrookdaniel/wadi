@@ -697,11 +697,13 @@ button.episode-main { cursor: pointer; }
 .player-panel-title { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; margin-inline: -1.25rem; padding: max(.75rem, env(safe-area-inset-top)) .75rem .5rem 1.25rem; background: inherit; }
 .player-panel-title > [data-slot="dialog-title"] { flex: 1; }
 .player-panel-title > button:first-child { margin-left: -.75rem; }
-.track-tabs { display: grid; flex: 1; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 8px 0 -8px; padding: 4px; border-radius: 14px; background: var(--muted); }
+.track-tabs { display: grid; flex: 1; min-width: 0; grid-template-columns: repeat(2, minmax(min-content, 1fr)); container-type: inline-size; gap: 4px; margin: 0 8px 0 -8px; padding: 4px; border-radius: 14px; background: var(--muted); }
 .track-tabs button { display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; border-radius: 10px; font-weight: 500; color: var(--muted-foreground); cursor: pointer; }
 .track-tabs button:hover { color: var(--foreground); }
 .track-tabs button[data-state="active"] { background: var(--foreground); color: var(--background); }
 .track-tabs svg { width: 18px; height: 18px; }
+/* Large text needs the room more than the picture beside it. */
+@container (max-width: 15em) { .track-tabs svg { display: none; } .track-tabs button { font-size: .8em; } }
 .track-tab:focus { outline: none; }
 .track-tab > section:first-child { padding-top: .5rem; }
 /* One line, so that a new source keeps everything below where it was. */

@@ -123,7 +123,6 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
       if (player.state.duration > 0) saveProgress(position, player.state.duration)
       setCurrent({ stream: next, target, resumeAt: { position, playing } })
       onSourcesOpenChange(false)
-      setTrackPage(null)
       onPlaybackChange?.(next, target)
     },
     onRetry(position) {
@@ -267,7 +266,7 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
           <PlayerCaptions text={subtitles.text || (tracksOpen && trackPage === 'style' ? 'This is how subtitles look.' : '')} value={playbackState} />
 
           <TrackPanel page={tracksOpen ? trackPage : null} onPage={setTrackPage} subtitles={subtitles} preferences={playbackState} onChange={updatePlaybackState}
-            audio={audio} elsewhere={elsewhere}
+            audio={audio} elsewhere={{ ...elsewhere, onPick: (type, row) => { setTrackPage(null); elsewhere.onPick(type, row) } }}
             onResetStyle={preferences.styled ? preferences.resetStyle : undefined}
             title={target.channel ? 'channel' : target.mediaType === 'series' ? 'show' : 'film'}
             onForget={preferences.customised || subtitles.chosen ? () => {
