@@ -61,6 +61,12 @@ export function createSettingsApi(name = 'settings') {
       case 'GET /api/addons': return ok({ items: state.addons });
       case 'POST /api/addons/preview': return ok({ source_url: body.url, transport: 'http', manifest: addon('new-addon', 'Sample Newcomer', ['stream', 'catalog'], both('fresh', 'Fresh')).manifest, favicon_url: null, installed_addon_id: null });
       case 'POST /api/addons/install': { const created = { ...addon(`added-${state.next++}`, 'Sample Newcomer', ['stream', 'catalog'], both('fresh', 'Fresh')), source_url: body.url }; state.addons = [...state.addons, created]; return ok(created, 201); }
+      // An addon whose link says "silent" does not answer, until something sets `awake`.
+      case 'POST /api/import/addons': return ok({ items: body.urls.map(url => {
+        if (url.includes('silent') && !state.awake) return { status: 'failed', error: 'The addon provider (silent.example.test) took too long to respond. Please try again.' };
+        state.addons = [...state.addons, { ...addon(`added-${state.next++}`, `Imported ${state.next}`, ['stream']), source_url: url }]; return { status: 'added' }; }) });
+      case 'POST /api/import/library': return ok({ ok: true });
+      case 'POST /api/import/history': return ok({ missed: 0 });
       case 'PUT /api/addons/order': if (body.ids?.length !== state.addons.length) return fail(400, 'Invalid addon order'); state.addons = body.ids.map(id => state.addons.find(item => item.id === id)); return ok({ items: state.addons });
       case 'GET /api/catalogs': return ok({ items: state.addons.flatMap(item => (item.manifest.catalogs ?? []).map(catalog => ({ addon_id: item.id, addon_name: item.manifest.name, catalog }))) });
       case 'GET /api/lists': return ok({ items: state.lists });

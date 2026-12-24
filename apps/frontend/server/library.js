@@ -14,10 +14,10 @@ const PAGES_KEPT = 80, NAMED = 36;
 const NEVER = new Date(0).toISOString();
 const age = (at, now) => at ? now - Date.parse(at) : Infinity;
 
-/** Run at most `CONCURRENCY` jobs at once and start no new ones after the deadline. */
-export async function gently(jobs, deadline) {
+/** Run a few jobs at once and start no new ones after the deadline. */
+export async function gently(jobs, deadline, atOnce = CONCURRENCY) {
   const queue = [...jobs];
-  await Promise.all(Array.from({ length: CONCURRENCY }, async () => { while (queue.length && Date.now() < deadline) await queue.shift()(); }));
+  await Promise.all(Array.from({ length: atOnce }, async () => { while (queue.length && Date.now() < deadline) await queue.shift()(); }));
 }
 const supportsMeta = (addon, type, id) => addon.manifest.resources.some(resource => {
   const { name, types, idPrefixes } = typeof resource === 'string' ? { name: resource, types: addon.manifest.types, idPrefixes: addon.manifest.idPrefixes } : resource;

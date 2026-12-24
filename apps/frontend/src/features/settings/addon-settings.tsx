@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Info, Settings2, X } from 'lucide-react'
 import { z } from 'zod'
@@ -11,7 +11,10 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Ret
 import { Input } from '@/components/ui/input'
 import { toast } from '@/components/ui/toast-context'
 import { useAutosave } from '@/lib/autosave'
+import { failure } from './addon-failure'
 import { ActionButton, LoadError, PageHeader, Section, Setting, SettingsLoading } from './controls'
+import { ImportDialog } from './import/import-dialog'
+import { ImportMenu } from './import/import-menu'
 import { OptionsMenu } from './options-menu'
 import { SortableList, SortableRow, moveOptions } from './sortable'
 
@@ -34,11 +37,13 @@ function matches(addon: AddonRecord, search: string) {
 }
 
 export function AddonSettings() {
-  const query = useQuery(addonsQuery())
+  const query = useQuery(addonsQuery()), [importing, setImporting] = useState(false)
+  const importMenu = <ImportMenu onStremio={() => setImporting(true)} />
   return <>
-    <PageHeader title="Addons" />
+    <PageHeader title="Addons" action={<Setting id="import-addons">{importMenu}</Setting>} />
     <AddAddon />
-    {query.data ? <InstalledAddons addons={query.data} /> : query.isError ? <LoadError onRetry={() => void query.refetch()}>Couldn’t load your addons.</LoadError> : <SettingsLoading rows={4} />}
+    {query.data ? <InstalledAddons addons={query.data} importMenu={importMenu} /> : query.isError ? <LoadError onRetry={() => void query.refetch()}>Couldn’t load your addons.</LoadError> : <SettingsLoading rows={4} />}
+    <ImportDialog open={importing} onClose={() => setImporting(false)} />
   </>
 }
 
@@ -85,7 +90,7 @@ function AddonFacts({ manifest, source }: { manifest: AddonManifest; source: str
   </div>
 }
 
-function InstalledAddons({ addons }: { addons: AddonRecord[] }) {
+function InstalledAddons({ addons, importMenu }: { addons: AddonRecord[]; importMenu: ReactNode }) {
   const client = useQueryClient(), refresh = useRefreshAddons(), key = queryKeys.addons
   const [search, setSearch] = useState('')
   const [asking, setAsking] = useState<{ kind: 'remove' | 'details'; addon: AddonRecord } | null>(null)
@@ -106,7 +111,7 @@ function InstalledAddons({ addons }: { addons: AddonRecord[] }) {
   const reorder = (next: string[]) => change('order', () => next)
   const name = asking?.addon.manifest.name ?? asking?.addon.source_url
 
-  if (!addons.length) return <Setting id="installed-addons" aria-label="Your addons" className="rounded-2xl bg-muted/60 px-6 py-10 text-center"><p className="font-medium">No addons yet</p><p className="mx-auto max-w-sm pt-1 text-sm text-muted-foreground">Addons bring in catalogs, details, sources and subtitles. Paste a link above to add your first one.</p></Setting>
+  if (!addons.length) return <Setting id="installed-addons" aria-label="Your addons" className="rounded-2xl bg-muted/60 px-6 py-10 text-center"><p className="font-medium">No addons yet</p><p className="mx-auto max-w-sm pt-1 text-sm text-muted-foreground">Addons bring in catalogs, details, sources and subtitles. Paste a link above to add your first one.</p><div className="pt-5">{importMenu}</div></Setting>
   return <Section id="installed-addons">
     {addons.length > 5 ? <div data-setting="search-addons" className="pb-3"><Input type="search" aria-label="Search your addons" placeholder="Search your addons" value={search} onChange={event => setSearch(event.target.value)} className="h-11 rounded-xl border-transparent bg-muted px-4" /></div> : null}
     <div className="border-y border-border">
@@ -148,7 +153,7 @@ function AddonRow({ addon, ids, reorder, locked, ask }: { addon: AddonRecord; id
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
       {/* On a narrow phone the button goes under the name instead of squeezing it. */}
       <div className="min-w-28 flex-1"><p className="truncate font-medium" title={title}>{title}</p>
-        {addon.last_failed_at ? <p className="text-[13px] text-destructive">{failure(addon.last_error)}</p> : <p className="truncate text-[13px] text-muted-foreground">{offers(addon.manifest)}</p>}</div>
+        {addon.last_failed_at ? <p className="text-[13px] text-destructive">{failure(addon.last_error, true)}</p> : <p className="truncate text-[13px] text-muted-foreground">{offers(addon.manifest)}</p>}</div>
       {addon.last_failed_at ? <span data-setting="addon-problems"><ActionButton aria-label={`Try ${title} again`} disabled={check.isPending} onClick={() => check.mutate()}>{check.isPending ? 'Trying…' : 'Try again'}</ActionButton></span> : null}
     </div>
     <span data-setting="addon-options"><OptionsMenu label={`Options for ${title}`} options={[
@@ -159,8 +164,4 @@ function AddonRow({ addon, ids, reorder, locked, ask }: { addon: AddonRecord; id
       { label: 'Remove', icon: X, danger: true, onSelect: () => ask('remove') },
     ]} /></span>
   </SortableRow>
-}
-/** Details has the exact message. */
-function failure(message: string | null | undefined) {
-  return !message || /took too long|could not connect/i.test(message) ? 'Didn’t answer last time' : 'Gave an error last time'
 }

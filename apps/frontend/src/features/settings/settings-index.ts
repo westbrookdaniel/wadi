@@ -72,6 +72,7 @@ export const settings = {
   'subtitle-background-opacity': { page: 'subtitles/exact', label: 'Background opacity', words: 'subtitle captions box transparency' },
 
   'add-addon': { page: 'addons', label: 'Add an addon', words: 'plugin plugins install manifest url link preview stremio' },
+  'import-addons': { page: 'addons', label: 'Import from Stremio', words: 'plugins bring over move switch transfer migrate backup restore library watchlist watched history continue watching export file json' },
   'installed-addons': { page: 'addons', label: 'Your addons', words: 'plugins installed reorder order drag' },
   'addon-options': { page: 'addons', label: 'Set up, copy or remove an addon', words: 'plugins configure config delete uninstall share link update version', within: 'installed-addons' },
   'addon-problems': { page: 'addons', label: 'Addons that didn’t answer', words: 'plugins failed error broken try again retry', within: 'installed-addons' },

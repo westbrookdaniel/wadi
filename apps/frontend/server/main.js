@@ -7,6 +7,7 @@ import { addEpisodeRoutes } from './episodes.js';
 import { library } from './library.js';
 import { addChannelRoutes } from './channels.js';
 import { addPickRoutes } from './picks.js';
+import { addImportRoutes } from './import.js';
 import { madeForYouSchema } from './made-for-you.js';
 import { emailVerification } from './email-verification.js';
 import { passwordReset } from './password.js';
@@ -347,6 +348,8 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     };
     const fetchJson = (url, timeoutMs) => fetchAddonJson(url, { allowPrivate: allowPrivateAddons, timeoutMs });
     const manifestSchema = z.object({ id: identity, name: identity, version: identity, resources: z.array(z.union([identity, z.object({ name: identity, types: z.array(identity).default([]), idPrefixes: z.array(identity).default([]) }).passthrough()])).min(1), types: z.array(identity).default([]), idPrefixes: z.array(identity).default([]), catalogs: z.array(z.object({ id: identity, type: identity }).passthrough()).default([]) }).passthrough();
+    const readManifest = async source => manifestSchema.parse(await fetchJson(manifestUrl(source)));
+    const transportOf = source => /^ip[fn]s:/.test(source) ? 'ipfs' : /\/stremio\/v1\/?$/.test(source) ? 'legacy' : 'http';
     const addonView = ({ manifest_json, config_json, user_id, ...row }) => ({ ...row, manifest: manifestSchema.parse(JSON.parse(manifest_json)), config: config_json ? JSON.parse(config_json) : null });
     const userAddons = async (req) => (await all('SELECT * FROM addons WHERE user_id=? ORDER BY sort_order, installed_at, id', req.user.id)).map(addonView);
     const ownAddon = async (req, id) => addonView((await get('SELECT * FROM addons WHERE id=? AND user_id=?', id, req.user.id)) ?? fail(404, 'Addon not found'));
@@ -376,9 +379,8 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     for (const action of ['preview', 'install'])
         app.post(`/api/addons/${action}`, async (req, res) => {
             const source = addonSource.parse(req.body.url), url = manifestUrl(source);
-            const manifest = manifestSchema.parse(await fetchJson(url));
+            const manifest = await readManifest(source), transport = transportOf(source);
             const existing = (await get('SELECT id FROM addons WHERE user_id=? AND source_url=?', req.user.id, source));
-            const transport = /^ip[fn]s:/.test(source) ? 'ipfs' : /\/stremio\/v1\/?$/.test(source) ? 'legacy' : 'http';
             if (action === 'preview')
                 return res.json({ source_url: source, transport, manifest, favicon_url: manifest.logo ?? new URL('/favicon.ico', url).href, installed_addon_id: existing?.id ?? null });
             const id = existing?.id ?? randomUUID();
@@ -390,7 +392,7 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     app.post('/api/addons/:id/check', async (req, res) => {
         const addon = await ownAddon(req, req.params.id);
         let error = null;
-        try { manifestSchema.parse(await fetchJson(manifestUrl(addon.source_url))); }
+        try { await readManifest(addon.source_url); }
         catch (caught) { error = caught instanceof z.ZodError ? new Error('The addon sent an unexpected answer.') : caught; }
         // Asking for the addon itself, so even a 404 means it is not there.
         await recordAddonResults([[addon, error && { message: error.message }]]);
@@ -426,6 +428,8 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     const titles = library({ db, userAddons, fetchMetadata: (...args) => fetchMetadata(...args, 5000), fetchCatalog: (addon, type, id, extras) => addonResource('catalog')(addon, type, id, 5000, extras) });
     const picks = addPickRoutes(app, { db, titles });
     addChannelRoutes(app, { db, titles, picks, userAddons });
+    const savedList = async (user, profile) => { await ensureList(user, profile); return (await get("SELECT id FROM lists WHERE user_id=? AND profile_id=? AND lower(name)='saved'", user, profile)).id; };
+    addImportRoutes(app, { db, titles, userAddons, savedList, readManifest, transport: transportOf });
     for (const [route, kind] of [['catalog', 'catalog'], ['meta', 'meta'], ['streams', 'stream'], ['subtitles', 'subtitles']])
         app.get(`/api/${route}/:type/:id`, async (req, res) => {
             const { type, id } = req.params;
