@@ -528,10 +528,12 @@ body:has(.auth-screen), [data-boot="auth"] body:has([data-boot-shell]) { backgro
 .auth-sent span { min-width: 0; color: #a4aab5; overflow-wrap: anywhere; }
 .auth-sent button { flex: none; align-self: start; margin: -11px; padding: 11px; border-radius: 10px; font-weight: 500; color: var(--primary); cursor: pointer; }
 .auth-copy { font-size: 15px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+/* Below 16px an iPhone zooms in. */
+.auth-copy select { font-size: 16px; }
 p.auth-copy { text-align: center; text-wrap: balance; }
 .auth-code { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) 8px repeat(4, minmax(0, 1fr)); gap: 6px; }
-/* The field lies over its boxes, with nothing of its own to see. */
-.auth-code input { position: absolute; inset: 0; width: 100%; background: transparent; color: transparent; caret-color: transparent; font-size: 22px; outline: none; }
+/* The field lies over its boxes, with nothing of its own to see, in high contrast too. */
+.auth-code input { forced-color-adjust: none; position: absolute; inset: 0; width: 100%; background: transparent; color: transparent; caret-color: transparent; font-size: 22px; outline: none; }
 .auth-code input::selection { background: transparent; }
 .auth-code input:autofill { -webkit-text-fill-color: transparent; }
 .auth-code span { display: grid; place-items: center; height: 54px; border: 1px solid transparent; border-radius: 12px; background: #ffffff12; font-size: 22px; font-weight: 500; }

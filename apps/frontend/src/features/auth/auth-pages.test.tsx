@@ -281,3 +281,23 @@ it('signs the desktop app in through the browser, and can start again', async ()
   expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t log in. Try again.')
   await userEvent.click(screen.getByRole('link', { name: 'Terms' })); expect(openPage).toHaveBeenCalledWith('/terms')
 })
+
+it('goes back to the code already sent when nothing was changed, and keeps what was sent while waiting', async () => {
+  answers['/api/auth/signup'] = { body: { invite_required: false } }; answers['/api/auth/register'] = pending
+  let answer = () => {}
+  const reply = fetch; vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => { if (url === '/api/auth/register') await new Promise<void>(resolve => { answer = resolve }); return reply(url, init) }))
+  show(); await fillIn(); await userEvent.keyboard('{Enter}')
+  await userEvent.type(screen.getByLabelText('Email'), 'x'); await act(async () => answer())
+  await userEvent.type(await screen.findByLabelText('8-digit code'), '12')
+  expect(screen.getByLabelText('Email')).toHaveValue('priya@example.com')
+  await userEvent.click(button('Change')); await userEvent.click(button('Create account'))
+  expect(screen.getByLabelText('8-digit code')).toHaveValue('12'); expect(paths().filter(path => path === '/api/auth/register')).toHaveLength(1)
+  await userEvent.click(button('Change')); await userEvent.type(screen.getByLabelText('Choose a password'), '!'); await userEvent.click(button('Create account')); await act(async () => answer())
+  await waitFor(() => expect(paths().filter(path => path === '/api/auth/register')).toHaveLength(2))
+})
+
+it('reads out the new title when the button that was pressed is gone', async () => {
+  answers['/api/auth/invite'] = invalid
+  show({ inviteCode: 'K7QF' })
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'This invite doesn’t work' })).toHaveFocus())
+})
