@@ -1,6 +1,9 @@
 // The few facts about a title that ranking and channels need, read from whatever
 // shape an addon sends. Everything is optional except an id, a type and a name.
-const text = (value, max = 300) => typeof value === 'string' && value.trim() ? value.trim().slice(0, max) : undefined;
+import { countryNamed } from '../shared/countries.js';
+
+const marks = { '&amp;': '&', '&apos;': "'", '&#39;': "'", '&quot;': '"' };
+const text = (value, max = 300) => typeof value === 'string' && value.trim() ? value.trim().replace(/&(?:amp|apos|quot|#39);/g, mark => marks[mark]).slice(0, max) : undefined;
 const list = value => (Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,|]/) : []).flatMap(item => text(item, 80) ?? []);
 const image = value => typeof value === 'string' && /^https?:\/\//i.test(value) && value.length <= 2048 ? value : undefined;
 
@@ -19,6 +22,12 @@ export function runtimeMinutes(value) {
   const total = Number(hours ?? 0) * 60 + Number(minutes ?? 0);
   return total > 0 && total <= 1000 ? total : undefined;
 }
+// Every sound of a Japanese name written in our letters, so "Aoi Tanaka" passes and "Cleo Mockup" does not.
+const japaneseName = name => /^\S+(?:\s\S+)+$/.test(name) && /^(?:[kstp]?(?:[kgsztdnhbpmrwyjf]|[kgnhbpmr]y|sh|ch|ts)?[aiueo]|n(?![aiueoy])|\s)+$/i.test(name.normalize('NFD').replace(/\p{M}/gu, ''));
+// Some American films list Japan first too. When both are named, someone in it has to be Japanese.
+const isAnime = (genres, countries, people) => genres.includes('animation') && countries[0] === 'Japan'
+  && (!countries.some(country => ['United States', 'United Kingdom', 'France', 'Canada'].includes(country)) || !people.length || people.some(japaneseName));
+
 export function titleFacts(meta, fallbackType) {
   if (!meta || typeof meta !== 'object') return null;
   const id = text(String(meta.id ?? ''), 512), type = text(meta.type, 40) ?? fallbackType, name = text(meta.name) ?? text(meta.title);
@@ -30,11 +39,16 @@ export function titleFacts(meta, fallbackType) {
   const released = typeof meta.released === 'string' && Number.isFinite(Date.parse(meta.released)) ? new Date(meta.released).toISOString().slice(0, 10) : undefined;
   const releaseInfo = text(String(meta.releaseInfo ?? meta.year ?? ''), 40);
   const year = Number(/\d{4}/.exec(releaseInfo ?? released ?? '')?.[0]) || undefined;
+  const countries = list(meta.country).map(country => countryNamed(country) ?? country);
+  const genres = normalizeGenres(or(meta.genres ?? meta.genre, 'genres')), cast = or(meta.cast, 'cast').slice(0, 5), directors = or(meta.director, 'directors').slice(0, 3);
   return JSON.parse(JSON.stringify({
     id, type, name, releaseInfo, released, year, rating: rating > 0 && rating <= 10 ? rating : undefined,
+    // How much it is watched just now, on whatever scale the addon has.
+    popularity: meta.popularity > 0 ? Math.round(meta.popularity * 1000) / 1000 : undefined,
     imdbId: /^tt\d+$/.test(meta.imdb_id ?? '') ? meta.imdb_id : undefined,
-    genres: normalizeGenres(or(meta.genres ?? meta.genre, 'genres')),
-    cast: or(meta.cast, 'cast').slice(0, 5), directors: or(meta.director, 'directors').slice(0, 3),
+    // Where it is mainly from.
+    country: countries[0],
+    genres: !genres.includes('anime') && isAnime(genres, countries, [...directors, ...cast]) ? [...genres, 'anime'] : genres, cast, directors,
     runtime: runtimeMinutes(meta.runtime), status: text(meta.status, 40),
     poster: image(meta.poster), background: image(meta.background), description: text(meta.description, 400),
   }));

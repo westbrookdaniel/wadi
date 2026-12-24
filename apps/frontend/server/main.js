@@ -413,16 +413,17 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         return { items: results.flatMap(result => result.status === 'fulfilled' ? result.value : []).filter(item => !seen.has(item.media_id) && seen.add(item.media_id)).slice(0,100), unavailable_catalogs: results.filter(r => r.status === 'rejected').length, searched_catalogs: catalogs.length };
     }
     app.get('/api/catalogs', async (req, res) => res.json({ items: (await userAddons(req)).flatMap(a => a.manifest.catalogs.map(catalog => ({ addon_id: a.id, addon_name: a.manifest.name, catalog }))) }));
-    const addonResource = kind => async (addon, type, id, timeoutMs) => {
-        const url = manifestUrl(addon.source_url);
-        url.pathname = url.pathname.replace(/\/manifest.json$/, '') + `/${kind}/` + encodeURIComponent(type) + '/' + encodeURIComponent(id) + '.json';
+    const addonResource = kind => async (addon, type, id, timeoutMs, extras) => {
+        const url = manifestUrl(addon.source_url), more = new URLSearchParams(extras);
+        url.pathname = url.pathname.replace(/\/manifest.json$/, '') + `/${kind}/${encodeURIComponent(type)}/${encodeURIComponent(id)}${more.size && addon.transport !== 'legacy' ? `/${more}` : ''}.json`;
+        if (addon.transport === 'legacy') more.forEach((value, key) => url.searchParams.set(key, value));
         if (addon.config) url.searchParams.set('config', JSON.stringify(addon.config));
         return fetchJson(url, timeoutMs);
     };
     const fetchMetadata = addonResource('meta');
     addEpisodeRoutes(app, { db, userAddons, fetchMetadata });
     // Background work gives up on a slow addon sooner than a viewer's own request does.
-    const titles = library({ db, userAddons, fetchMetadata: (...args) => fetchMetadata(...args, 5000), fetchCatalog: (...args) => addonResource('catalog')(...args, 5000) });
+    const titles = library({ db, userAddons, fetchMetadata: (...args) => fetchMetadata(...args, 5000), fetchCatalog: (addon, type, id, extras) => addonResource('catalog')(addon, type, id, 5000, extras) });
     const picks = addPickRoutes(app, { db, titles });
     addChannelRoutes(app, { db, titles, picks, userAddons });
     for (const [route, kind] of [['catalog', 'catalog'], ['meta', 'meta'], ['streams', 'stream'], ['subtitles', 'subtitles']])
@@ -435,15 +436,8 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
                 return name === kind && types.includes(type) && (!prefixes.length || prefixes.some(prefix => id.startsWith(prefix)));
             }));
             const results = await Promise.allSettled(addons.map(async (a) => {
-                const url = manifestUrl(a.source_url);
-                const extras = new URLSearchParams(Object.entries(req.query).filter(([key, value]) => key !== 'addon_id' && typeof value === 'string').sort(([a], [b]) => a.localeCompare(b)));
-                const suffix = extras.size && a.transport !== 'legacy' ? `/${extras}` : '';
-                url.pathname = url.pathname.replace(/\/manifest.json$/, '') + `/${kind}/${encodeURIComponent(type)}/${encodeURIComponent(id)}${suffix}.json`;
-                if (a.transport === 'legacy')
-                    extras.forEach((value, key) => url.searchParams.set(key, value));
-                if (a.config)
-                    url.searchParams.set('config', JSON.stringify(a.config));
-                return { addon_id: a.id, response: await fetchJson(url) };
+                const extras = Object.entries(req.query).filter(([key, value]) => key !== 'addon_id' && typeof value === 'string').sort(([a], [b]) => a.localeCompare(b));
+                return { addon_id: a.id, response: await addonResource(kind)(a, type, id, undefined, extras) };
             }));
             await recordAddonResults(results.map((result, index) => [addons[index], result.reason])).catch(() => {});
             if (Buffer.byteLength(JSON.stringify(results)) > 4 * 1024 * 1024) fail(502, 'Combined addon response is too large. Reduce installed addons or narrow the query.');

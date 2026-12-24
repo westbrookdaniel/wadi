@@ -2,13 +2,16 @@ import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { channelTitles, inSeasons } from './channel-titles.js';
 import { madeForYou } from './made-for-you.js';
+import { keyOf, mixSchema, mixSourceSchema, readyMix, titleSchema, toTitle } from './mix.js';
+import { addMixRoutes } from './mixes.js';
+import { mixName } from '../shared/mix.js';
 import { viewerDay } from './picks.js';
 import { titleKeys } from './ranking.js';
 import { readyChannels } from './ready-channels.js';
 import { fillSchedule, keepUntilNow, pruneSchedule, retime, shiftSchedule } from './schedule.js';
 
 const HOUR = 3600, DAY = 24 * HOUR;
-const MAX_CHANNELS = 30, MAX_TITLES = 50;
+const MAX_CHANNELS = 30, MAX_TITLES = 50, MAX_MIXES = 4;
 /** How far ahead to plan, topped up a day before that is used up. A channel that waits is saved every few seconds while it plays, and its time only passes then. */
 const aheadOf = config => config.mode === 'waits' ? 2 * DAY : 7 * DAY;
 const COLOURS = ['amber', 'green', 'blue', 'coral', 'violet', 'pink', 'teal'];
@@ -19,14 +22,14 @@ const READY = 3;
 const LOOK_AGAIN = 10 * 60000, NOT_LOOKED = new Date(0).toISOString();
 
 const text = max => z.string().trim().min(1).max(max);
-const image = z.string().max(2048).refine(value => /^https?:\/\//.test(value)).optional().catch(undefined);
 const sourceSchema = z.union([
-  z.object({ list: text(512), name: text(200) }),
-  z.object({ type: z.enum(['movie', 'series']), id: text(512), name: text(300), poster: image, background: image, releaseInfo: z.string().max(40).optional(), runtime: z.number().positive().max(2000).optional(), seasons: z.array(z.number().int().min(0).max(999)).max(100).optional() }),
+  // A mix that is not in order is refused, never quietly taken for an empty list.
+  z.object({ list: text(512), name: text(200), mix: z.undefined().optional() }),
+  titleSchema.extend({ seasons: z.array(z.number().int().min(0).max(999)).max(100).optional() }),
 ]);
 const orderSchema = z.enum(['shuffle', 'inOrder', 'upTo']);
 const configSchema = z.object({
-  sources: z.array(sourceSchema).min(1).max(MAX_TITLES),
+  sources: z.array(z.union([mixSourceSchema, sourceSchema])).min(1).max(MAX_TITLES).refine(sources => sources.filter(source => source.mix).length <= MAX_MIXES, `A channel can have up to ${MAX_MIXES} mixes`),
   order: orderSchema.default('shuffle'),
   mode: z.enum(['going', 'waits']).default('going'),
   timeZone: z.string().max(64).refine(value => { try { return Boolean(new Intl.DateTimeFormat('en', { timeZone: value })); } catch { return false; } }, 'Unknown time zone').default('UTC'),
@@ -42,6 +45,7 @@ const digest = value => createHash('sha256').update(JSON.stringify(value)).diges
 
 export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = Date.now, budgetMs = 12000 }) {
   const library = channelTitles({ db, titles, userAddons, clock });
+  const mixes = addMixRoutes(app, { db, titles, userAddons, clock, budgetMs });
   const seconds = () => Math.floor(clock() / 1000);
   const lastItem = record => record.schedule.items.at(-1);
   // A channel that waits has its own clock, stopped at the point where the viewer left it.
@@ -71,7 +75,7 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
   // --- Building ---------------------------------------------------------------------------
   /** Watchlists stand for whatever is on them today. A long one plays what was added last. */
   async function listTitles(user, sources) {
-    const ids = [...new Set(sources.flatMap(source => source.list ?? []))];
+    const ids = [...new Set(sources.flatMap(source => !source.mix && source.list || []))];
     const rows = ids.length ? await db.all(`SELECT * FROM (SELECT *,row_number() OVER (PARTITION BY list_id ORDER BY added DESC,id) AS place FROM (
       SELECT DISTINCT ON (list_id,media_type,media_id) list_id,media_type AS type,media_id AS id,title AS name,poster,release_info AS "releaseInfo",created_at AS added
       FROM list_items WHERE list_id=ANY(?::text[]) AND user_id=? AND profile_id=? AND media_type IN ('movie','series') ORDER BY list_id,media_type,media_id,created_at DESC) titles) placed
@@ -82,7 +86,7 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
     // Time slots need a clock that keeps going.
     const planned = [{ id: 'main', order: config.order, sources: config.sources }, ...config.mode === 'going' ? config.slots : []];
     const lists = await listTitles(user, planned.flatMap(lane => lane.sources));
-    const lanes = planned.map(lane => ({ ...lane, titles: [...new Map(lane.sources.flatMap(source => source.list ? lists.get(source.list) ?? [] : [source]).map(title => [`${title.type}:${title.id}`, title])).values()].slice(0, MAX_TITLES) }));
+    const lanes = planned.map(lane => ({ ...lane, titles: [...new Map(lane.sources.flatMap(source => source.mix ? source.titles ?? [] : source.list ? lists.get(source.list) ?? [] : [source]).map(title => [`${title.type}:${title.id}`, title])).values()].slice(0, MAX_TITLES) }));
     const { titles: resolved, pending } = await library.resolve(user, lanes.flatMap(lane => lane.titles), limits);
     return { resolved, pending, lanes: lanes.map(({ titles: sources, sources: _sources, ...lane }) => ({ ...lane, shows: sources.flatMap(source => {
       const title = inSeasons(resolved.get(`${source.type}:${source.id}`), source.seasons);
@@ -214,10 +218,9 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
       const others = existing.filter(row => row.ready_key && row.ready_key !== FOR_YOU && !(due && row.kind === 'ready'));
       const made = readyChannels({ candidates, history: signals, exclude, seed: user.profile_id, day, count: wanted,
         keep: due ? extras.map(row => row.ready_key) : [], skip: others.map(row => row.ready_key),
-        elsewhere: new Set(others.flatMap(row => JSON.parse(row.config_json).sources.flatMap(({ type, id }) => type ? [`${type}:${id}`] : []))) });
+        elsewhere: new Set(others.flatMap(row => JSON.parse(row.config_json).sources.flatMap(source => source.titles ?? (source.type ? [source] : [])).map(keyOf))) });
       const taken = numbers(existing), colours = existing.map(row => row.colour), uses = colour => colours.filter(item => item === colour).length;
-      for (const { key, name, colour, titles: facts } of made) {
-        const sources = facts.map(({ type, id, name: title, poster, background, releaseInfo, runtime }) => ({ type, id, name: title, poster, background, releaseInfo, runtime }));
+      for (const { key, name, colour, titles: sources } of made) {
         const row = extras.find(item => item.ready_key === key);
         if (row) { await tx.run('UPDATE channels SET config_json=?,updated_at=? WHERE id=?', JSON.stringify({ ...JSON.parse(row.config_json), sources }), now, row.id); continue; }
         // Its own colour, or the least used one. Amber is For You's.
@@ -258,9 +261,10 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
       picked = (await picks.refresh(user, day)).items;
     }
     const channels = [];
-    for (const channel of await all(user, ready)) {
+    for (const saved of await all(user, ready)) {
+      const { channel, pending: finding } = await mixes.renew(user, saved, day, limits);
       const result = channel.kind === 'ready' && channel.ready_key === FOR_YOU ? await maintainForYou(user, channel, day, picked, limits) : await maintain(user, channel, limits);
-      channels.push(result.channel); pending += result.pending;
+      channels.push(result.channel); pending += result.pending + finding;
     }
     return present(user, channels, ready, pending);
   }
@@ -280,13 +284,13 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
 
   /** The editor's Tonight list and week, for a channel that may not be saved yet. */
   app.post('/api/channels/preview', async (req, res) => {
-    const { id, seed, ...input } = z.object({ id: text(64).optional(), seed: text(64) }).and(configSchema).parse(req.body), config = configOf(input);
-    const existing = id ? await own(req.user, id) : null;
-    const { lanes, resolved, pending } = await lanesOf(req.user, config, { deadline: Date.now() + budgetMs, budget: { lookups: 10 } });
+    const { id, seed, ...input } = z.object({ id: text(64).optional(), seed: text(64) }).and(configSchema).parse(req.body), limits = { deadline: Date.now() + budgetMs, budget: { lookups: 10 } };
+    const existing = id ? await own(req.user, id) : null, { config, pending: finding } = await mixes.settle(req.user, configOf(input), existing?.config, limits);
+    const { lanes, resolved, pending } = await lanesOf(req.user, config, limits);
     const next = plan(existing?.record ?? null, config, lanes, seed);
     const channel = { config, record: { ...next, names: describe(next.schedule, null, resolved) } };
     const slots = config.mode === 'going' ? config.slots.map(slot => ({ id: slot.id, times: [...Map.groupBy(next.schedule.items.filter(item => item.lane === slot.id), item => item.at)].map(([at, items]) => ({ at, start: items[0].start, end: items.at(-1).start + items.at(-1).seconds, labels: items.map(item => item.label ?? channel.record.names[item.key]?.name) })) })) : [];
-    res.json({ now: seconds(), pending, items: view(channel, { behind: 0, ahead: 8 * HOUR }).items, slots,
+    res.json({ now: seconds(), pending: pending + finding, items: view(channel, { behind: 0, ahead: 8 * HOUR }).items, slots,
       titles: [...resolved.values()].map(({ key, seasons, episodes }) => ({ key, seasons, missing: !episodes.length })) });
   });
 
@@ -302,7 +306,8 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
   const details = channel => ({ ...view(channel), ...channel.config });
   app.get('/api/channels/:id', async (req, res) => res.json(details(await own(req.user, req.params.id))));
   app.post('/api/channels', async (req, res) => {
-    const { name, number, colour, seed, ...input } = channelSchema.parse(req.body), id = randomUUID(), config = configOf(input), { ready } = await viewer(req.user);
+    const { name, number, colour, seed, ...input } = channelSchema.parse(req.body), id = randomUUID(), { ready } = await viewer(req.user), limits = { deadline: Date.now() + budgetMs, budget: { lookups: 10 } };
+    const { config } = await mixes.settle(req.user, configOf(input), null, limits);
     await db.transaction(async tx => {
       // One at a time per profile, so the limit holds.
       await tx.get('SELECT id FROM profiles WHERE id=? FOR UPDATE', req.user.profile_id);
@@ -310,21 +315,22 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
       await claimNumber(tx, req.user, number, ready);
       await tx.run("INSERT INTO channels(id,user_id,profile_id,kind,number,name,colour,config_json,updated_at) VALUES(?,?,?,'own',?,?,?,?,?)", id, req.user.id, req.user.profile_id, number, name, colour, JSON.stringify(config), new Date(clock()).toISOString());
     });
-    res.status(201).json(details(await build(req.user, await own(req.user, id), seed)));
+    res.status(201).json(details(await build(req.user, await own(req.user, id), seed, limits)));
   });
-  async function build(user, channel, seed) {
-    const { lanes, resolved, pending } = await lanesOf(user, channel.config, { deadline: Date.now() + budgetMs, budget: { lookups: 10 } });
+  async function build(user, channel, seed, limits = { deadline: Date.now() + budgetMs, budget: { lookups: 10 } }) {
+    const { lanes, resolved, pending } = await lanesOf(user, channel.config, limits);
     const salt = seed ?? channel.record?.salt ?? randomUUID(), next = plan(channel.record, channel.config, lanes, salt);
     return saveRecord(user, channel, { ...next, names: describe(next.schedule, channel.record?.names, resolved), built: digest(channel.config), mark: watchedMark(lanes), day: today(channel.config), salt, pending });
   }
   const editable = channel => channel.kind === 'own' ? channel : fail(400, 'Keep this channel first to change it');
   app.put('/api/channels/:id', async (req, res) => {
-    const { name, number, colour, seed, ...input } = channelSchema.parse(req.body), channel = editable(await own(req.user, req.params.id)), config = configOf(input);
+    const { name, number, colour, seed, ...input } = channelSchema.parse(req.body), channel = editable(await own(req.user, req.params.id)), limits = { deadline: Date.now() + budgetMs, budget: { lookups: 10 } };
+    const { config } = await mixes.settle(req.user, configOf(input), channel.config, limits);
     if (number !== channel.number) await claimNumber(db, req.user, number, (await viewer(req.user)).ready, channel.id);
     await db.run('UPDATE channels SET name=?,number=?,colour=?,config_json=?,updated_at=? WHERE id=?', name, number, colour, JSON.stringify(config), new Date(clock()).toISOString(), channel.id);
     const changed = digest(config) !== digest(channel.config) || seed && seed !== channel.record?.salt;
     const saved = { ...channel, name, number, colour, config };
-    res.json(details(changed ? await build(req.user, saved, seed) : saved));
+    res.json(details(changed ? await build(req.user, saved, seed, limits) : saved));
   });
   app.delete('/api/channels/:id', async (req, res) => {
     await db.run('DELETE FROM channels WHERE id=?', editable(await own(req.user, req.params.id)).id);
@@ -350,7 +356,9 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
     const now = new Date(clock()).toISOString();
     if (channel.ready_key !== FOR_YOU) {
       const zone = configSchema.shape.timeZone.catch('UTC').parse(req.body?.timeZone);
-      await db.run("UPDATE channels SET kind='own',config_json=?,updated_at=? WHERE id=?", JSON.stringify({ ...channel.config, timeZone: zone }), now, channel.id);
+      // The rules that filled it come along, so it can be adjusted and goes on getting new titles.
+      const mix = mixSchema.parse(readyMix(channel.ready_key)), sources = [{ list: `mix:${randomUUID()}`, name: mixName(mix), mix, titles: channel.config.sources.map(toTitle), at: now }];
+      await db.run("UPDATE channels SET kind='own',config_json=?,updated_at=? WHERE id=?", JSON.stringify({ ...channel.config, sources, timeZone: zone }), now, channel.id);
       await lookAgain(req.user);
       return res.json(view(await build(req.user, await own(req.user, channel.id))));
     }

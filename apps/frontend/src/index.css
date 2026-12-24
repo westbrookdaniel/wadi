@@ -471,6 +471,12 @@ select {
 .desktop-app .player-top-controls { padding-top: max(52px, env(safe-area-inset-top)); }
 .desktop-app:fullscreen .player-top-controls { padding-top: max(1rem, env(safe-area-inset-top)); }
 
+/* Choosing what a channel plays takes the whole phone, with its own button where the navigation is. */
+@media (max-width: 800px) {
+  body:has(.what-plays) .app-navigation { display: none; }
+  body:has(.what-plays) .app-page { margin-bottom: 0; min-height: 100svh; }
+}
+
 /* A channel that plays in another app. On a phone what is on sits over the channels, otherwise beside them. */
 .channel-screen { position: relative; isolation: isolate; display: grid; grid-template-rows: auto minmax(14rem, 1fr); height: 100dvh; overflow-y: auto; background: var(--background); }
 .channel-art { position: absolute; inset: 0 0 auto; z-index: -1; height: min(45dvh, 26rem); background: none; }
