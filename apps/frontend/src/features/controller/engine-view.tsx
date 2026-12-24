@@ -5,7 +5,6 @@ import { cn } from '@/lib/utils'
 import type { Key } from './buttons'
 import { createEngine, type Engine as ControllerEngine, type Panel, type Shown } from './engine'
 import type { Family } from './pads'
-import { takesNumbers } from './typing'
 
 const NAMES: Record<Family, Partial<Record<Key, string>>> = {
   xbox: { a: 'A', b: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', start: '☰' },
@@ -50,8 +49,8 @@ function Choices({ panel: { field }, engine }: { panel: Extract<Panel, { kind: '
 
 const LETTERS = ['1234567890', 'qwertyuiop', "asdfghjkl'", 'zxcvbnm,.-'], SYMBOLS = ['1234567890', '@#$%&*()_+', '/\\:;"!?=~^', '[]{}<>|`€£'], DIGITS = ['123', '456', '789']
 
-function Keyboard({ panel: { field, value, caret }, engine }: { panel: Extract<Panel, { kind: 'keyboard' }>; engine: ControllerEngine }) {
-  const numbers = takesNumbers(field), [symbols, setSymbols] = useState(false), [capitals, setCapitals] = useState(false)
+function Keyboard({ panel: { field, value, caret, numbers }, engine }: { panel: Extract<Panel, { kind: 'keyboard' }>; engine: ControllerEngine }) {
+  const [symbols, setSymbols] = useState(false), [capitals, setCapitals] = useState(false)
   const words = field.type === 'password' ? '•'.repeat(value.length) : value
   const key = (text: string) => { const typed = capitals ? text.toUpperCase() : text; return <button key={text} type="button" tabIndex={-1} data-first={text === (numbers ? '5' : 'g') || undefined} onClick={() => { engine.press(typed); setCapitals(false) }}>{typed}</button> }
   const erase = <button type="button" tabIndex={-1} onClick={engine.erase}><Delete /></button>, done = <button type="button" tabIndex={-1} data-done="" onClick={() => engine.done(field)}>Done</button>

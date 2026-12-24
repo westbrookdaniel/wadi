@@ -15,7 +15,7 @@ const DRIFTS_AFTER = 6000
 
 export type Hint = { keys: Key[]; label: string }
 /** Drawn by the controller itself, over the page. The focus stays on the field, so that what needs it there keeps working. */
-export type Panel = { kind: 'keyboard'; field: Field; value: string; caret: number } | { kind: 'choices'; field: HTMLSelectElement }
+export type Panel = { kind: 'keyboard'; field: Field; value: string; caret: number; numbers: boolean } | { kind: 'choices'; field: HTMLSelectElement }
 export type Shown = { awake: boolean; family: Family; hints: Hint[]; panel?: Panel; /** On a dark page of its own, such as the player, whatever the theme is. */ dark: boolean; /** Over a dialog or a menu, not the page. */ over: boolean; /** What has the focus could not be scrolled out from under the hints. They make room, on the other side if they have to. */ clear?: 'here' | 'aside'; /** Room for the bar of a phone, under them. */ lift: number }
 
 type Place = { element: HTMLElement; box: Box; group: Element | null }
@@ -74,7 +74,7 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
   }
   function note(element: HTMLElement, scope: Element) {
     last.set(scope, { element, box: boxOf(element), group: element.closest('ul, [role="group"], section') })
-    for (const group of groupsOf(element, scope)) rows.set(group, element)
+    for (const group of [...groupsOf(element, scope), element.closest(SECTION)]) if (group) rows.set(group, element)
   }
   /** A row, a list or a set of tabs is entered on the item last used in it, or the one it says is current. */
   function entered(target: HTMLElement, from: Element | undefined, scope: Element) {
@@ -149,7 +149,7 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
   const suggests = (element: Element | undefined) => Boolean(element?.matches('[role="combobox"][aria-expanded="true"][aria-activedescendant]'))
 
   function openChoices(field: HTMLSelectElement) { panel = { kind: 'choices', field }; cell = undefined }
-  function openKeyboard(field: Field) { panel = { kind: 'keyboard', field, value: field.value, caret: caretOf(field)[1] }; cell = undefined }
+  function openKeyboard(field: Field) { panel = { kind: 'keyboard', field, value: field.value, caret: caretOf(field)[1], numbers: field.type === 'number' || /numeric|decimal|tel/.test(borrowed?.mode ?? field.type) }; cell = undefined }
   function closeOwn() { panel = undefined; cell = undefined }
 
   function press(element: HTMLElement, scope: Element) {
@@ -182,7 +182,7 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
     const sections = [...sectionsOf(scope)], section = focused?.closest(SECTION) ?? scope
     const next = sections[sections.findIndex(([element]) => element === (scope.contains(section) ? section : scope)) + step]
     if (!next) return
-    const [element, items] = next, listed = items.find(item => item.closest('article')), kept = items.find(item => item === last.get(element)?.element || groupsOf(item, scope).some(group => rows.get(group) === item))
+    const [element, items] = next, listed = items.find(item => item.closest('article')), kept = items.find(item => item === rows.get(element) || groupsOf(item, scope).some(group => rows.get(group) === item))
     focus(kept ?? items.find(item => item.matches('[aria-current]:not([aria-current="false"]), [aria-selected="true"]')) ?? listed ?? items[0])
   }
   const offered = () => useToastStore.getState().items.findLast(item => item.action)
@@ -219,15 +219,16 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
     else if (key === 'lb' || key === 'rb') jump(key === 'lb' ? -1 : 1, focused, scope)
   }
 
+  const firstOf = (cells: HTMLElement[]) => cells.find(element => element.hasAttribute('data-first')) ?? cells[0]
   function actInPanel(key: Key, { kind, field }: Panel) {
     const box = panelBox()
     if (key === 'b') closeOwn()
     else if (DIRECTIONS.includes(key)) {
-      const cells = [...box?.querySelectorAll<HTMLElement>('button') ?? []], from = cell ?? cells[0]
+      const cells = [...box?.querySelectorAll<HTMLElement>('button') ?? []], from = cell ?? firstOf(cells)
       const next = from && nearest(boxOf(from), key as Direction, cells.filter(element => element !== from).map(element => [element, boxOf(element)] as const), key === 'left' || key === 'right')
       if (next) { cell = next; next.scrollIntoView?.({ block: 'nearest' }) }
     }
-    else if (key === 'a') cell?.click()
+    else if (key === 'a') (cell ?? box?.querySelector<HTMLElement>('[data-first]'))?.click()
     else if (kind === 'keyboard') {
       if (key === 'x') erase(field)
       else if (key === 'y') type(field, ' ')
@@ -305,7 +306,7 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
     }
     if (panel) {
       const cells = [...panelBox()?.querySelectorAll<HTMLElement>('button') ?? []]
-      if (!cell || !cells.includes(cell)) { cell = cells.find(element => element.hasAttribute('data-first')) ?? cells[0]; cell?.scrollIntoView?.({ block: 'nearest' }) }
+      if (!cell || !cells.includes(cell)) { cell = firstOf(cells); cell?.scrollIntoView?.({ block: 'nearest' }) }
     }
     show(scope, focused, rest)
   }
@@ -392,7 +393,7 @@ export function createEngine(draw: (shown: Shown) => void, ring: () => HTMLEleme
       const check = () => { if (document.hidden || !document.hasFocus()) stopPolling(); else startPolling() }
       listen(window, 'pointermove', onMove); listen(window, 'pointerdown', sleep); listen(window, 'wheel', sleep); listen(window, 'keydown', onKey)
       listen(window, 'scroll', () => { scrolledAt = performance.now() })
-      listen(window, 'gamepadconnected', startPolling); listen(window, 'focus', check, false); listen(window, 'blur', stopPolling, false); listen(document, 'visibilitychange', check)
+      listen(window, 'gamepadconnected', ({ gamepad }: GamepadEvent) => { startPolling(); if (gamepad.mapping === 'standard' && gamepad.buttons.some(button => button.pressed)) wake() }); listen(window, 'focus', check, false); listen(window, 'blur', stopPolling, false); listen(document, 'visibilitychange', check)
       if (isAwake) wake()
       startPolling()
       return () => { ends.abort(); stopPolling(); sleep() }

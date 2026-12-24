@@ -2,7 +2,6 @@ import { isTextEntry } from '@/lib/keyboard'
 
 export type Field = HTMLInputElement | HTMLTextAreaElement
 export const isField = (element: Element | null): element is Field => Boolean(element && isTextEntry(element))
-export const takesNumbers = (field: Field) => field.type === 'number' || /numeric|decimal|tel/.test(field.inputMode)
 
 /** Sets a value the way typing does, so that the page hears of it. */
 export function setValue(field: Field | HTMLSelectElement, value: string) {
