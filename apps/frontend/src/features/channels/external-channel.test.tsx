@@ -14,6 +14,7 @@ import { readRemembered } from './opened-channel'
 const api = vi.fn(), open = vi.fn()
 let navigate: (to: unknown) => void = () => {}
 vi.mock('@tanstack/react-router', async original => ({ ...await original<object>(), useNavigate: () => (to: unknown) => navigate(to) }))
+vi.mock('@/lib/back', () => ({ leave: (_: unknown, to: string) => navigate({ to }) }))
 vi.mock('@/api/client', () => ({ apiRequest: (...args: unknown[]) => api(...args), ApiError: class ApiError extends Error {} }))
 vi.mock('@/features/media/detail/external-players', async original => ({ ...await original<object>(), openExternalPlayback: (...args: unknown[]) => open(...args) }))
 vi.mock('@/features/media/detail/player', () => ({ MediaPlayerPage: ({ stream }: { stream: { url: string } }) => <div data-testid="player" data-url={stream.url} /> }))

@@ -24,7 +24,7 @@ export function BootShell() {
  * profile are saved. It reads only whether they exist.
  * It also goes back to the channel that was playing in another app when the phone closed Wadi, with Home
  * behind it. That is done here because Next puts back any address changed after it has started. Keep it in
- * step with app-store, device-store, playback-settings and opened-channel.
+ * step with app-store, device-store, playback-settings, opened-channel and back.
  */
 export const bootScript = `(function(){try{
 var root=document.documentElement,store=localStorage,device=(JSON.parse(store.getItem('wadi.device')||'{}').state)||{};
@@ -41,6 +41,6 @@ if(/^\\/(|home|search|watchlists|discover|movies|series|settings.*|media\\/.*)$/
 function returns(profile){try{
 var last=JSON.parse(localStorage.getItem('wadi.last-channel')),now=Date.now()/1000,action=JSON.parse(localStorage.getItem('wadi.device.playback.v1')).stream_action;
 if(last.profile!==profile||!last.channel||last.at>now||!(last.keep>now)||action!=='external'&&action!=='copy'||sessionStorage.getItem('wadi.channel.'+profile))return false;
-history.pushState(null,'','/channels/watch?channel='+encodeURIComponent(last.channel));
+history.pushState({__TSR_index:1,__TSR_key:'boot',trail:['/home?']},'','/channels/watch?channel='+encodeURIComponent(last.channel));
 document.documentElement.dataset.boot='channel';return true;
 }catch(e){return false}}})()`
