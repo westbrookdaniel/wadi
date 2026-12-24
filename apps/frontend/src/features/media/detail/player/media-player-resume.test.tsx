@@ -1,7 +1,7 @@
 import { useAppStore } from '@/store/app-store'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { StreamPlaybackPage } from '../stream-playback-page'
 import { initialLocalPlaybackState, initialPlayerState } from './state'
 import { queryKeys } from '@/api/queries'
@@ -19,6 +19,8 @@ vi.mock('./web-source', async original => ({ ...await original<object>(), openFi
 const target = { mediaType: 'movie', mediaId: 'film', videoId: null }
 const progress = (position: number, time: number): WatchDataResponse => ({ media_type: 'movie', media_id: 'film', items: [{ media_type: 'movie', media_id: 'film', video_id: null, watched: false, position_seconds: position, duration_seconds: 1000, updated_at: new Date(time).toISOString() }] })
 let video: ReturnType<typeof fakeVideo>
+// The page loads the player on demand, which can outlast a wait on a busy computer.
+beforeAll(() => import('../player'))
 beforeEach(() => {
   mocks.desktop.mockReturnValue(undefined)
   video = fakeVideo()

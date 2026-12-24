@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { StreamPlaybackPage } from '../stream-playback-page'
 import { useAppStore } from '@/store/app-store'
 import type { DesktopBridge } from '@/lib/desktop'
@@ -24,6 +24,8 @@ const defaults = {
   subtitle_outline_style: 'outline', subtitle_font_family: 'sans-serif', subtitle_offset_x: 0,
   subtitle_offset_y: 0, playback_speed: 1, preferred_audio_language: null, preferred_audio_track_id: null,
 }
+// The page loads the player on demand, which can outlast a wait on a busy computer.
+beforeAll(() => import('../player'))
 beforeEach(() => {
   localStorage.clear(); sessionStorage.clear(); mocks.starts = []
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
