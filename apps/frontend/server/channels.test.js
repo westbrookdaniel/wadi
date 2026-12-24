@@ -183,6 +183,20 @@ test('episodes this profile has watched or begun are marked, everywhere a channe
   assert.ok((await request('/api/channels/preview', 'POST', draft)).items.every(item => !item.seen)); as(main);
 });
 
+test('an episode saved under the id another addon gives it is marked too, and the other ids stay here', async t => {
+  const { db, account } = await harness(t);
+  const { request } = await account('aliases@example.com');
+  const second = (await request('/api/addons')).items[0].source_url.replace('/manifest.json', '/second/manifest.json');
+  const addon = await request('/api/addons/install', 'POST', { url: second }, 201);
+  await request('/api/episodes/series/series-1');
+  await db.run("UPDATE episode_catalogs SET episodes_json=REPLACE(episodes_json,'series-1:ep-','second:') WHERE addon_id=? AND media_id='series-1'", addon.id);
+  await request('/api/watch-state', 'PUT', { media_type: 'series', media_id: 'series-1', video_id: 'series-1:ep-1', watched: true });
+  await request('/api/watch-state', 'PUT', { media_type: 'series', media_id: 'series-1', video_id: 'second:2', watched: true });
+  const saved = await request('/api/channels', 'POST', channel({ sources: [source('series', 1)] }), 201);
+  assert.deepEqual(saved.items.slice(0, 3).map(item => item.seen), [true, true, undefined]);
+  assert.ok(saved.items.every(item => !('also' in item)));
+});
+
 test('channels belong to one profile, follow its switch, respect limits, and go with it', async t => {
   const { db, calls, account } = await harness(t);
   const owner = await account('owner@example.com'), other = await account('other@example.com');

@@ -143,6 +143,13 @@ describe('guide', () => {
     await userEvent.click(screen.getByRole('button', { name: `Harbour, ${seen.label}, ${seen.title}, on now` }))
     expect(document.querySelector('img')).toHaveAttribute('src', `/${seen.id}-still.jpg`)
   })
+  it('leaves a poster alone: only the episode’s own picture gives something away', async () => {
+    useDeviceStore.setState({ spoilers: 'pictures' })
+    const item = channels[2].items[0]; Object.assign(item, { art: '/orchard-poster.jpg', media: { ...item.media, background: undefined, poster: '/orchard-poster.jpg' } })
+    mount(<GuidePage {...handlers()} />)
+    await userEvent.click(await screen.findByRole('button', { name: /^Orchard,.*on now/ }))
+    expect(document.querySelector('img')).toHaveAttribute('src', '/orchard-poster.jpg'); expect(document.querySelector('[data-spoiler]')).toBeNull()
+  })
   it('swaps the pick and keeps a ready-made channel', async () => {
     mount(<GuidePage {...handlers()} />)
     await userEvent.click(await screen.findByRole('button', { name: 'Something else' }))

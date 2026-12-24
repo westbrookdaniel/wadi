@@ -5,6 +5,9 @@ import { findWatchState, watchDataQuery } from '@/api/queries'
 import type { WatchState } from '@/api/types'
 import { useDeviceStore } from '@/store/device-store'
 
+import { matchesEpisode, watchStates } from './detail/episodes'
+import type { PlaybackTarget } from './detail/types'
+
 type Named = { episode: number | null; title: string; overview?: string }
 
 /** Watched, or begun: whoever is in the middle of an episode knows what it looks like. Not knowing counts as not seen. */
@@ -24,9 +27,11 @@ export function useSpoilers() {
 }
 
 /** The title to show for what is playing, or nothing while it is hidden: its number is always beside it. */
-export function useShownTitle({ mediaType, mediaId, videoId, channel, episodeContext }: { mediaType: string; mediaId: string; videoId: string | null; channel?: boolean; episodeContext?: { title: string } | null }) {
+export function useShownTitle({ mediaType, mediaId, videoId, channel, episodeContext, seriesEpisodes }: PlaybackTarget) {
   const { hidesTitle } = useSpoilers(), asks = hidesTitle(false) && Boolean(episodeContext) && !channel
   const watch = useQuery({ ...watchDataQuery(mediaType, mediaId), enabled: asks })
+  const episode = asks && seriesEpisodes?.find(item => matchesEpisode(item, videoId))
+  const state = episode ? watchStates([episode], watch.data?.items).get(episode.id) : findWatchState(watch.data, videoId)
   // A channel has already left out what it hides.
-  return asks && !hasSeen(findWatchState(watch.data, videoId)) ? '' : episodeContext?.title ?? ''
+  return asks && !hasSeen(state) ? '' : episodeContext?.title ?? ''
 }

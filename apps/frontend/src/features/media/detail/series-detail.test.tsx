@@ -260,6 +260,14 @@ describe('hidden spoilers', () => {
     await userEvent.click(within(row('Episode 3')).getByRole('button', { name: /watched/i }))
     await waitFor(() => expect(rows()?.[2]).toBe('3. Secret 3')); expect(hidden()[2]).toBe(false)
   })
+  it('do not flicker back when one that was begun is unticked', async () => {
+    useDeviceStore.setState({ spoilers: 'titles' }); answer({ watch: [watched('s1e1', 9), watched('s1e2', 5, { position_seconds: 300, duration_seconds: 2800 })] })
+    const reply = request.getMockImplementation()!; request.mockImplementation((path: string, ...rest: unknown[]) => path === '/api/watch-state' ? new Promise(() => {}) : reply(path, ...rest))
+    open({ media: show(list) })
+    await waitFor(() => expect(hidden()).toEqual([false, false, true]))
+    await userEvent.click(within(row('1. Secret 1')).getByRole('button', { name: /watched/i })); await userEvent.click(within(row('2. Secret 2')).getByRole('button', { name: /watched/i }))
+    await waitFor(() => expect(rows()).toEqual(['Episode 1', '2. Secret 2', 'Episode 3'])); expect(hidden()).toEqual([true, false, true])
+  })
   it('stay hidden until it is known what was watched', async () => {
     useDeviceStore.setState({ spoilers: 'titles' }); answer({ watch: new Promise(() => {}) })
     open({ media: show(list) })

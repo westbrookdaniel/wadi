@@ -261,7 +261,10 @@ export function addChannelRoutes(app, { db, titles, picks, userAddons, clock = D
     const episodes = views.flatMap(({ items }) => items.filter(item => item.video && item.media.id));
     const rows = episodes.length ? await db.all("SELECT media_id,video_id FROM watch_states WHERE user_id=? AND profile_id=? AND media_type='series' AND media_id=ANY(?::text[]) AND (watched=1 OR position_seconds>0)", user.id, user.profile_id, [...new Set(episodes.map(item => item.media.id))]) : [];
     const seen = new Set(rows.map(row => `${row.media_id}|${row.video_id}`));
-    for (const item of episodes) if (seen.has(`${item.media.id}|${item.video}`)) item.seen = true;
+    for (const item of episodes) {
+      if ([item.video, ...item.also ?? []].some(video => seen.has(`${item.media.id}|${video}`))) item.seen = true;
+      delete item.also;
+    }
     return views;
   }
   const view = async (user, channel, span) => (await markSeen(user, [viewOf(channel, span)]))[0];

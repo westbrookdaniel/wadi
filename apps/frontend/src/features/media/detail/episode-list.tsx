@@ -53,7 +53,7 @@ const EpisodeRow = memo(function EpisodeRow({ mediaId, episode, state, watchRead
   const toggle = useWatchToggle('series', mediaId, episode.id), spoilers = useSpoilers()
   const { line, progress, watched: seen, soon } = episodeStatus(episode, state, usualLength)
   const watched = toggle.isPending ? toggle.variables : seen, partly = progress !== undefined && !watched
-  const known = watched || !toggle.isPending && hasSeen(state), name = episodeName(spoilers.safe(episode, known))
+  const known = hasSeen({ watched, position_seconds: state?.position_seconds ?? 0 }), name = episodeName(spoilers.safe(episode, known))
   return (
     <li className="episode" data-episode={episode.id} data-watched={watched || undefined} data-soon={soon || undefined} data-current={current && !soon || undefined}>
       <button type="button" className="episode-main" aria-current={current && !soon || undefined} onClick={() => onSelect(episode)}>

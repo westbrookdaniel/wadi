@@ -40,10 +40,10 @@ afterEach(() => { vi.clearAllMocks(); useAutoPlayback.getState().reset(); useDev
 function idle(hours: number) { vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - hours * 3_600_000 }); noteInput(); vi.useRealTimers() }
 const requested = (part: string) => mocks.request.mock.calls.filter(([path]) => path.includes(part)).length
 const end = () => act(() => mocks.options.mock.lastCall![0].onEnded())
-function show(series = false) {
+function show(series = false, more = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const change = vi.fn(), back = vi.fn()
-  const target = series ? { mediaType: 'series', mediaId: 'show', videoId: 'one', seriesEpisodes: [{ id: 'one', season: 1, episode: 1, title: 'One' }, { id: 'two', season: 1, episode: 2, title: 'Two', released: '2020-01-01' }], episodeContext: { season: 1, episode: 1, title: 'One' } } : { mediaType: 'movie', mediaId: 'film', videoId: null }
+  const target = series ? { mediaType: 'series', mediaId: 'show', videoId: 'one', seriesEpisodes: [{ id: 'one', season: 1, episode: 1, title: 'One', ...more }, { id: 'two', season: 1, episode: 2, title: 'Two', released: '2020-01-01' }], episodeContext: { season: 1, episode: 1, title: 'One' } } : { mediaType: 'movie', mediaId: 'film', videoId: null }
   const view = render(<QueryClientProvider client={client}><StreamPlaybackPage media={{ id: target.mediaId, type: target.mediaType, name: 'Film', raw: {} }} stream={sources[0]} target={target} onBack={back} onPlaybackChange={change} /></QueryClientProvider>)
   return { ...view, change, client, back }
 }
@@ -239,4 +239,13 @@ it('hides the titles of unwatched episodes in the player, its episodes, the next
   const later = show(true); await waitFor(() => expect(requested('/streams/series/one')).toBe(2)); end()
   expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription('Next: S1 E2'); expect(titles()).toBeNull()
   later.unmount(); later.client.clear()
+})
+
+it('shows the title of an episode that was watched under the id another addon gives it', async () => {
+  useDeviceStore.setState({ spoilers: 'titles' })
+  const reply = mocks.request.getMockImplementation()!
+  mocks.request.mockImplementation(async (path: string, options?: object) => path.includes('/watch-data/') ? { media_type: 'series', media_id: 'show', items: [{ media_type: 'series', media_id: 'show', video_id: 'other-one', watched: true, position_seconds: 0, duration_seconds: null }] } : reply(path, options))
+  const view = show(true, { videoIds: ['one', 'other-one'] })
+  await waitFor(() => expect(screen.getByText(/· One$/)).toBeInTheDocument())
+  view.unmount(); view.client.clear()
 })
