@@ -1,12 +1,14 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { router } from '@/router'
 import { useAppStore } from '@/store/app-store'
 import { createSettingsApp, installDesktop, onPhone, resetSettingsApp } from '@/test/settings-app'
 
 const request = vi.hoisted(() => vi.fn())
 vi.mock('@/api/client', async original => ({ ...await original<typeof import('@/api/client')>(), apiRequest: request }))
+// The dialog loads on demand, which can outlast a wait on a busy computer.
+beforeAll(() => import('../invites/invite-dialog'))
 afterEach(resetSettingsApp)
 const openMenu = async () => { await userEvent.click(await screen.findByRole('button', { name: 'Profile and settings' })) }
 

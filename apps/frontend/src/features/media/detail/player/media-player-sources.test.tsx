@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StreamPlaybackPage } from '../stream-playback-page'
 import { initialLocalPlaybackState, initialPlayerState } from './state'
 import { useAutoPlayback } from '@/store/auto-playback'
@@ -17,6 +17,8 @@ vi.mock('./use-web-player', () => ({ useWebPlayer: (options: { source?: string; 
   mocks.options(options)
   return { state: { ...initialPlayerState, status: options.source ? mocks.failed && options.source === sources[0].url ? 'error' : 'ready' : 'idle', sourceUrl: options.source, duration: options.source ? 1000 : 0, currentTime: options.source === sources[1].url ? options.savedPosition : mocks.time, playing: mocks.playing, hasVideo: true, hasFrame: Boolean(options.source), ...options.source === sources[0].url ? mocks.problem : {} }, play: mocks.update, pause: mocks.update, seek: mocks.update, setVolume: mocks.update, setAudioTrack: mocks.update, setPlaybackSpeed: mocks.update, toggleMute: mocks.update, toggle: mocks.update }
 } }))
+// The page loads the player on demand, which can outlast a wait on a busy computer.
+beforeAll(() => import('../player'))
 beforeEach(() => {
   mocks.time = 42; mocks.playing = false; mocks.failed = false; mocks.problem = {}
   useAutoPlayback.getState().reset()

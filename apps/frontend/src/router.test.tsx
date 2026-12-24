@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DialogManagerProvider } from '@/components/dialogs'
 import { ToastProvider } from '@/components/ui/toast'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -20,6 +20,8 @@ const answers: Record<string, unknown> = {
   '/api/lists': { items: [] },
   '/api/catalogs': { items: [{ addon_id: 'a', addon_name: 'Synthetic', catalog: { type: 'movie', id: 'c', name: 'Films', extra: [{ name: 'director' }] } }] },
 }
+// These pages load on demand, which can outlast a wait on a busy computer.
+beforeAll(() => Promise.all([import('@/features/catalog/discover-page'), import('@/features/channels/channels-area')]))
 beforeEach(() => {
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   useAppStore.getState().setToken('session')
