@@ -2,6 +2,7 @@ import { readdirSync, statSync } from 'node:fs'
 import { fireEvent, render } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import { pictureFile, profilePictures } from '../../../shared/avatars.js'
+import config from '../../../next.config.mjs'
 import { ProfileAvatar } from './profile-avatar'
 
 const show = (avatarKey: string) => render(<ProfileAvatar name="Robin" avatarKey={avatarKey} themeColor={null} />).container
@@ -19,4 +20,8 @@ it('shows a picture without its letter, unless the picture does not load', () =>
 })
 it('shows a colour and the first letter for colours and names it does not know', () => {
   for (const key of ['avatar-2', 'avatar-zebra']) { const view = show(key); expect(view.querySelector('img')).toBeNull(); expect(view).toHaveTextContent('R') }
+})
+it('has browsers keep the pictures there are, and never the page that answers for a missing one', async () => {
+  const kept = (await config.headers()).filter(({ headers }) => headers.some(({ key }) => key === 'Cache-Control')).map(({ source }) => source)
+  expect(kept).toEqual(profilePictures.map(({ key }) => pictureFile(key)))
 })
