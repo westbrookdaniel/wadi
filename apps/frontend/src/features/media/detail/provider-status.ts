@@ -43,6 +43,8 @@ export function failureDetail(reason: string) {
   if (/live stream|channel/i.test(reason)) return 'The channel stopped'
   if (/replaced the video/i.test(reason)) return 'Changed the video partway through'
   if (/read or converted/i.test(reason)) return "Couldn't be read or converted"
+  if (/not secure/i.test(reason)) return "The browser blocked its link, which isn't secure"
+  if (/decode the sound/i.test(reason)) return "This device can't play its sound"
   if (/convert|decode|codec/i.test(reason)) return "This device can't play its format"
   if (/readable/i.test(reason)) return "Didn't send a readable video"
   return "Couldn't play this video"

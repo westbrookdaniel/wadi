@@ -57,6 +57,12 @@ importers:
       '@fontsource-variable/geist':
         specifier: ^5.2.8
         version: 5.2.8
+      '@mediabunny/ac3':
+        specifier: 1.56.0
+        version: 1.56.0(mediabunny@1.56.0)
+      '@mediabunny/dts':
+        specifier: 1.56.0
+        version: 1.56.0(mediabunny@1.56.0)
       '@modelcontextprotocol/sdk':
         specifier: ^1.29.0
         version: 1.29.0(zod@4.3.6)
@@ -803,6 +809,16 @@ packages:
   '@malept/flatpak-bundler@0.4.0':
     resolution: {integrity: sha512-9QOtNffcOF/c1seMCDnjckb3R9WHcG34tky+FHpNKKCW0wc/scYLwMtO+ptyGUfMW0/b/n4qRiALlaFHc9Oj7Q==}
     engines: {node: '>= 10.0.0'}
+
+  '@mediabunny/ac3@1.56.0':
+    resolution: {integrity: sha512-zw2t/YWIJg35w6nRaJEiBMRwHfcW85HfxA4J47u8MDl51AxXpQqqcbpkryUKB2MA3jSxz9zjbqP4d3pikTWC7g==}
+    peerDependencies:
+      mediabunny: ^1.0.0
+
+  '@mediabunny/dts@1.56.0':
+    resolution: {integrity: sha512-LQnftZhx+93h6V5z0xbXuYQAgQOGWF2A2X2e2Zh7nEIMDqS6sfu/eifz/aBTZWTJrvEXuyaf3+fFZMjCCZAn9Q==}
+    peerDependencies:
+      mediabunny: ^1.0.0
 
   '@modelcontextprotocol/sdk@1.29.0':
     resolution: {integrity: sha512-zo37mZA9hJWpULgkRpowewez1y6ML5GsXJPY8FI0tBBCd77HEvza4jDqRKOXgHNn867PVGCyTdzqpz0izu5ZjQ==}
@@ -5658,6 +5674,14 @@ snapshots:
       tmp-promise: 3.0.3
     transitivePeerDependencies:
       - supports-color
+
+  '@mediabunny/ac3@1.56.0(mediabunny@1.56.0)':
+    dependencies:
+      mediabunny: 1.56.0
+
+  '@mediabunny/dts@1.56.0(mediabunny@1.56.0)':
+    dependencies:
+      mediabunny: 1.56.0
 
   '@modelcontextprotocol/sdk@1.29.0(zod@3.25.76)':
     dependencies:

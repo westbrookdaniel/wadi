@@ -61,7 +61,6 @@ function normalizeUrl(value: string | undefined) {
   return normalized ? normalized : null
 }
 
-export function buildStreamProxyUrl(url: string) { return url }
 export async function buildSubtitleProxyUrl(url: string) {
   const desktop = desktopBridge()
   return desktop ? z.string().parse(await desktop.media('resource', { url })) : url

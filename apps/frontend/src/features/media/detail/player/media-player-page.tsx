@@ -13,7 +13,8 @@ import { toast } from '@/components/ui/toast-context'
 import { useIsPhone } from '@/hooks/use-media-query'
 import type { OpeningState } from '../opening-screen'
 import { FailedScreen } from '../failed-screen'
-import { useMediabunnyPlayer } from './use-mediabunny-player'
+import { useWebPlayer } from './use-web-player'
+import { useMediaSession } from './use-media-session'
 import { usePlaybackResume } from './use-playback-resume'
 import { captionStyle, captionBackgroundStyle } from './caption-style'
 import { SubtitlePreview } from './subtitle-appearance'
@@ -51,6 +52,7 @@ import {
   LoaderCircle,
   Maximize,
   Pause,
+  PictureInPicture2,
   Play,
   Settings2,
   Timer,
@@ -92,7 +94,6 @@ import { useAppStore } from '@/store/app-store'
 
 import { formatEpisodeReleaseDate, saveLastSeason } from '../series-url-state'
 import { getChromecastTransport } from '../chromecast'
-import { buildStreamProxyUrl } from '../stream-playback'
 import type { Episode, PlaybackTarget, PlayableStream } from '../types'
 import { acknowledgePlaybackPosition, clearSubtitleChoice, readSubtitleChoice, saveSubtitleChoice, savePlaybackPosition } from '../playback-session'
 import { defaultSubtitleForAudio, languageName, normalizeLanguage, mergeSubtitleTracks } from './subtitle-utils'
@@ -155,7 +156,6 @@ export function MediaPlayerPage({
   const desktop = desktopBridge()
   const conversionEnabled = useDeviceStore(state => state.conversionEnabled)
   const setConversionEnabled = useDeviceStore(state => state.setConversionEnabled)
-  const proxiedStreamUrl = desktop ? undefined : streamUrl ? buildStreamProxyUrl(streamUrl) : undefined
   const resume = usePlaybackResume(activeTarget)
   const subtitleRequestId = activeTarget.videoId ?? activeTarget.mediaId
   const subtitleQueryContext = useMemo<SubtitleQueryContext>(() => {
@@ -179,9 +179,8 @@ export function MediaPlayerPage({
   )
   const channelSubtitlesLoading = Boolean(channel) && subtitleTracks.isLoading
   const overrideMediaId = activeTarget.overrideMediaId ?? activeTarget.mediaId
-  const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
-  const { canvasRef: frozenRef, capture: freezeFrame, clear: clearFrozenFrame } = useFrozenFrame(desktop ? videoRef : canvasRef)
+  const { canvasRef: frozenRef, capture: freezeFrame, clear: clearFrozenFrame } = useFrozenFrame(videoRef)
   const lastSavedRef = useRef(0)
   const progressMutateRef = useRef<((payload: { position: number; duration?: number | null; target: PlaybackTarget; submittedAt: number; profileId: string | null }) => void) | null>(null)
   const castTransport = useMemo(() => getChromecastTransport(), [])
@@ -205,7 +204,7 @@ export function MediaPlayerPage({
 
 
 
-  // The player finds these once it opens the file, and only the desktop app can read them.
+  // The player finds these once it opens the file. The web player has no way to read them yet.
   const [fileSubtitles, setFileSubtitles] = useState<PlayerState['subtitleTracks']>()
   const streamSubtitleList = useMemo(() => {
     const inFile = (forced: boolean) => (fileSubtitles ?? []).flatMap(track => track.url && track.forced === forced
@@ -288,24 +287,16 @@ export function MediaPlayerPage({
   const promptNextEpisode = useCallback(() => { if (nextEpisode) { setAskFirst(willAsk()); setUpNext(nextEpisode) } }, [nextEpisode, willAsk])
   const endedRef = useRef<(() => void) | null>(null)
   const onEnded = useCallback(() => endedRef.current?.(), [])
-  const webPlayer = useMediabunnyPlayer({
-    sourceIdentity: streamUrl,
-    providerStream: activeStream,
-    canvasRef,
-    url: resume.ready ? proxiedStreamUrl : undefined,
-    authToken: null,
-    savedPosition: sourceResume && sourceResume.url === streamUrl ? sourceResume.position : resume.savedPosition,
-    watched: sourceResume && sourceResume.url === streamUrl ? false : resume.watched,
-    autoPlay: sourceResume && sourceResume.url === streamUrl ? sourceResume.playing : true,
-    preferredAudioLanguage: playbackState.preferredAudioLanguage,
-    selectedAudioTrackId: playbackState.selectedAudioTrackId,
-    initialPlaybackSpeed: playbackState.playbackSpeed,
-    onProgressCommit: saveProgress,
-    onEnded,
-    onTeardown: freezeFrame,
-  })
-
-  const desktopPlayer = useDesktopPlayer({ audioLanguage: playbackState.preferredAudioLanguage, providerStream: activeStream, videoRef, source: desktop && resume.ready ? streamUrl : undefined, hints: activeStream.behaviorHints, savedPosition: sourceResume && sourceResume.url === streamUrl ? sourceResume.position : resume.savedPosition, watched: sourceResume && sourceResume.url === streamUrl ? false : resume.watched, autoPlay: sourceResume && sourceResume.url === streamUrl ? sourceResume.playing : true, onProgressCommit: saveProgress, onEnded, onTeardown: freezeFrame })
+  const resumed = sourceResume && sourceResume.url === streamUrl ? sourceResume : null
+  const playback = {
+    videoRef, providerStream: activeStream, audioLanguage: playbackState.preferredAudioLanguage,
+    savedPosition: resumed ? resumed.position : resume.savedPosition,
+    watched: resumed ? false : resume.watched,
+    autoPlay: resumed ? resumed.playing : true,
+    onProgressCommit: saveProgress, onEnded, onTeardown: freezeFrame,
+  }
+  const webPlayer = useWebPlayer({ ...playback, source: !desktop && resume.ready ? streamUrl : undefined, audioTrackId: playbackState.selectedAudioTrackId })
+  const desktopPlayer = useDesktopPlayer({ ...playback, source: desktop && resume.ready ? streamUrl : undefined, hints: activeStream.behaviorHints })
   const player = desktop ? desktopPlayer : webPlayer
   if (player.state.subtitleTracks !== fileSubtitles) setFileSubtitles(player.state.subtitleTracks)
   const automaticAudioRef = useRef<string | null>(null)
@@ -670,14 +661,25 @@ export function MediaPlayerPage({
     },
   )
 
-  // A media key or the TV's own remote only shows up as a pause. So does the end, so the last stretch says nothing.
-  const pausedElsewhere = (castConnected ? castUrl === streamUrl && castState.paused === true : Boolean(desktop) && player.state.status === 'ready' && !player.state.playing)
+  // A media key, a lock screen or the TV's own remote only shows up as a pause. So does the end, so the last stretch says nothing.
+  const pausedElsewhere = (castConnected ? castUrl === streamUrl && castState.paused === true : player.state.status === 'ready' && !player.state.playing)
     && effectiveState.currentTime > 0 && effectiveState.currentTime < effectiveState.duration - Math.max(30, effectiveState.duration * .02)
   useEffect(() => {
     if (!pausedElsewhere) return
     noteInput()
     return noteInput
   }, [pausedElsewhere])
+
+  const { play: playLocal } = player
+  const resumeHere = useCallback(() => { setUpNext(null); void playLocal() }, [playLocal])
+  useMediaSession({
+    enabled: !desktop && !castConnected && effectiveState.status === 'ready',
+    title: media.name,
+    line: channel?.line ?? (activeTarget.episodeContext ? `${formatEpisodeBadge(activeTarget.episodeContext.season, activeTarget.episodeContext.episode)} · ${activeTarget.episodeContext.title}` : undefined),
+    artwork: media.background ?? media.poster ?? undefined,
+    playing: effectiveState.playing, position: effectiveState.currentTime, duration: effectiveState.live ? 0 : effectiveState.duration, speed: playbackState.playbackSpeed,
+    onPlay: resumeHere, onPause: pauseLocal, onSeek,
+  })
 
   const leave = () => { saveProgress(effectiveState.currentTime, effectiveState.duration); onBack() }
   const startNext = () => { setPendingEpisode(upNext); setUpNext(null); setEpisodeSheetOpen(true) }
@@ -718,19 +720,12 @@ export function MediaPlayerPage({
           onPointerMove={revealControls}
           onPointerDown={revealControls}
           onClick={(event) => {
-            if (event.target === event.currentTarget || event.target === canvasRef.current || event.target === videoRef.current) {
+            if (event.target === event.currentTarget || event.target === videoRef.current) {
               player.toggle()
             }
           }}
         >
-          {desktop ? <video ref={videoRef} playsInline className="m-auto block h-dvh w-screen bg-black object-contain" aria-label={`Playing ${media.name}`} /> : <canvas
-            ref={canvasRef}
-            className={cn(
-              'm-auto block h-dvh w-screen bg-black object-contain',
-              !player.state.hasVideo && 'hidden',
-            )}
-            aria-label={`Playing ${media.name}`}
-          />}
+          <video ref={videoRef} playsInline className="m-auto block h-dvh w-screen bg-black object-contain" aria-label={`Playing ${media.name}`} />
 
           <canvas ref={frozenRef} hidden data-frozen-frame aria-hidden="true" className="pointer-events-none absolute inset-0 size-full bg-black object-contain" />
 
@@ -828,6 +823,9 @@ export function MediaPlayerPage({
             castReady={!desktop && castReady}
             castConnected={castConnected}
             castUnavailableReason={desktop ? 'Use the web app to cast a directly supported source. Local conversion is available on this computer only.' : castUnavailableReason}
+            onPictureInPicture={!desktop && document.pictureInPictureEnabled && player.state.hasVideo && !castConnected ? () => {
+              void (document.pictureInPictureElement ? document.exitPictureInPicture() : videoRef.current?.requestPictureInPicture())?.catch(() => toast({ title: 'Could not open picture in picture.' }))
+            } : undefined}
             onCastToggle={() => {
               if (castConnected) {
                 castTransport.endCurrentSession(true)
@@ -960,6 +958,7 @@ export function PlayerChrome({
   castConnected,
   castUnavailableReason,
   onCastToggle,
+  onPictureInPicture,
   onBack,
   onTogglePlay,
   onSeek,
@@ -1023,6 +1022,8 @@ export function PlayerChrome({
   castConnected: boolean
   castUnavailableReason: string | null
   onCastToggle: () => void
+  /** Present where the browser can float the video over other windows. */
+  onPictureInPicture?: () => void
   onBack: () => void
   onTogglePlay: () => void
   onSeek: (seconds: number) => void
@@ -1351,6 +1352,11 @@ export function PlayerChrome({
                 </Button>
               </TooltipButton> : null}
               <CopyStreamLink url={streamLink} />
+              {onPictureInPicture ? <TooltipButton label="Picture in picture">
+                <Button variant="ghost" size="icon-sm" className="rounded-full text-white hover:bg-white/14 focus-visible:ring-white/30" type="button" onClick={onPictureInPicture} aria-label="Picture in picture">
+                  <PictureInPicture2 aria-hidden="true" />
+                </Button>
+              </TooltipButton> : null}
               <TooltipButton label="Fullscreen">
                 <Button
                   variant="ghost"
@@ -1617,7 +1623,10 @@ function formatEpisodeBadge(season: number | null, episode: number | null) {
 }
 
 
-const toggleFullscreen = () => void toggleAppFullscreen().catch(() => { /* This browser has no fullscreen for pages. */ })
+const toggleFullscreen = () => void toggleAppFullscreen().catch(() => {
+  // An iPhone has fullscreen for videos only, in the system's own player.
+  document.querySelector<HTMLVideoElement & { webkitEnterFullscreen?: () => void }>('.player-viewport > video')?.webkitEnterFullscreen?.()
+})
 
 function finiteDuration(duration: number) {
   return Number.isFinite(duration) && duration > 0 ? duration : null
