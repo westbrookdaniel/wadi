@@ -693,10 +693,17 @@ button.episode-main { cursor: pointer; }
 .player-panel { scroll-padding-top: 68px; top: 0; right: 0; left: auto; display: block; width: var(--source-side); max-width: none; height: 100dvh; max-height: none; translate: none; overflow-y: auto; padding-top: 0; border-width: 0 0 0 1px; border-radius: 0; background: #11141a; font-size: 14px; scrollbar-width: thin; --tw-enter-opacity: 1; --tw-exit-opacity: 1; --tw-enter-scale: 1; --tw-exit-scale: 1; --tw-enter-translate-x: 100%; --tw-exit-translate-x: 100%; animation-duration: 200ms; }
 .player-panel .source-scroll { overflow: visible; }
 .player-panel .source-list { margin-top: 1rem; }
-.player-panel > :is(section, .source-row, .source-options) { margin-inline: -.75rem; }
+.player-panel > :is(section, .source-row, .source-options, .track-tab) { margin-inline: -.75rem; }
 .player-panel-title { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; margin-inline: -1.25rem; padding: max(.75rem, env(safe-area-inset-top)) .75rem .5rem 1.25rem; background: inherit; }
 .player-panel-title > [data-slot="dialog-title"] { flex: 1; }
 .player-panel-title > button:first-child { margin-left: -.75rem; }
+.track-tabs { display: grid; flex: 1; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 8px 0 -8px; padding: 4px; border-radius: 14px; background: var(--muted); }
+.track-tabs button { display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; border-radius: 10px; font-weight: 500; color: var(--muted-foreground); cursor: pointer; }
+.track-tabs button:hover { color: var(--foreground); }
+.track-tabs button[data-state="active"] { background: var(--foreground); color: var(--background); }
+.track-tabs svg { width: 18px; height: 18px; }
+.track-tab:focus { outline: none; }
+.track-tab > section:first-child { padding-top: .5rem; }
 /* One line, so that a new source keeps everything below where it was. */
 .source-row[data-playing] .source-facts { max-height: 1.4em; overflow: hidden; }
 .player-panel > .source-row { background: color-mix(in oklab, var(--primary) 14%, transparent); }
@@ -766,7 +773,7 @@ button.episode-main { cursor: pointer; }
 .track-group[data-open] { padding-bottom: .5rem; }
 /* The language keeps its tint while its tracks are open, and the track in use has the tick. */
 .track-group[data-open] > .track-row .track-main > svg { visibility: hidden; }
-.player-panel :is(.track-main, .track-count, .track-link, .track-sync button, .source-fixes a, [role="radio"]):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.player-panel :is(.track-tabs button, .track-main, .track-count, .track-link, .track-sync button, .source-fixes a, [role="radio"]):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 @media (hover: hover) { .track-row:not([data-on]):hover { background: var(--muted); } }
 .track-link { position: relative; min-height: 0 !important; margin-left: auto; font-size: 13px; font-weight: 500; color: var(--foreground); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 /* A finger needs more room than the word takes. */
@@ -781,6 +788,7 @@ button.episode-main { cursor: pointer; }
 .track-sync small { grid-column: 1 / -1; font-size: 12px; text-align: center; color: var(--muted-foreground); }
 .track-sync > div > p { display: grid; place-items: center; min-height: 44px; font-weight: 500; font-variant-numeric: tabular-nums; text-align: center; line-height: 1.2; }
 .track-more-rows { margin-top: 1.25rem; }
+.track-elsewhere > button:not(.source-fold) { grid-template-columns: auto minmax(0, 1fr) 16px; padding-inline: .75rem; }
 .track-choice { padding-inline: .75rem; }
 .track-style-options { padding-top: 1rem; }
 .track-stepper { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: .375rem; min-height: 52px; }

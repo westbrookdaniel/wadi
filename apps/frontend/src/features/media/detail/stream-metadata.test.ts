@@ -89,4 +89,16 @@ describe('what common addons write', () => {
     const { releaseGroup, site } = parseStreamMetadata(stream)
     expect([releaseGroup.value, site.value]).toEqual([group, from])
   })
+  it('reads which subtitles a source says it has', () => {
+    const read = (description: string) => { const { subtitleLanguages, severalSubtitles } = parseStreamMetadata({ description }); return severalSubtitles ? [...subtitleLanguages, 'several'] : subtitleLanguages }
+    expect(read('English\n💬 French, German')).toEqual(['fr', 'de'])
+    expect(read('🔊 🇬🇧 📝 🇫🇷 🇪🇸').sort()).toEqual(['es', 'fr'])
+    expect(read('Film 2024 1080p Eng.Subs')).toEqual(['en'])
+    expect(read('Film 2024 1080p Eng Sub Hindi Dubbed')).toEqual(['en'])
+    expect(read('Film 2024 1080p Hindi [Subs: English, Tamil] 2 GB')).toEqual(['en', 'ta'])
+    expect(read('Film 2024 1080p Hindi ESubs')).toEqual(['en'])
+    expect(read('Film 2024 VOSTFR 1080p')).toEqual(['fr'])
+    expect(read('Show S01E02 1080p Multi-Subs')).toEqual(['several'])
+    expect(read('Show S01E02 1080p English')).toEqual([])
+  })
 })

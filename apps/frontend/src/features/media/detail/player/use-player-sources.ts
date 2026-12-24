@@ -18,7 +18,7 @@ import { useSourceRecovery } from './use-source-recovery'
 const resolutionOf = (stream: PlayableStream) => parseStreamMetadata(stream).resolution.value
 
 /** The other sources for what is playing, changing to one of them, and what happens when this one fails. */
-export function usePlayerSources({ stream, target, state, settings, enabled, open, resume, onSwitch, onRetry }: {
+export function usePlayerSources({ stream, target, state, settings, enabled, open, listed, resume, onSwitch, onRetry }: {
   stream: PlayableStream
   target: PlaybackTarget
   state: PlayerState
@@ -27,6 +27,8 @@ export function usePlayerSources({ stream, target, state, settings, enabled, ope
   enabled: boolean
   /** The viewer is choosing one, so none is tried by itself. */
   open: boolean
+  /** Something else shows what other sources have. */
+  listed: boolean
   resume: { ready: boolean; savedPosition: number }
   onSwitch: (stream: PlayableStream, position: number, playing: boolean) => void
   /** Plays the same source again. */
@@ -41,7 +43,7 @@ export function usePlayerSources({ stream, target, state, settings, enabled, ope
   const keepFamily = context.preferBingeGroup ?? settings.preferBingeGroup
   const [quality, setQuality] = useState<number | null>(null)
   const [needed, setNeeded] = useState(false)
-  const list = useStreams(target.mediaType, target.videoId ?? target.mediaId, enabled && (settings.autoRecover || open || needed))
+  const list = useStreams(target.mediaType, target.videoId ?? target.mediaId, enabled && (settings.autoRecover || open || listed || needed))
   const ranked = useMemo(() => rankStreams(list.data, settings, context), [list.data, settings, context])
   const eligible = useMemo(() => ranked.filter(row => row.eligible).map(row => row.stream), [ranked])
   const candidates = useMemo(() => eligible.filter(candidate => quality === null || resolutionOf(candidate) === quality), [eligible, quality])

@@ -70,7 +70,9 @@ it('desktop real preferences and session hook permit repeated audio choices, and
   try {
     await waitFor(() => expect(mocks.starts).toHaveLength(1))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled())
-    const audio = within((await openPanel()).getByRole('region', { name: 'Audio' }))
+    const dialog = await openPanel()
+    fireEvent.mouseDown(dialog.getByRole('tab', { name: 'Audio' }), { button: 0 })
+    const audio = within(dialog.getByRole('region', { name: 'Audio' }))
     for (const [name, id] of [['Japanese', '2'], ['English, Commentary', '3'], ['English', '1'], ['English, Commentary', '3'], ['Japanese', '2']] as const) {
       pointerClick(audio.getByRole('button', { name }))
       await waitFor(() => expect(mocks.starts.at(-1)?.audio).toBe(id))

@@ -40,6 +40,7 @@ import { TrackPanel, type TrackPage } from './track-panel'
 import { useAudioChoice, useAudioTrack } from './use-audio-track'
 import { useControlsVisible } from './use-controls-visible'
 import { useDesktopPlayer } from './use-desktop-player'
+import { useElsewhere } from './use-elsewhere'
 import { useEpisodeChange } from './use-episode-change'
 import { useFrozenFrame } from './use-frozen-frame'
 import { useMediaSession } from './use-media-session'
@@ -114,13 +115,15 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
   })
   useSystemSubtitles(videoRef, subtitles.cues, subtitles.sync)
 
+  const [trackPage, setTrackPage] = useState<TrackPage | null>(null)
   const sources = usePlayerSources({
-    stream, target, state: player.state, settings, enabled: defaultsReady && !asking, open: sourcesOpen, resume,
+    stream, target, state: player.state, settings, enabled: defaultsReady && !asking, open: sourcesOpen, listed: trackPage !== null, resume,
     onSwitch(next, position, playing) {
       savePlaybackPosition(target, position)
       if (player.state.duration > 0) saveProgress(position, player.state.duration)
       setCurrent({ stream: next, target, resumeAt: { position, playing } })
       onSourcesOpenChange(false)
+      setTrackPage(null)
       onPlaybackChange?.(next, target)
     },
     onRetry(position) {
@@ -129,6 +132,7 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
     },
   })
   const { phase, episodeKey, message, described } = sources
+  const elsewhere = useElsewhere({ open: trackPage !== null, sources, state: player.state, audio, subtitles, preferences: playbackState, usualLanguage: settings.language === 'any' ? null : settings.language, onChange: updatePlaybackState })
   const opening = phase === 'opening', failed = phase === 'failed', waiting = phase === 'waiting'
   // A new source for the same video starts out with no length or position of its own.
   const [known, setKnown] = useState({ episodeKey, duration: 0 })
@@ -140,7 +144,6 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
     currentTime: player.state.currentTime || (player.state.status !== 'ready' && resumeAt ? resumeAt.position : 0),
   }
 
-  const [trackPage, setTrackPage] = useState<TrackPage | null>(null)
   const tracksOpen = trackPage !== null && !sourcesOpen && !opening && !failed && !asking
   // One panel at a time, and it doesn't come back by itself.
   if (trackPage && !tracksOpen) setTrackPage(null)
@@ -264,7 +267,7 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
           <PlayerCaptions text={subtitles.text || (tracksOpen && trackPage === 'style' ? 'This is how subtitles look.' : '')} value={playbackState} />
 
           <TrackPanel page={tracksOpen ? trackPage : null} onPage={setTrackPage} subtitles={subtitles} preferences={playbackState} onChange={updatePlaybackState}
-            audio={audio}
+            audio={audio} elsewhere={elsewhere}
             onResetStyle={preferences.styled ? preferences.resetStyle : undefined}
             title={target.channel ? 'channel' : target.mediaType === 'series' ? 'show' : 'film'}
             onForget={preferences.customised || subtitles.chosen ? () => {

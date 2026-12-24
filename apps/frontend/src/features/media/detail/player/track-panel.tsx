@@ -1,6 +1,8 @@
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Languages, RotateCcw, Type } from 'lucide-react'
+import { Captions, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Languages, RotateCcw, Type, Volume2 } from 'lucide-react'
+import { Tabs } from 'radix-ui'
 import { useState, type ReactNode } from 'react'
 import { currentLook, sizeLabel, styleOf, subtitleLooks } from '@/features/settings/subtitle-styles'
+import type { Elsewhere, TrackType } from './elsewhere'
 import { PlayerPanel } from './player-panel'
 import type { LocalPlaybackState } from './state'
 import { StylePage } from './subtitle-style-page'
@@ -16,6 +18,8 @@ type Props = {
   subtitles: Subtitles
   /** Null while something else plays the sound. */
   audio: Audio | null
+  /** Languages this file lacks, which other sources say they have. */
+  elsewhere: Record<TrackType, Elsewhere[]> & { onPick: (type: TrackType, row: Elsewhere) => void }
   preferences: LocalPlaybackState; onChange: (patch: Partial<LocalPlaybackState>) => void
   /** Only when this title looks different from the viewer's settings. */
   onResetStyle?: () => void
@@ -35,16 +39,24 @@ export function TrackPanel({ page, onPage, ...props }: Props) {
   const [styled, setStyled] = useState(false)
   if (page === null && styled) setStyled(false)
   if (page === 'style' && !styled) setStyled(true)
-  return <PlayerPanel open={page !== null} onOpenChange={open => { if (!open) onPage(null) }} title={style ? 'Subtitle style' : 'Audio & subtitles'}
+  const [tab, setTab] = useState<TrackType>('subtitles')
+  const hears = Boolean(props.audio?.tracks.length || props.elsewhere.audio.length)
+  const panel = <PlayerPanel open={page !== null} onOpenChange={open => { if (!open) onPage(null) }} title={style ? 'Subtitle style' : 'Audio & subtitles'}
+    heading={style || !hears ? undefined : <Tabs.List aria-label="Audio & subtitles" className="track-tabs">
+      <Tabs.Trigger value="subtitles"><Captions aria-hidden="true" />Subtitles</Tabs.Trigger>
+      <Tabs.Trigger value="audio"><Volume2 aria-hidden="true" />Audio</Tabs.Trigger>
+    </Tabs.List>}
     description={style ? 'Changes show on the video straight away.' : 'Changes start straight away.'} onBack={style ? () => onPage('tracks') : undefined}>
-    {style ? <StylePage value={props.preferences} onChange={props.onChange} onReset={props.onResetStyle} /> : <Tracks {...props} fromStyle={styled} onStyle={() => onPage('style')} />}
+    {style ? <StylePage value={props.preferences} onChange={props.onChange} onReset={props.onResetStyle} /> : <Tracks {...props} type={hears ? tab : 'subtitles'} fromStyle={styled} onStyle={() => onPage('style')} />}
   </PlayerPanel>
+  // One list at a time, because the same language can be in both.
+  return <Tabs.Root className="contents" value={hears ? tab : 'subtitles'} onValueChange={value => setTab(value as TrackType)}>{panel}</Tabs.Root>
 }
 
 /** More languages than this start out folded away. */
 const fewLanguages = 6
 
-function Tracks({ subtitles, audio, preferences, title, onForget, onStyle, fromStyle }: Omit<Props, 'page' | 'onPage' | 'onChange' | 'onResetStyle'> & { onStyle: () => void; fromStyle: boolean }) {
+function Tracks({ type, subtitles, audio, elsewhere, preferences, title, onForget, onStyle, fromStyle }: Omit<Props, 'page' | 'onPage' | 'onChange' | 'onResetStyle'> & { type: TrackType; onStyle: () => void; fromStyle: boolean }) {
   const { tracks, selected, pictures, loading, onRetry } = subtitles
   // Kept while this is open, so that nothing moves away from under a finger.
   const [wanted] = useState(() => [selected?.language, preferences.preferredSubtitleLanguage, navigator.language, audio?.selected?.language, 'en'].filter(language => language && language !== 'und') as string[])
@@ -52,9 +64,15 @@ function Tracks({ subtitles, audio, preferences, title, onForget, onStyle, fromS
   const groups = groupSubtitles(tracks), { first, rest } = splitLanguages(groups, wanted)
   const folded = first.length > 0 && groups.length > fewLanguages
   const rows = (list: SubtitleGroup[]) => list.map(group => <LanguageRow key={group.name} group={group} subtitles={subtitles} />)
-  return <>
+  const forget = onForget ? <button type="button" aria-label={`Use my defaults for this ${title}`} onClick={onForget}><RotateCcw aria-hidden="true" /><strong>Use my defaults</strong><span>For this {title}</span></button> : null
+  const others = <OtherSources key={type} rows={elsewhere[type]} onPick={row => elsewhere.onPick(type, row)} />
+  if (type === 'audio') return <Tabs.Content value="audio" tabIndex={-1} className="track-tab">
+    {audio?.tracks.length ? <AudioTracks {...audio} /> : null}
+    {others}
+    {forget ? <section aria-label="More" className="source-fixes track-more-rows">{forget}</section> : null}
+  </Tabs.Content>
+  return <Tabs.Content value="subtitles" tabIndex={-1} className="track-tab">
     <section aria-label="Subtitles">
-      <h3 className="source-heading">Subtitles</h3>
       {tracks.length ? <TrackRow title="Off" on={!selected} onPress={() => subtitles.select(null)} /> : null}
       {rows(folded ? first : [...first, ...rest])}
       {folded ? <button type="button" className="source-fold" aria-expanded={all} onClick={() => setAll(!all)}><Languages aria-hidden="true" /><span>{all ? 'Fewer languages' : 'All languages'}</span><span>{all ? null : groups.length}</span><ChevronDown aria-hidden="true" /></button> : null}
@@ -64,12 +82,27 @@ function Tracks({ subtitles, audio, preferences, title, onForget, onStyle, fromS
           : !tracks.length ? <p className="source-problem">{pictures.length ? pictureNote(pictures) : 'No subtitles found.'}</p> : null}
     </section>
     {selected ? <SyncControl value={subtitles.sync} usual={preferences.subtitleDelay} onChange={subtitles.move} /> : null}
-    {audio?.tracks.length ? <AudioTracks {...audio} /> : null}
-    {tracks.length || onForget ? <section aria-label="More" className="source-fixes track-more-rows">
+    {others}
+    {tracks.length || forget ? <section aria-label="More" className="source-fixes track-more-rows">
       {tracks.length ? <button type="button" autoFocus={fromStyle} aria-label={`Subtitle style, ${styleSummary(preferences)}`} onClick={onStyle}><Type aria-hidden="true" /><strong>Subtitle style</strong><span>{styleSummary(preferences)}</span><ChevronRight aria-hidden="true" /></button> : null}
-      {onForget ? <button type="button" aria-label={`Use my defaults for this ${title}`} onClick={onForget}><RotateCcw aria-hidden="true" /><strong>Use my defaults</strong><span>For this {title}</span></button> : null}
+      {forget}
     </section> : null}
-  </>
+  </Tabs.Content>
+}
+
+/** Shown before the rest are folded away. */
+const fewSources = 4
+
+function OtherSources({ rows, onPick }: { rows: Elsewhere[]; onPick: (row: Elsewhere) => void }) {
+  const [all, setAll] = useState(false)
+  if (!rows.length) return null
+  // A fold for one row would take as much room.
+  const folded = rows.length > fewSources + 1
+  return <section aria-label="From another source" className="source-fixes track-elsewhere">
+    <h3 className="source-heading">From another source</h3>
+    {(folded && !all ? rows.slice(0, fewSources) : rows).map(row => <button key={row.name} type="button" aria-label={[row.name, row.becomes].filter(Boolean).join(', ')} onClick={() => onPick(row)}><strong>{row.name}</strong><span>{row.becomes}</span><ChevronRight aria-hidden="true" /></button>)}
+    {folded ? <button type="button" className="source-fold" aria-expanded={all} onClick={() => setAll(!all)}><Languages aria-hidden="true" /><span>{all ? 'Fewer languages' : 'All languages'}</span><span>{all ? null : rows.length}</span><ChevronDown aria-hidden="true" /></button> : null}
+  </section>
 }
 
 function styleSummary(preferences: LocalPlaybackState) {
@@ -113,9 +146,7 @@ function TrackRow({ title, detail, note, on, small, more, onPress }: { title: st
 function AudioTracks({ tracks, selected, onSelect }: Audio) {
   const rows = describeAudioTracks(tracks)
   return <section aria-label="Audio">
-    <h3 className="source-heading">Audio</h3>
-    {tracks.length === 1 ? <p className="source-problem">{[rows[0].language, rows[0].detail].filter(Boolean).join(', ')}. This file has no other sound.</p>
-      : rows.map((row, index) => <TrackRow key={row.id} title={row.language} detail={row.detail} on={row.id === selected?.id} onPress={() => onSelect(tracks[index])} />)}
+    {rows.map((row, index) => <TrackRow key={row.id} title={row.language} detail={row.detail} on={row.id === selected?.id} onPress={() => onSelect(tracks[index])} />)}
   </section>
 }
 
