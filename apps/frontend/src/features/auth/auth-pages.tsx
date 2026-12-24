@@ -1,363 +1,253 @@
-import { clearLastVisit } from '@/api/last-visit'
-import { useRef, useState, useEffect, type ReactNode } from 'react'
-import { desktopBridge } from '@/lib/desktop'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useForm } from '@tanstack/react-form'
-import { ArrowRight } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 
-import { login, queryKeys, register, requestPasswordReset, resetPassword, signupRules } from '@/api/queries'
-import { ApiError, apiRequest } from '@/api/client'
-import type { AuthResponse, VerificationRequired } from '@/api/types'
-import { Button } from '@/components/ui/button'
+import { clearLastVisit } from '@/api/last-visit'
+import { login, register, requestPasswordReset, resetPassword, signupRules, verifyEmail } from '@/api/queries'
+import { ApiError } from '@/api/client'
+import type { AuthResponse } from '@/api/types'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { LoadingState } from '@/components/status'
-import { authBackground } from '@/lib/styles'
-import { canSubmitForm, fieldError, fieldErrorClass } from '@/lib/form'
-import { cn } from '@/lib/utils'
+import { PasswordInput } from '@/components/ui/password-input'
+import { desktopBridge } from '@/lib/desktop'
+import { newPassword, notALogin, offerToSave } from '@/lib/passwords'
 import { useAppStore } from '@/store/app-store'
+import { AuthButton, AuthShell } from './auth-shell'
+import { CodeInput } from './code-input'
 
-type AuthMode = 'login' | 'register'
+type AuthPageProps = { mode: 'login' | 'register'; onModeChange: (mode: 'login' | 'register') => void; /** From an invite link. */ inviteCode?: string }
 
-const authSchema = z
-  .object({
-    email: z.email('Enter a valid email address.'),
-    password: z.string().min(8, 'Password must be at least 8 characters.'),
-    confirmPassword: z.string(),
-    invite: z.string(),
-  })
-  .refine((value) => !value.confirmPassword || value.password === value.confirmPassword, {
-    message: 'Passwords do not match.',
-    path: ['confirmPassword'],
-  })
+export function AuthPage(props: AuthPageProps) {
+  // Each has its own form, so nothing takes one for the other.
+  return desktopBridge() ? <DesktopLogin /> : props.mode === 'login' ? <Account {...props} title="Log in" /> : <SignUp {...props} />
+}
 
-type AuthPageProps = { mode: AuthMode; onModeChange: (mode: AuthMode) => void; /** From an invite link. */ inviteCode?: string }
+type FieldName = 'invite' | 'email' | 'password' | 'code'
+/** Without a field it belongs to the whole form. */
+type Problem = { field?: FieldName; text: string }
+const WRONG_LOGIN = 'Wrong email or password', WRONG_CODE = 'Wrong or expired code', SHORT_PASSWORD = 'Use at least 8 characters'
 
-function WebAuthPage({ mode, onModeChange, inviteCode }: AuthPageProps) {
-  const [pendingVerification, setPendingVerification] = useState<VerificationRequired | null>(null)
-  /** The email to start from while resetting a password. */
-  const [resetting, setResetting] = useState<string | null>(null)
-  const queryClient = useQueryClient()
-  const setToken = useAppStore((state) => state.setToken)
-  const setActiveProfileId = useAppStore((state) => state.setActiveProfileId)
+function problemFrom(error: unknown, code?: string): Problem {
+  if (!(error instanceof ApiError)) return { text: 'Something went wrong. Try again.' }
+  if (error.code === 'INVITE_EMAIL') return { field: 'email', text: 'This invite is for a different email' }
+  if (error.code === 'INVITE_INVALID') return { field: 'invite', text: 'This invite doesn’t work' }
+  if (error.status === 401) return { field: 'password', text: WRONG_LOGIN }
+  if (error.status === 409) return { field: 'email', text: 'This email already has an account' }
+  if (error.status === 400 && code) return { field: 'code', text: WRONG_CODE }
+  return { text: error.message }
+}
 
-  const rules = useQuery({ queryKey: ['signup-rules', inviteCode], queryFn: ({ signal }) => signupRules(inviteCode, signal), enabled: mode === 'register', retry: false, staleTime: Infinity })
-  const invited = mode === 'register' && Boolean(inviteCode)
+const emailProblem = (email: string): Problem | null => z.email().safeParse(email).success ? null : { field: 'email', text: email ? 'Check this email' : 'Enter your email' }
 
-  const signIn = async (data: AuthResponse) => {
+/**
+ * Sends one thing at a time and keeps what went wrong. A plain function rather than a mutation, so that
+ * a password is never held anywhere but in the page.
+ */
+function useSend() {
+  const [busy, setBusy] = useState<'form' | 'resend' | null>(null), [problem, setProblem] = useState<Problem | null>(null)
+  const sending = useRef(false), refused = useRef('')
+  const send = async (work: () => Promise<void>, how: 'resend' | { code?: string } = {}) => {
+    const code = how === 'resend' ? undefined : how.code
+    if (sending.current) return
+    // Each wrong code uses up a try, so the same one is never sent twice.
+    if (code && code === refused.current) return setProblem({ field: 'code', text: WRONG_CODE })
+    sending.current = true; setBusy(how === 'resend' ? how : 'form'); setProblem(null)
+    try { await work() } catch (error) {
+      const next = problemFrom(error, code)
+      if (code && next.field === 'code') refused.current = code
+      setProblem(next)
+    } finally { sending.current = false; setBusy(null) }
+  }
+  return { busy, problem, setProblem, send }
+}
+
+/** Kept while moving between the pages here, and forgotten once signed in. */
+const useEmail = () => [useAppStore(state => state.signInEmail), useAppStore(state => state.setSignInEmail)] as const
+
+function useSignIn() {
+  const queryClient = useQueryClient(), { setToken, setActiveProfileId } = useAppStore.getState()
+  return (data: AuthResponse, email: string, password: string) => {
+    offerToSave(email, password)
     queryClient.clear()
     setToken(data.token)
     setActiveProfileId(null)
-    await queryClient.invalidateQueries({ queryKey: queryKeys.me })
   }
-
-  const mutation = useMutation({
-    mutationFn: (value: z.infer<typeof authSchema>) =>
-      mode === 'login' ? login(value.email, value.password) : register(value.email, value.password, inviteCode ?? (value.invite.trim() || undefined)),
-    onSuccess: async (data) => {
-      if ('verification_required' in data) { setPendingVerification(data); return }
-      await signIn(data)
-    },
-  })
-
-  const reason = mutation.error instanceof ApiError ? mutation.error.code : null
-  // Also asked for when the server says so, in case the rules could not be read.
-  const askForInvite = mode === 'register' && !inviteCode && Boolean(rules.data?.inviteRequired || reason?.startsWith('INVITE_'))
-  const emailRefused = reason !== 'INVITE_EMAIL' ? null
-    : rules.data?.invitedBy ? `This invite is for a different email. Use the one ${rules.data.invitedBy} invited.` : authError(mutation.error)
-  const inviteRefused = reason === 'INVITE_INVALID' && askForInvite ? authError(mutation.error) : null
-  const forgetError = () => { if (mutation.isError) mutation.reset() }
-
-  const form = useForm({
-    defaultValues: {
-      email: '',
-      password: '',
-      confirmPassword: '',
-      invite: '',
-    },
-    validators: {
-      onSubmit: mode === 'register' ? authSchema.refine(value => value.confirmPassword === value.password, { message: 'Repeat your password.', path: ['confirmPassword'] })
-        .refine(value => !askForInvite || value.invite.trim(), { message: 'Enter your invite link or code.', path: ['invite'] }) : authSchema,
-    },
-    onSubmit: ({ value }) => mutation.mutate(value),
-  })
-
-  if (pendingVerification) return <VerifyEmailForm key={pendingVerification.challenge} pending={pendingVerification} action={mode === 'register' && rules.data?.inviteRequired ? 'Join Wadi' : 'Verify email'} resend={() => mutation.mutate(form.state.values)} resending={mutation.isPending} resendError={mutation.error} back={() => { setPendingVerification(null); mutation.reset() }} onVerified={signIn} />
-  if (resetting !== null) return <ResetPassword initialEmail={resetting} back={() => setResetting(null)} onReset={signIn} />
-
-  if (mode === 'register' && rules.isPending) return <main className={cn('grid min-h-dvh', authBackground)}><LoadingState label={inviteCode ? 'Opening your invite' : 'Loading'} /></main>
-  if (mode === 'register' && inviteCode && rules.error) {
-    const stopped = rules.error instanceof ApiError && rules.error.code === 'INVITE_INVALID'
-    return <AuthShell title={stopped ? 'This invite isn’t working' : 'Couldn’t open this invite'} body={stopped ? 'It may have been used up, ended or turned off. Ask for a new link.' : rules.error.message}>
-      {stopped ? <Button className="h-11 w-full rounded-lg" onClick={() => onModeChange('register')}>Go to sign up</Button>
-        : <Button className="h-11 w-full rounded-lg" disabled={rules.isFetching} onClick={() => void rules.refetch()}>Try again</Button>}
-      <Button variant="link" onClick={() => onModeChange('login')}>Already have an account? Login</Button>
-    </AuthShell>
-  }
-
-  const title = mode === 'login' ? 'Welcome back' : !invited ? 'Create account' : rules.data?.invitedBy ? `${rules.data.invitedBy} invited you to Wadi` : 'You’re invited to Wadi'
-  const body = invited ? 'Make an account to start watching.' :
-    mode === 'login'
-      ? 'Your films, shows, and saved moments.'
-      : 'Make a little room for everything you love to watch.'
-
-  return (
-    <main
-      className={cn(
-        'auth-screen grid min-h-dvh content-center justify-items-center px-5 py-12',
-        authBackground,
-      )}
-    >
-      <form
-        className="auth-form grid grid-cols-1 min-w-0 w-full max-w-[420px] gap-5 rounded-2xl border border-border bg-card/60 p-7 shadow-2xl sm:p-9"
-        onSubmit={(event) => {
-          event.preventDefault()
-          void form.handleSubmit()
-        }}
-      >
-        <div className="mb-2 grid gap-3 text-left">
-          <img src="/favicon.svg" alt="Wadi" className="mb-3 size-14" />
-          <h1 className="m-0 text-[28px] font-medium leading-tight tracking-tight [overflow-wrap:anywhere]">{title}</h1>
-          <p className="text-sm leading-relaxed text-muted-foreground">{body}</p>
-        </div>
-
-        {askForInvite ? (
-          <form.Field name="invite">
-            {(field) => {
-              const problem = fieldError(field) ?? inviteRefused
-              return <div className="grid w-full justify-self-center gap-2">
-                <Label htmlFor={field.name}>Invite link or code</Label>
-                <Input
-                  className="h-11 rounded-lg border border-border bg-background/70 px-3 text-base"
-                  id={field.name}
-                  autoComplete="off"
-                  autoCapitalize="characters"
-                  spellCheck={false}
-                  value={field.state.value}
-                  onBlur={field.handleBlur}
-                  onChange={(event) => { forgetError(); field.handleChange(event.target.value) }}
-                  aria-invalid={problem ? true : undefined}
-                  aria-describedby="invite-note"
-                />
-                <p id="invite-note" role={problem ? 'alert' : undefined} className={problem ? fieldErrorClass : 'text-sm text-muted-foreground'}>{problem ?? 'You need an invite to join Wadi.'}</p>
-              </div>
-            }}
-          </form.Field>
-        ) : null}
-
-        <form.Field name="email">
-          {(field) => (
-            <div className="grid w-full justify-self-center gap-2">
-              <Label htmlFor={field.name}>Email</Label>
-              <Input
-                className="h-11 rounded-lg border border-border bg-background/70 px-3 text-base"
-                id={field.name}
-                type="email"
-                autoComplete="email"
-                value={field.state.value}
-                onBlur={field.handleBlur}
-                onChange={(event) => { if (emailRefused) forgetError(); field.handleChange(event.target.value) }}
-                aria-invalid={field.state.meta.errors.length || emailRefused ? true : undefined}
-                aria-describedby={emailRefused ? 'email-refused' : undefined}
-              />
-              {fieldError(field) ? <p className={fieldErrorClass}>{fieldError(field)}</p> : emailRefused ? <p id="email-refused" role="alert" className={cn(fieldErrorClass, '[overflow-wrap:anywhere]')}>{emailRefused}</p> : null}
-            </div>
-          )}
-        </form.Field>
-
-        <form.Field name="password">
-          {(field) => (
-            <div className="grid w-full justify-self-center gap-2">
-              <Label htmlFor={field.name}>Password</Label>
-              <Input
-                className="h-11 rounded-lg border border-border bg-background/70 px-3 text-base"
-                id={field.name}
-                type="password"
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                value={field.state.value}
-                onBlur={field.handleBlur}
-                onChange={(event) => field.handleChange(event.target.value)}
-                aria-invalid={field.state.meta.errors.length ? true : undefined}
-              />
-              {fieldError(field) ? <p className={fieldErrorClass}>{fieldError(field)}</p> : null}
-            </div>
-          )}
-        </form.Field>
-
-        {mode === 'register' ? (
-          <form.Field name="confirmPassword">
-            {(field) => (
-              <div className="grid w-full justify-self-center gap-2">
-                <Label htmlFor={field.name}>Repeat password</Label>
-                <Input
-                className="h-11 rounded-lg border border-border bg-background/70 px-3 text-base"
-                  id={field.name}
-                  type="password"
-                  autoComplete="new-password"
-                  value={field.state.value}
-                  onBlur={field.handleBlur}
-                  onChange={(event) => field.handleChange(event.target.value)}
-                  aria-invalid={field.state.meta.errors.length ? true : undefined}
-                />
-                {fieldError(field) ? <p className={fieldErrorClass}>{fieldError(field)}</p> : null}
-              </div>
-            )}
-          </form.Field>
-        ) : null}
-
-        {mutation.error && !emailRefused && !inviteRefused ? <p role="alert" className="min-w-0 w-full break-words text-sm text-destructive">{authError(mutation.error)}</p> : null}
-
-        <form.Subscribe selector={(state) => ({ canSubmit: state.canSubmit, isSubmitting: state.isSubmitting })}>
-          {(state) => (
-            <Button className="mt-1 h-11 w-full justify-self-center rounded-lg font-medium" type="submit" disabled={!canSubmitForm(state, mutation.isPending)}>
-              {mutation.isPending ? 'Working' : mode === 'login' ? 'Login' : invited ? 'Continue' : 'Register'}
-              {invited ? null : <ArrowRight aria-hidden="true" />}
-            </Button>
-          )}
-        </form.Subscribe>
-
-        {mode === 'login' ? <Button className="-mb-4 w-full" variant="link" type="button" onClick={() => { forgetError(); setResetting(form.state.values.email.trim()) }}>Forgot password?</Button> : null}
-        <Button
-          className="w-full justify-self-center"
-          variant="link"
-          type="button"
-          onClick={() => onModeChange(mode === 'login' ? 'register' : 'login')}
-        >
-          {mode === 'login' ? 'Need an account? Register' : 'Already have an account? Login'}
-        </Button>
-        <p className="text-xs leading-relaxed text-muted-foreground">{mode === 'register' ? 'By creating an account, you agree to the ' : ''}<a href="/terms" className="underline underline-offset-4">Terms of service</a>{mode === 'register' ? '. Read our ' : ' · '}<a href="/privacy" className="underline underline-offset-4">Privacy policy</a>.</p>
-      </form>
-    </main>
-  )
 }
 
-function VerifyEmailForm({ pending, action, resend, resending, resendError, back, onVerified }: { pending: VerificationRequired; action: string; resend: () => void; resending: boolean; resendError: unknown; back: () => void; onVerified: (data: AuthResponse) => Promise<void> }) {
-  const [code, setCode] = useState('')
-  const verify = useMutation({ mutationFn: () => apiRequest<AuthResponse>('/api/auth/verify-email', { method: 'POST', body: { challenge: pending.challenge, code }, token: null }), onSuccess: onVerified })
-  return <AuthShell title="Check your email" body={`Enter the 8-digit code sent to ${pending.email}. It expires in 15 minutes.`}>
-    <form className="grid gap-4" onSubmit={event => { event.preventDefault(); verify.mutate() }}>
-      <CodeInput label="Verification code" code={code} onChange={setCode} />
-      {(verify.error || resendError) ? <p role="alert" className="text-sm text-destructive">{authError(verify.error || resendError)}</p> : null}
-      <Button type="submit" disabled={code.length !== 8 || verify.isPending}>{verify.isPending ? 'Verifying…' : action}</Button>
-      <ResendButton resend={resend} resending={resending} />
-      <Button type="button" variant="link" onClick={back}>Use a different email</Button>
+type AuthFormProps = {
+  id: string; title: string; action: string; busy: boolean; problem: Problem | null; /** What can be corrected now. */ fields: FieldName[]
+  onSubmit: () => void; children: ReactNode; after: ReactNode; legal: 'links' | 'agree'
+  /** Where the code went, and when. */
+  sent?: { email: string; at: number; onChange: () => void }
+}
+
+/**
+ * One real form for a whole flow. The email and password stay in it while a code is asked for, because
+ * sending the code is what tells a password manager that they work.
+ */
+function AuthForm({ id, title, action, busy, problem, fields, onSubmit, children, after, legal, sent }: AuthFormProps) {
+  const form = useRef<HTMLFormElement>(null), sentAt = sent?.at
+  useEffect(() => {
+    // On a phone the keyboard would cover a page nobody has read yet.
+    if (!sentAt && !window.matchMedia?.('(min-width: 801px)').matches) return
+    const inputs = [...form.current?.querySelectorAll<HTMLInputElement>('input:not([tabindex="-1"])') ?? []], first = inputs.find(input => !input.value) ?? inputs[0]
+    first?.focus()
+  }, [sentAt])
+  useEffect(() => { if (problem) form.current?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus() }, [problem])
+  return <AuthShell title={title} legal={sent ? undefined : legal}>
+    {sent ? <p className="auth-sent"><span>{sent.email}</span><button type="button" disabled={busy} onClick={sent.onChange}>Change</button></p> : null}
+    {/* Always a POST: a password must never end up in an address. */}
+    <form ref={form} id={id} name={id} method="post" noValidate onSubmit={event => { event.preventDefault(); onSubmit() }}>
+      {children}
+      {problem && !(problem.field && fields.includes(problem.field)) ? <p role="alert" className="auth-problem">{problem.text}</p> : null}
+      <AuthButton type="submit" busy={busy}>{action}</AuthButton>
     </form>
+    {after}
   </AuthShell>
 }
 
-function CodeInput({ label, code, onChange }: { label: string; code: string; onChange: (code: string) => void }) {
+type FieldProps = Omit<React.ComponentProps<'input'>, 'onChange' | 'ref'> & { id: string; label: string; value: string; onChange: (value: string) => void; problem?: string; busy?: boolean; aside?: ReactNode; /** Only for password managers from here on. */ kept?: boolean }
+
+function Field({ id, label, onChange, problem: given, busy, aside, kept = false, type, ...props }: FieldProps) {
+  const problem = kept ? undefined : given
+  const input = {
+    ...props, id, className: 'auth-input', tabIndex: kept ? -1 : undefined,
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => { if (!kept) onChange(event.target.value) },
+    'aria-invalid': problem ? true : undefined, 'aria-describedby': problem ? `${id}-problem` : undefined,
+  }
+  return <div className={kept ? 'sr-only' : 'auth-field'} aria-hidden={kept || undefined}>
+    <label htmlFor={id}>{label}</label>
+    {type === 'password' ? <PasswordInput {...input} masked={kept || busy} /> : <Input {...input} type={type} />}
+    {/* After the field for the keyboard, beside the label for the eye. */}
+    {aside}
+    {problem ? <p id={`${id}-problem`} role="alert" className="auth-problem">{problem}</p> : null}
+  </div>
+}
+
+const emailField = { label: 'Email', type: 'email', name: 'username', autoComplete: 'username', autoCapitalize: 'none', spellCheck: false }
+
+function SignUp({ onModeChange, inviteCode }: AuthPageProps) {
+  const rules = useQuery({ queryKey: ['signup-rules', inviteCode], queryFn: ({ signal }) => signupRules(inviteCode, signal), retry: false, staleTime: Infinity })
+  if (rules.isPending) return <AuthShell title={inviteCode ? '' : 'Create account'} legal="agree"><Loading fields={inviteCode ? 2 : 3} /></AuthShell>
+  if (inviteCode && rules.error) {
+    const stopped = rules.error instanceof ApiError && rules.error.code === 'INVITE_INVALID'
+    return <AuthShell title={stopped ? 'This invite doesn’t work' : 'Couldn’t open this invite'} legal="links">
+      {stopped ? <AuthButton onClick={() => onModeChange('register')}>Use another invite</AuthButton> : <>
+        {rules.isFetching ? null : <p role="alert" className="auth-problem">{rules.error.message}</p>}
+        <AuthButton busy={rules.isFetching} onClick={() => void rules.refetch()}>Try again</AuthButton>
+      </>}
+      <button type="button" className="auth-link" onClick={() => onModeChange('login')}>I have an account</button>
+    </AuthShell>
+  }
+  const { inviteRequired = false, invitedBy = null } = rules.data ?? {}
+  return <Account mode="register" onModeChange={onModeChange} inviteCode={inviteCode} inviteRequired={inviteRequired} title={!inviteCode ? 'Create account' : invitedBy ? `${invitedBy} invited you` : 'You’re invited'} />
+}
+
+/** As tall as the form it makes room for. */
+function Loading({ fields }: { fields: number }) {
+  return <div role="status" aria-label="Loading" className="auth-loading">{Array.from({ length: fields }, (_, index) => <span key={index} className="auth-field"><i /><b /></span>)}<b /></div>
+}
+
+/** Logging in and signing up: an email and a password, then the emailed code when there is one. */
+function Account({ mode, title, onModeChange, inviteCode, inviteRequired }: AuthPageProps & { title: string; inviteRequired?: boolean }) {
+  const joining = mode === 'register', id = joining ? 'sign-up' : 'log-in'
+  const [email, setEmail] = useEmail(), [password, setPassword] = useState(''), [invite, setInvite] = useState(''), [code, setCode] = useState('')
+  const [pending, setPending] = useState<{ challenge: string; email: string; at: number } | null>(null), [forgot, setForgot] = useState(false)
+  // Also asked for when the server says so, in case the rules could not be read.
+  const [refusedWithout, setRefusedWithout] = useState(false), askForInvite = joining && !inviteCode && (inviteRequired || refusedWithout)
+  const { busy, problem, setProblem, send } = useSend(), signIn = useSignIn()
+  if (forgot) return <ResetPassword onBack={() => setForgot(false)} />
+
+  const address = email.trim(), kept = pending !== null
+  const at = (field: FieldName) => problem?.field === field ? problem.text : undefined
+  const edit = (set: (value: string) => void) => (value: string) => { set(value); setProblem(null) }
+  const enter = async () => {
+    const data = await (joining ? register(address, password, inviteCode ?? (invite.trim() || undefined)) : login(address, password)).catch(error => {
+      if (error instanceof ApiError && error.code === 'INVITE_INVALID') setRefusedWithout(true)
+      throw error
+    })
+    if ('verification_required' in data) { setCode(''); setPending({ ...data, at: Date.now() }) } else signIn(data, address, password)
+  }
+  const submit = () => {
+    if (pending) {
+      if (code.length < 8) return setProblem({ field: 'code', text: 'Enter the code' })
+      return void send(async () => signIn(await verifyEmail(pending.challenge, code), address, password), { code })
+    }
+    const wrong: Problem | null = askForInvite && !invite.trim() ? { field: 'invite', text: 'Enter your invite code' } : emailProblem(address)
+      // No account has a shorter one.
+      ?? (password.length >= 8 ? null : { field: 'password', text: joining ? SHORT_PASSWORD : password ? WRONG_LOGIN : 'Enter your password' })
+    if (wrong) setProblem(wrong); else void send(enter)
+  }
+
+  return <AuthForm id={id} title={pending ? 'Check your email' : title} action={!joining ? 'Log in' : pending ? 'Join Wadi' : 'Create account'} legal={joining ? 'agree' : 'links'}
+    busy={busy === 'form'} problem={problem} fields={pending ? ['code'] : askForInvite ? ['invite', 'email', 'password'] : ['email', 'password']} onSubmit={submit}
+    sent={pending ? { email: pending.email, at: pending.at, onChange: () => { setPending(null); setProblem(null) } } : undefined}
+    after={pending ? <Resend sentAt={pending.at} busy={busy !== null} onResend={() => void send(enter, 'resend')} />
+      : <button type="button" className="auth-link" onClick={() => onModeChange(joining ? 'login' : 'register')}>{joining ? 'I have an account' : 'Create account'}</button>}>
+    {askForInvite && !pending ? <Field {...notALogin} id="invite" name="invite" label="Invite code" autoCapitalize="characters" spellCheck={false} value={invite} onChange={edit(setInvite)} problem={at('invite')} /> : null}
+    <Field {...emailField} id={`${id}-email`} value={email} onChange={edit(setEmail)} problem={at('email')} kept={kept} />
+    <Field {...joining ? newPassword : { autoComplete: 'current-password' }} id={`${id}-password`} name={joining ? 'new-password' : 'password'} type="password" label={joining ? 'Choose a password' : 'Password'}
+      value={password} onChange={edit(setPassword)} problem={at('password')} busy={busy !== null} kept={kept}
+      aside={joining || pending ? null : <button type="button" aria-label="Forgot password?" className="auth-aside" onClick={() => setForgot(true)}>Forgot?</button>} />
+    {pending ? <CodeInput value={code} onChange={edit(setCode)} busy={busy !== null} problem={at('code')} /> : null}
+  </AuthForm>
+}
+
+function ResetPassword({ onBack }: { onBack: () => void }) {
+  const [email, setEmail] = useEmail(), [password, setPassword] = useState(''), [code, setCode] = useState('')
+  // The page keeps one challenge, so sending again replaces its own code.
+  const [sent, setSent] = useState<{ challenge: string; at: number } | null>(null), [entering, setEntering] = useState(false)
+  const { busy, problem, setProblem, send } = useSend(), signIn = useSignIn()
+  const address = email.trim(), at = (field: FieldName) => problem?.field === field ? problem.text : undefined
+  const edit = (set: (value: string) => void) => (value: string) => { set(value); setProblem(null) }
+  const sendCode = async () => {
+    const { challenge } = await requestPasswordReset(address, sent?.challenge)
+    setSent({ challenge, at: Date.now() }); setCode(''); setEntering(true)
+  }
+  const submit = () => {
+    if (!sent || !entering) { const wrong = emailProblem(address); if (wrong) setProblem(wrong); else void send(sendCode) }
+    else if (code.length < 8) setProblem({ field: 'code', text: 'Enter the code' })
+    else if (password.length < 8) setProblem({ field: 'password', text: SHORT_PASSWORD })
+    else void send(async () => signIn(await resetPassword({ email: address, challenge: sent.challenge, code, password }), address, password), { code })
+  }
+  return <AuthForm id="reset-password" title={entering ? 'New password' : 'Forgot password?'} action={entering ? 'Save and log in' : 'Send code'} legal="links"
+    busy={busy === 'form'} problem={problem} fields={entering ? ['code', 'password'] : ['email']} onSubmit={submit}
+    sent={sent && entering ? { email: address, at: sent.at, onChange: () => { setEntering(false); setProblem(null) } } : undefined}
+    after={sent && entering ? <Resend sentAt={sent.at} busy={busy !== null} onResend={() => void send(sendCode, 'resend')} />
+      : <button type="button" className="auth-link" onClick={onBack}>Log in</button>}>
+    <Field {...emailField} id="reset-email" value={email} onChange={edit(setEmail)} problem={at('email')} kept={entering} />
+    {entering ? <>
+      <CodeInput value={code} onChange={edit(setCode)} busy={busy !== null} problem={at('code')} />
+      <Field {...newPassword} id="reset-new-password" name="new-password" type="password" label="Choose a password" value={password} onChange={edit(setPassword)} problem={at('password')} busy={busy !== null} />
+    </> : null}
+  </AuthForm>
+}
+
+/** Another code can be asked for a minute after the last one. */
+function Resend({ sentAt, busy, onResend }: { sentAt: number; busy: boolean; onResend: () => void }) {
+  const [now, setNow] = useState(sentAt), [first] = useState(sentAt)
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer) }, [])
+  const left = Math.min(60, Math.ceil((sentAt + 60_000 - now) / 1000))
   return <>
-    <Label htmlFor="verification-code">{label}</Label>
-    <Input id="verification-code" autoFocus inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{8}" maxLength={8} value={code} onChange={event => onChange(event.target.value.replace(/\D/g, ''))} aria-describedby="auth-note" className="h-12 border border-border bg-background text-center text-xl tracking-[0.35em]" />
+    {left > 0 ? <p className="auth-wait">New code in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</p>
+      : <button type="button" className="auth-link" disabled={busy} onClick={onResend}>Send a new code</button>}
+    <span role="status" className="sr-only">{sentAt === first ? '' : 'New code sent'}</span>
   </>
 }
 
-/** Give it a new key when a code is sent, to start the minute again. */
-function ResendButton({ resend, resending }: { resend: () => void; resending: boolean }) {
-  const [remaining, setRemaining] = useState(60)
-  useEffect(() => { const timer = setInterval(() => setRemaining(value => Math.max(0, value - 1)), 1000); return () => clearInterval(timer) }, [])
-  return <Button type="button" variant="ghost" disabled={remaining > 0 || resending} onClick={resend}>{resending ? 'Sending…' : remaining > 0 ? `Resend code in ${remaining}s` : 'Resend code'}</Button>
-}
-
-function ResetPassword({ initialEmail, back, onReset }: { initialEmail: string; back: () => void; onReset: (data: AuthResponse) => Promise<void> }) {
-  const [email, setEmail] = useState(initialEmail), [code, setCode] = useState(''), [password, setPassword] = useState('')
-  const [entering, setEntering] = useState(false), [problem, setProblem] = useState<string | null>(null), [resent, setResent] = useState(false)
-  const passwordInput = useRef<HTMLInputElement>(null)
-  // The page keeps one challenge, so sending again replaces its own code.
-  const [sent, setSent] = useState({ challenge: undefined as string | undefined, times: 0 })
-  const send = useMutation({ mutationFn: () => requestPasswordReset(email.trim(), sent.challenge), onSuccess: ({ challenge }) => { setSent({ challenge, times: sent.times + 1 }); setCode(''); setEntering(true) } })
-  // Never keep a password in the mutation cache.
-  const reset = useMutation({ gcTime: 0, mutationFn: () => resetPassword({ email: email.trim(), challenge: sent.challenge!, code, password }), onSuccess: onReset })
-  const error = problem ?? (reset.error || send.error ? authError(reset.error || send.error) : null)
-  const alert = error ? <p id="reset-problem" role="alert" className="min-w-0 break-words text-sm text-destructive">{error}</p> : null
-
-  if (!entering) return <AuthShell title="Reset your password" body="Enter your email and we’ll send you a code.">
-    <form className="grid gap-4" noValidate onSubmit={event => {
-      event.preventDefault()
-      const valid = z.email().safeParse(email.trim()).success
-      setProblem(valid ? null : 'Enter a valid email address.')
-      if (valid) send.mutate()
-    }}>
-      <Label htmlFor="reset-email">Email</Label>
-      <Input id="reset-email" autoFocus type="email" autoComplete="username" value={email} onChange={event => { setEmail(event.target.value); setProblem(null) }} aria-invalid={problem ? true : undefined} aria-describedby={error ? 'reset-problem' : 'auth-note'} className="h-11 border border-border bg-background/70 text-base" />
-      {alert}
-      <Button type="submit" className="h-11" disabled={send.isPending}>{send.isPending ? 'Sending…' : 'Send code'}</Button>
-      <Button type="button" variant="link" onClick={back}>Back to login</Button>
-    </form>
-  </AuthShell>
-
-  return <AuthShell title="Check your email" body="If that email has a Wadi account, we’ve sent a code. It expires in 15 minutes.">
-    <form className="grid gap-4" noValidate onSubmit={event => {
-      event.preventDefault()
-      const short = password.length < 8
-      setProblem(short ? 'Password must be at least 8 characters.' : null)
-      if (short) passwordInput.current?.focus()
-      else reset.mutate()
-    }}>
-      {/* Shows a mistyped address, and tells password managers whose password this is. */}
-      <div className="flex items-center gap-3">
-        <Label htmlFor="reset-username">Email</Label>
-        <Input id="reset-username" readOnly tabIndex={-1} type="email" autoComplete="username" value={email.trim()} className="h-6 border-0 bg-transparent p-0 text-sm text-ellipsis text-muted-foreground" />
-      </div>
-      {/* A new key focuses it again: the button that sent the code is disabled by then. */}
-      <CodeInput key={`code-${sent.times}`} label="Reset code" code={code} onChange={setCode} />
-      <Label htmlFor="reset-password">New password</Label>
-      <Input ref={passwordInput} id="reset-password" type="password" autoComplete="new-password" maxLength={1024} value={password} onChange={event => { setPassword(event.target.value); setProblem(null) }} aria-invalid={problem ? true : undefined} aria-describedby={problem ? 'reset-problem' : 'reset-effect'} className="h-11 border border-border bg-background/70 text-base" />
-      <p id="reset-effect" className="text-sm text-muted-foreground">At least 8 characters. Your other devices and connected apps will be signed out.</p>
-      {alert}
-      <Button type="submit" className="h-11" disabled={code.length !== 8 || reset.isPending}>{reset.isPending ? 'Saving…' : 'Set new password'}</Button>
-      <ResendButton key={`resend-${sent.times}`} resend={() => { setProblem(null); reset.reset(); send.mutate(undefined, { onSuccess: () => setResent(true) }) }} resending={send.isPending} />
-      {resent ? <p role="status" className="text-center text-sm text-muted-foreground">If that email has a Wadi account, we’ve sent a new code.</p> : null}
-      <Button type="button" variant="link" onClick={() => { setEntering(false); setResent(false); setProblem(null); reset.reset(); send.reset() }}>Use a different email</Button>
-    </form>
-  </AuthShell>
-}
-
-function authError(error: unknown) {
-  if (error instanceof ApiError && error.status === 401) {
-    return 'Email or password is incorrect.'
-  }
-
-  if (error instanceof Error) {
-    return error.message
-  }
-
-  return 'Unable to continue.'
-}
-
-export function AuthPage(props: AuthPageProps) {
-  return desktopBridge() ? <DesktopLogin /> : <WebAuthPage {...props} />
-}
-export function AuthShell({ title, body, children, showLogo = true }: { title: string; body: string; children: ReactNode; showLogo?: boolean }) {
-  return <main className={cn('auth-screen grid min-h-dvh content-center justify-items-center px-5 py-12', authBackground)}>
-    <section className="grid grid-cols-1 min-w-0 w-full max-w-[420px] gap-5 rounded-2xl border border-border bg-card/60 p-7 shadow-2xl sm:p-9">
-      <div className="mb-2 grid gap-3 text-left">
-        {showLogo && <img src="/favicon.svg" alt="Wadi" className="mb-3 size-14" />}
-        <h1 className="m-0 text-[28px] font-medium leading-tight tracking-tight [overflow-wrap:anywhere]">{title}</h1>
-        <p id="auth-note" className="text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">{body}</p>
-      </div>
-      {children}
-    </section>
-  </main>
-}
 function DesktopLogin() {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const attempt = useRef(0)
+  const [busy, setBusy] = useState(false), [failed, setFailed] = useState(false), attempt = useRef(0)
   const connect = async () => {
     const current = ++attempt.current
-    setBusy(true); setError('')
+    setBusy(true); setFailed(false)
     try { if (await desktopBridge()?.signIn()) { clearLastVisit(); useAppStore.getState().setToken('desktop-session') } }
-    catch { if (current === attempt.current) setError('Could not finish signing in. Please try again to open a fresh connection in your browser.') }
+    catch { if (current === attempt.current) setFailed(true) }
     finally { if (current === attempt.current) setBusy(false) }
   }
-  return <AuthShell title="Welcome to Wadi" body="Your films, shows, and saved moments. Sign in through your browser to bring them here.">
-    {busy ? <div className="grid gap-3">
-      <Button className="h-11 w-full rounded-lg" disabled>Waiting for connection…</Button>
-      <Button variant="ghost" size="sm" className="justify-self-center text-muted-foreground" onClick={() => void connect()}>Restart sign-in</Button>
-    </div> : <Button className="h-11 w-full rounded-lg" onClick={() => void connect()}>{error ? 'Try again' : 'Sign in with Wadi'}<ArrowRight aria-hidden="true" /></Button>}
-    {busy && <p role="status" className="text-sm text-muted-foreground">Waiting for your browser. If the connection expired or the tab closed, choose Restart sign-in.</p>}
-    {error && <p role="alert" className="min-w-0 break-words text-sm text-destructive">{error}</p>}
+  return <AuthShell title="Log in" legal="links">
+    {failed ? <p role="alert" className="auth-problem">Couldn’t log in. Try again.</p> : null}
+    <AuthButton busy={busy} onClick={() => void connect()}>Continue in browser</AuthButton>
+    {/* Keeps its place, so nothing moves when it is needed. */}
+    <button type="button" className={busy ? 'auth-link' : 'auth-link invisible'} onClick={() => void connect()}>Start again</button>
+    <span role="status" className="sr-only">{busy ? 'Waiting for your browser' : ''}</span>
   </AuthShell>
 }

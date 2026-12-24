@@ -1,7 +1,5 @@
 export const appBackground = "bg-background text-foreground";
 
-export const authBackground = "bg-background text-foreground";
-
 export const pageStack = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-8";
 
 export const contentSection = "grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5";

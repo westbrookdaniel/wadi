@@ -10,6 +10,9 @@ type AppStore = {
   token: string | null
   activeProfileId: string | null
   selectedListId: string | null
+  /** Typed on one of the sign-in pages. Only in memory, until someone is signed in. */
+  signInEmail: string
+  setSignInEmail: (email: string) => void
   setToken: (token: string | null) => void
   setActiveProfileId: (profileId: string | null) => void
   setSelectedListId: (listId: string | null) => void
@@ -32,6 +35,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
   token: desktopBridge() ? null : readStored(TOKEN_KEY),
   activeProfileId: readStored(PROFILE_KEY),
   selectedListId: null,
+  signInEmail: '',
+  setSignInEmail: (signInEmail) => set({ signInEmail }),
   setToken: (token) => {
     persist(TOKEN_KEY, desktopBridge() ? null : token)
     // The desktop app sets its token on every start, so there only signing out ends the last visit.
@@ -40,7 +45,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       persist(PROFILE_KEY, null)
       try { window.sessionStorage.removeItem("wadi.profile.selected_token") } catch { /* Storage may be blocked. */ }
     }
-    set({ ...(token ? { token } : { token: null, activeProfileId: null, selectedListId: null }), authRevision: get().authRevision + 1 })
+    set({ ...(token ? { token, signInEmail: '' } : { token: null, activeProfileId: null, selectedListId: null }), authRevision: get().authRevision + 1 })
   },
   setActiveProfileId: (activeProfileId) => {
     persist(PROFILE_KEY, activeProfileId)
@@ -49,6 +54,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   setSelectedListId: (selectedListId) => set({ selectedListId }),
 }))
 
+/** Without a session there is nothing to end, and a new scope would empty the form a wrong password was typed in. */
 export function clearStoredToken() {
-  useAppStore.getState().setToken(null)
+  if (useAppStore.getState().token) useAppStore.getState().setToken(null)
 }
