@@ -37,24 +37,30 @@ export function addImportRoutes(app, { db, titles, userAddons, savedList, readMa
   app.post('/api/import/addons', async (req, res) => {
     await admit(req, res);
     const { urls, configs } = addonsInput.parse(req.body);
-    const installed = (await userAddons(req)).map(addon => ({ url: addon.source_url, id: addon.manifest.id }));
+    const installedNow = async run => (await run.all('SELECT source_url,manifest_json FROM addons WHERE user_id=?', req.user.id)).map(row => ({ url: row.source_url, id: JSON.parse(row.manifest_json).id }));
+    const before = await installedNow(db);
     const read = await Promise.all(urls.map(async url => {
-      if (hasAddon({ url }, installed)) return { url, status: 'already' };
+      if (hasAddon({ url }, before)) return { url, status: 'already' };
       try { return { url, status: 'added', manifest: await readManifest(url) }; }
       catch (error) { return { url, status: 'failed', error: error instanceof z.ZodError || !error.status ? 'The addon sent an unexpected answer.' : error.message }; }
     }));
-    const items = read.map(({ url, manifest, ...item }, index) => {
-      if (!manifest) return item;
-      if (hasAddon({ url, id: manifest.id }, installed)) return { status: 'already' };
-      if (installed.length >= MAX_ADDONS) return { status: 'failed', error: `You can have up to ${MAX_ADDONS} addons.` };
-      installed.push({ url, id: manifest.id });
-      return { ...item, row: { id: randomUUID(), url, transport: transport(url), manifest: JSON.stringify(manifest), config: configs?.[index] ? JSON.stringify(configs[index]) : null } };
+    // They may have taken a while to answer. One import at a time from here, so the limit holds.
+    const items = await db.transaction(async tx => {
+      await tx.get('SELECT id FROM users WHERE id=? FOR UPDATE', req.user.id);
+      const installed = await installedNow(tx), items = read.map(({ url, manifest, ...item }, index) => {
+        if (!manifest) return item;
+        if (hasAddon({ url, id: manifest.id }, installed)) return { status: 'already' };
+        if (installed.length >= MAX_ADDONS) return { status: 'failed', error: `You can have up to ${MAX_ADDONS} addons.` };
+        installed.push({ url, id: manifest.id });
+        return { ...item, row: { id: randomUUID(), url, transport: transport(url), manifest: JSON.stringify(manifest), config: configs?.[index] ? JSON.stringify(configs[index]) : null } };
+      });
+      const rows = items.flatMap(({ row }) => row ?? []);
+      if (rows.length) await tx.run(`INSERT INTO addons(id,user_id,source_url,transport,manifest_json,config_json,sort_order)
+        SELECT t.id,?,t.url,t.transport,t.manifest,t.config,(SELECT COALESCE(MAX(sort_order),-1) FROM addons WHERE user_id=?)+t.n::int
+        FROM unnest(?::text[],?::text[],?::text[],?::text[],?::text[]) WITH ORDINALITY AS t(id,url,transport,manifest,config,n) ON CONFLICT DO NOTHING`,
+        req.user.id, req.user.id, ...['id', 'url', 'transport', 'manifest', 'config'].map(key => rows.map(row => row[key])));
+      return items;
     });
-    const rows = items.flatMap(({ row }) => row ?? []);
-    if (rows.length) await db.run(`INSERT INTO addons(id,user_id,source_url,transport,manifest_json,config_json,sort_order)
-      SELECT t.id,?,t.url,t.transport,t.manifest,t.config,(SELECT COALESCE(MAX(sort_order),-1) FROM addons WHERE user_id=?)+t.n::int
-      FROM unnest(?::text[],?::text[],?::text[],?::text[],?::text[]) WITH ORDINALITY AS t(id,url,transport,manifest,config,n) ON CONFLICT DO NOTHING`,
-      req.user.id, req.user.id, ...['id', 'url', 'transport', 'manifest', 'config'].map(key => rows.map(row => row[key])));
     res.json({ items: items.map(({ status, error }) => ({ status, error })) });
   });
 
