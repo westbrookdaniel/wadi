@@ -32,10 +32,10 @@ export function leave(router: AnyRouter, href: string, options: { resetScroll?: 
   const found = behind.slice(0, under + 1).indexOf(to)
   const replace = () => void router.navigate({ href, replace: true, ...options })
   if (found < 0 && (!under || pathOf(to) === here)) { replace(); return }
-  const stop = found < 0 ? router.history.subscribe(() => { stop?.(); replace() }) : undefined
+  const from = router.history.location, stop = found < 0 ? router.history.subscribe(() => { stop?.(); replace() }) : undefined
   router.history.go(found < 0 ? -under : -found - 1)
   // The browser forgets the oldest entries of a long visit, and going to one of those does nothing at all.
-  leaving = setTimeout(() => { leaving = undefined; stop?.(); replace() }, 500)
+  leaving = setTimeout(() => { leaving = undefined; stop?.(); if (router.history.location === from) replace() }, 500)
 }
 
 /** A panel, sheet, dialog or menu. All of them close on Escape, the topmost first. */

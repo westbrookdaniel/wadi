@@ -13,7 +13,7 @@ import { fakeVideo } from '@/test/video'
 import { router } from './router'
 
 // The whole app on the test browser's own history. Drawing a page for the first time can take over a second on a busy machine.
-configure({ asyncUtilTimeout: 5000 })
+configure({ asyncUtilTimeout: 5000 }); vi.setConfig({ testTimeout: 20_000 })
 const request = vi.fn()
 vi.mock('@/api/client', () => ({ apiRequest: (...args: unknown[]) => request(...args), ApiError: class extends Error {} }))
 vi.mock('@/features/media/detail/player/web-source', async original => ({ ...await original<object>(), openFile: async () => 'closed' }))
