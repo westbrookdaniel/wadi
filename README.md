@@ -19,6 +19,7 @@ Wadi is a media browser and player for the web and desktop. Browse catalogs from
 - **Invite-only accounts:** the first account on a new install becomes the admin, who invites everyone else with a link. See [invites and the admin role](docs/development.md#invites-and-the-admin-role).
 - **Your library:** profiles, watchlists, watch history and Continue Watching, synced through your account.
 - **Import from Stremio:** bring your addons, library and watch history over from its export file. See [what comes over](docs/development.md#import-from-stremio).
+- **Your data is yours:** download all of it and restore it later, here or in another account. See [what comes back](docs/development.md#restore-from-wadi).
 - **A Home page you can arrange:** reorder or hide rows and choose which content appears in combined catalogs.
 - **Playback your way:** use the built-in player, an external player preset, a custom player link or a copied stream URL.
 - **Skip segments:** skip intros, recaps and outros in the built-in player using [IntroDB](https://introdb.app) timestamps when available. Turn it on or off for each profile under Settings → Playback.

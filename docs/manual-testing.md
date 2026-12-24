@@ -89,6 +89,12 @@ The desktop development build and sign-in window were opened, and the web login 
 
 - Export your own data from Stremio's settings and import it in **Settings → Addons**. Compare the addons, Saved, Continue Watching and a half-watched show with Stremio. Tests only use made-up files.
 
+## Restore from Wadi
+
+- Download your data in **Settings → Account**, delete a list and a profile, watch something, then restore the file. What was deleted is back, what you watched since is kept, and **Settings** starts switched off. Restore it once more: nothing changes.
+- Restore the same file into a new account and compare Home, the lists, Continue Watching, the channels and the addons. Repeat on a phone.
+- With a large account on the hosted version, check that the download is complete.
+
 ## Playback defaults and source switching
 
 - Choose different resolution/language/recovery defaults for two profiles; switch between them and reopen on another device. A profile without an override uses device defaults; Fine tuning → Use this device’s defaults restores those defaults.

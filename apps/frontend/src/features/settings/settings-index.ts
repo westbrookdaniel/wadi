@@ -77,7 +77,7 @@ export const settings = {
   'subtitle-background-opacity': { page: 'subtitles/exact', label: 'Background opacity', words: 'subtitle captions box transparency' },
 
   'add-addon': { page: 'addons', label: 'Add an addon', words: 'plugin plugins install manifest url link preview stremio' },
-  'import-addons': { page: 'addons', label: 'Import from Stremio', words: 'plugins bring over move switch transfer migrate backup restore library watchlist watched history continue watching export file json' },
+  'import-addons': { page: 'addons', label: 'Import from Stremio or Wadi', words: 'plugins bring over move switch transfer migrate backup restore library watchlist watched history continue watching export file json' },
   'installed-addons': { page: 'addons', label: 'Your addons', words: 'plugins installed reorder order drag' },
   'addon-options': { page: 'addons', label: 'Set up, copy or remove an addon', words: 'plugins configure config delete uninstall share link update version', within: 'installed-addons' },
   'addon-problems': { page: 'addons', label: 'Addons that didn’t answer', words: 'plugins failed error broken try again retry', within: 'installed-addons' },
@@ -91,6 +91,7 @@ export const settings = {
   'rest-url': { page: 'account', label: 'REST API URL', words: 'connect api documentation docs examples integration' },
   'api-key': { page: 'account', label: 'Create an API key', words: 'connect token automation write access expiry integration' },
   'download-data': { page: 'account', label: 'Download your data', words: 'export user data backup json' },
+  'restore-data': { page: 'account', label: 'Restore from Wadi', words: 'your data download backup import upload put back move json', within: 'download-data' },
   'sign-out': { page: 'account', label: 'Sign out', words: 'logout log out leave' },
   'delete-account': { page: 'account', label: 'Delete account', words: 'remove close erase' },
   legal: { page: 'account', label: 'Terms, Privacy and Source code', words: 'legal policy terms of service github' },
