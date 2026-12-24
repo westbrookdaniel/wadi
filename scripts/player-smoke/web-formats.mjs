@@ -162,7 +162,7 @@ scenarios['Commentary is left for last and sound switches in place'] = async use
   const tracks = player.page.getByRole('dialog', { name: 'Audio & subtitles', exact: true }).getByRole('region', { name: 'Audio', exact: true });
   const openTracks = async () => { await player.reveal(); await player.button(/^Audio & subtitles/).click(); };
   const checked = async name => { await openTracks(); await expect(tracks.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true'); await player.page.keyboard.press('Escape'); };
-  await openTracks(); await expect(tracks.getByRole('button')).toHaveText([/^English.*Commentary/, /^English/, /^Japanese/]); await player.page.keyboard.press('Escape');
+  await openTracks(); await expect(tracks.getByRole('button')).toHaveText([/^English.*commentary/i, /^English/, /^Japanese/]); await player.page.keyboard.press('Escape');
   await checked(/^English(?!.*[Cc]ommentary)/);
   if (isChromium) await player.hears(440);
   await player.reveal(); await player.button(/^Playback speed/).click(); await player.page.getByRole('menuitemradio', { name: '1.5×' }).click();
