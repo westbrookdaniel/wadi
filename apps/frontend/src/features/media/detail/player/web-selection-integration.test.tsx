@@ -99,6 +99,24 @@ it('goes back to the sound that plays, and forgets the one the browser refused',
   view.close()
 })
 
+it('goes back past every sound that was refused, however quickly they were tried', async () => {
+  let answer = () => {}
+  mocks.plan.mockImplementation((track: { id: string }) => track.id === '1' ? Promise.resolve({ track, type: 'audio/mp4' }) : track.id === '4' ? new Promise(resolve => { answer = () => resolve(null) }) : Promise.resolve(null))
+  const view = await show(), { audio } = await tracks(), saved = () => Object.entries(localStorage).filter(([key]) => key.includes('override')).map(([, value]) => value as string).join()
+  await press(audio.getByRole('button', { name: 'Japanese, Stereo' })); expect(saved()).toContain('jpn')
+  await press(audio.getByRole('button', { name: 'English, Stereo, commentary' })); await act(async () => answer())
+  await waitFor(() => expect(on(audio)).toEqual(['English, 5.1'])); await waitFor(() => expect(saved()).not.toMatch(/jpn|commentary/))
+  view.close()
+})
+
+it('still puts on the subtitles someone picks when their settings cannot be fetched', async () => {
+  const answer = mocks.request.getMockImplementation()!
+  mocks.request.mockImplementation(async (path: string) => { if (/player-(defaults|override)/.test(path)) throw new Error('offline'); return answer(path) })
+  const view = await show(), { subtitles } = await tracks()
+  await press(subtitles.getByRole('button', { name: /^English/ })); await screen.findByText('ENGLISH')
+  view.close()
+})
+
 it('lends the subtitles that are on to an iPhone’s fullscreen, moved as far as in the panel', async () => {
   const cues: Array<{ startTime: number; endTime: number; text: string }> = [], track = { mode: 'disabled', cues, addCue: (cue: typeof cues[number]) => cues.push(cue), removeCue: (cue: typeof cues[number]) => cues.splice(cues.indexOf(cue), 1) }
   Object.defineProperty(HTMLMediaElement.prototype, 'addTextTrack', { configurable: true, value: () => track })

@@ -248,8 +248,6 @@ export function MediaPlayerPage({
   })
   useSystemSubtitles(videoRef, subtitles.cues, subtitles.sync)
   const [trackPage, setTrackPage] = useState<TrackPage | null>(null)
-  // One panel at a time.
-  if (sourceSheetOpen && trackPage) setTrackPage(null)
   const failedSources = useRef(new Set<string>())
   const onSourceFailure = useCallback((failed: PlayableStream) => {
     if (!autoSettings.learnSourceReliability || !failed.url || failedSources.current.has(failed.url)) return
@@ -285,6 +283,8 @@ export function MediaPlayerPage({
   const opening = Boolean(streamUrl) && shownEpisode !== episodeKey && !failed
   if (failed && !needsSources) setNeedsSources(true)
   const tracksOpen = trackPage !== null && !sourceSheetOpen && !opening && !failed && !asking
+  // One panel at a time, and it doesn't come back by itself.
+  if (trackPage && !tracksOpen) setTrackPage(null)
   const waiting = !opening && !failed && (recovering || !player.state.hasFrame)
   const buffering = !waiting && !opening && !failed && Boolean(player.state.buffering)
   // A new source for the same video starts out with no length or position of its own.
@@ -568,7 +568,7 @@ export function MediaPlayerPage({
             title={activeTarget.channel ? 'channel' : activeTarget.mediaType === 'series' ? 'show' : 'film'}
             onForget={preferences.customised || subtitles.chosen ? () => {
               subtitles.forget(); preferences.resetToDefaults()
-              if (playbackState.preferredAudioLanguage) player.setAudioTrack(null)
+              if (playbackState.preferredAudioLanguage || playbackState.preferredAudioTrackId) player.setAudioTrack(null)
             } : undefined} />
 
           <SourceDrawer open={sourceSheetOpen} onOpenChange={setSourceSheetOpen} target={activeTarget} sources={currentSources} ranked={rankedSources}
@@ -647,7 +647,6 @@ export function PlayerChrome({
   mediaName: string
   state: PlayerState
   warning: string | null
-  /** What to do about a format that can't be played here. */
   /** A channel's own second line, on a phone. */
   channelLine?: string
   episodeContext: PlaybackTarget["episodeContext"]

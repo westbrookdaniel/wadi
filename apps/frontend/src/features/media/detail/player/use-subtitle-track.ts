@@ -4,6 +4,25 @@ import { decodeSubtitles } from './decode-subtitles'
 import { parseSubtitleText, type SubtitleCue } from './subtitle-utils'
 
 type Track = { url: string; language: string; growing?: boolean }
+/** Far more than any real subtitle file. A link can lead to a whole video, or to something that never ends. */
+const largest = 10 * 2 ** 20
+/** After this many milliseconds the next file is a better bet. */
+const longest = 20_000
+
+async function readBytes(response: Response) {
+  const reader = response.body?.getReader(), parts: Uint8Array[] = []
+  let size = 0
+  for (let part = await reader?.read(); part && !part.done; part = await reader!.read()) {
+    size += part.value.length
+    if (size > largest) throw new Error('Subtitle file is too large')
+    parts.push(part.value)
+  }
+  const bytes = new Uint8Array(size)
+  let at = 0
+  for (const part of parts) { bytes.set(part, at); at += part.length }
+  return bytes
+}
+
 type Result = { url?: string; cues: SubtitleCue[]; failed: boolean }
 
 /** The lines of the subtitle file that is on. */
@@ -27,15 +46,18 @@ export function useSubtitleTrack({ url, language = '', growing = false }: Partia
       const timer = setInterval(read, 2000)
       return () => { cancelled = true; clearInterval(timer); controller.abort() }
     }
-    void buildSubtitleProxyUrl(url).then(proxy => fetch(proxy, { signal: controller.signal }))
+    const timer = setTimeout(() => controller.abort(), longest)
+    void buildSubtitleProxyUrl(url).then(proxy => fetch(proxy, { signal: controller.signal, credentials: 'omit' }))
       .then(async response => {
         if (!response.ok) throw new Error('Subtitle request failed')
-        const cues = parseSubtitleText(decodeSubtitles(new Uint8Array(await response.arrayBuffer()), response.headers.get('content-type'), language))
+        const cues = parseSubtitleText(decodeSubtitles(await readBytes(response), response.headers.get('content-type'), language))
         if (!cancelled) setResult({ url, cues, failed: !cues.length })
       }).catch(() => {
         if (!cancelled) setResult({ url, cues: [], failed: true })
-      })
-    return () => { cancelled = true; controller.abort() }
+        // Hangs up on a file that is too large, or was refused.
+        controller.abort()
+      }).finally(() => clearTimeout(timer))
+    return () => { cancelled = true; clearTimeout(timer); controller.abort() }
   }, [url, language, growing])
   // Never render the previous language while a new track is loading or off.
   return url && result.url === url ? result : { cues: [], failed: false }

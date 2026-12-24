@@ -25,10 +25,9 @@ const stored = {
   preferredAudioTrackId: 'preferred_audio_track_id', preferredAudioSource: 'preferred_audio_source',
 } as const satisfies Record<Key, keyof PlayerOverride>
 const keys = Object.keys(stored) as Key[]
-/** A look is made of all of these together, so a title that changes one keeps the rest as well. */
-const look = ['subtitleSize', 'subtitleTextColor', 'subtitleBackgroundColor', 'subtitleBackgroundOpacity', 'subtitleOutlineColor', 'subtitleOutlineWidth', 'subtitleOutlineStyle', 'subtitleFontFamily'] as const satisfies Key[]
-const place = ['subtitlePosition', 'subtitleOffsetX', 'subtitleOffsetY'] as const satisfies Key[]
-const styleKeys: readonly Key[] = [...look, ...place]
+/** The outline and background only make sense together, so a title that changes one keeps the rest of them as well. */
+const look = ['subtitleBackgroundColor', 'subtitleBackgroundOpacity', 'subtitleOutlineColor', 'subtitleOutlineWidth', 'subtitleOutlineStyle'] as const satisfies Key[]
+const styleKeys: readonly Key[] = [...look, 'subtitleSize', 'subtitleTextColor', 'subtitleFontFamily', 'subtitlePosition', 'subtitleOffsetX', 'subtitleOffsetY']
 
 export function usePlayerPreferences({ mediaType, overrideMediaId }: { mediaType: string; overrideMediaId: string }) {
   const profileId = useAppStore(state => state.activeProfileId)
@@ -41,6 +40,8 @@ export function usePlayerPreferences({ mediaType, overrideMediaId }: { mediaType
   const defaults = useMemo(() => playerDefaults.data ? hydrate(playerDefaults.data, {}) : null, [playerDefaults.data])
   const title = JSON.stringify([profileId, mediaType, overrideMediaId])
   const queryKey = queryKeys.playerOverride(mediaType, overrideMediaId, profileId)
+  // A film still has subtitles when its older choices can't be fetched.
+  const overrideKnown = playerOverride.isSuccess || playerOverride.isError
 
   const apply = useCallback((next: LocalPlaybackState) => {
     playbackStateRef.current = next
@@ -61,12 +62,12 @@ export function usePlayerPreferences({ mediaType, overrideMediaId }: { mediaType
   }, [mediaType, overrideMediaId, profileId, queryClient, apply])
 
   useEffect(() => {
-    if (!playerDefaults.data || !playerOverride.isSuccess || hydrated === title) return
+    if (!playerDefaults.data || !overrideKnown || hydrated === title) return
     // Read once for each title. After that, the edits above are the newest there is.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     apply(hydrate(playerDefaults.data, playerOverride.data ?? {}))
     setHydrated(title)
-  }, [playerDefaults.data, playerOverride.data, playerOverride.isSuccess, hydrated, title, apply])
+  }, [playerDefaults.data, playerOverride.data, overrideKnown, hydrated, title, apply])
 
   const reset = (which: readonly Key[]) => {
     if (!defaults) return
@@ -81,8 +82,8 @@ export function usePlayerPreferences({ mediaType, overrideMediaId }: { mediaType
   return {
     playbackState,
     updatePlaybackState,
-    /** False until this title's own choices are known. */
-    ready: hydrated === title,
+    /** False until this title's own choices are known, or can't be. */
+    ready: hydrated === title || playerDefaults.isError,
     /** Whether this title looks different from the viewer's settings. */
     styled: differs(styleKeys),
     /** Whether anything about this title does. */

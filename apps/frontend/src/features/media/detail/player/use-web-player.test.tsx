@@ -107,6 +107,20 @@ it('takes the same language in another format when the best one cannot play, and
   const blind = open(); await waitFor(() => expect(blind.state().error).toBe("This browser can't decode the picture in this video (AVC).")); blind.unmount()
 })
 
+it('fails when only another language would play, so that another source can have the right one, and plays it when asked again', async () => {
+  mocks.plan.mockImplementation(async (track: { id: string }) => track.id === '3' ? { track, type: 'audio/mp4' } : null)
+  mocks.open.mockResolvedValue(file([sound('1', 'eng', { default: true }), sound('2', 'eng', { kind: 'commentary' }), sound('4', 'fre'), sound('3', 'jpn')]))
+  const player = open(undefined, { audioLanguage: 'en' })
+  await waitFor(() => expect(player.state()).toMatchObject({ status: 'error', error: "This browser can't decode the sound in this video (Dolby Digital Plus)." }))
+  act(() => player.result.current.retry()); await player.ready()
+  const note = expect.stringContaining('another language')
+  expect(player.state()).toMatchObject({ selectedAudioTrackId: '3', warning: note })
+  // Asking for the usual one once more changes nothing, and what plays keeps its note.
+  act(() => player.result.current.setAudioTrack('1'))
+  await waitFor(() => expect(player.state().refusedAudioTrackId).toBe('1')); expect(player.state()).toMatchObject({ status: 'ready', selectedAudioTrackId: '3', warning: note })
+  player.unmount()
+})
+
 it('picks up at the same place after losing the connection, and gives up when that keeps happening', async () => {
   mocks.open.mockResolvedValue(file([sound('1', 'eng')]))
   const player = open(); await player.ready()

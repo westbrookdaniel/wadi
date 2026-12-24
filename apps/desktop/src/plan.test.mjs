@@ -46,3 +46,10 @@ test('says what sets a track apart only where the file does', () => {
   assert.deepEqual(describeAudio(made), [{ id: '1', label: 'eng', language: 'eng', channels: 6 }, { id: '2', label: 'Commentary with the crew', language: 'eng', channels: 2, kind: 'commentary' }, { id: '3', label: 'Audio 3', language: '', kind: 'description' }]);
   assert.equal(describeSubtitles(made)[0].hearing, true);
 });
+
+test('never starts with a track it goes on to call a description', () => {
+  const described = audio('aac', { index: 1, disposition: { default: 1 }, tags: { language: 'eng', title: 'English (Audio Described)' } });
+  const made = plan('matroska', [video('h264'), described, audio('aac', { index: 2, tags: { language: 'eng' } })]);
+  assert.equal(describeAudio(made)[0].kind, 'description');
+  assert.equal(made.audio.index, 2);
+});

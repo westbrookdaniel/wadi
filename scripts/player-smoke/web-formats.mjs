@@ -186,6 +186,12 @@ scenarios['Sound the browser refuses leaves the other playing, and is not rememb
   // Opening the film again must not insist on it either.
   await player.page.reload(); await player.shown(); await player.plays(0, 60); expect(await player.page.locator('.failed-screen').count()).toBe(0);
 };
+scenarios['Another language waits until someone asks for the source again'] = async use => {
+  const player = await use('cors', 'other-language.mkv', { position: 10, language: 'eng' });
+  await player.failure("This device can't play its sound");
+  await player.button('Try again').click(); await player.shown(); await player.plays(10); if (isChromium) await player.hears(880);
+  await player.page.getByText('so this is another language').waitFor();
+};
 scenarios['A dropped connection is picked up unseen'] = async use => {
   const player = await use('cors', 'p1080-eac3.mkv', { position: 30 });
   await player.shown(); await player.plays(30);

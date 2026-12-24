@@ -35,7 +35,9 @@ export function useAudioTrack({ source, language, choice, id, found, setFound }:
     tracks, selected,
     onSelect(track: PlayerState['audioTracks'][number]) {
       const { preferredAudioLanguage, preferredAudioKind, preferredAudioTrackId, preferredAudioSource } = choice
-      asked.current = { id: track.id, before: { preferredAudioLanguage, preferredAudioKind, preferredAudioTrackId, preferredAudioSource } }
+      // One that was still being tried is no choice to go back to.
+      const before = asked.current && refused === null ? asked.current.before : { preferredAudioLanguage, preferredAudioKind, preferredAudioTrackId, preferredAudioSource }
+      asked.current = { id: track.id, before }
       onChange({ preferredAudioLanguage: track.language || null, preferredAudioKind: audioKind(track), preferredAudioTrackId: track.id, preferredAudioSource: source })
       setAudioTrack(track.id)
     },

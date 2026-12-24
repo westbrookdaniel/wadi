@@ -47,6 +47,12 @@ describe('chooseSubtitle', () => {
   it('does not trust an id that belongs to another language in this file', () => {
     expect(choose([track('file-3', 'spa', 'full', null), track('file-4', 'eng', 'full', null)], { saved: { id: 'file-3', language: 'eng' } })).toBe('file-4')
   })
+  it('does not trust an id that belongs to another kind in this file either', () => {
+    const saved = { id: 'file-3', language: 'eng', kind: 'signs' as const }
+    expect(choose([track('file-3', 'eng', 'full', null), track('file-4', 'eng', 'signs', null)], { saved })).toBe('file-4')
+    // Saved before kinds were.
+    expect(choose([track('file-3', 'eng', 'hearing', null), track('file-4', 'eng', 'full', null)], { saved: { id: 'file-3', language: 'eng' } })).toBe('file-3')
+  })
   it('does not flip as addons answer', () => {
     const inFile = track('file-2', 'spa', 'full', null)
     expect(choose([inFile], { preferred: 'spa', loading: true })).toBe('file-2')
@@ -104,6 +110,10 @@ it('lists every file once, with a name that says where it is from', () => {
   const [english, hindi] = groupSubtitles(list)
   expect(english.tracks.map(item => item.name)).toEqual(['In this file', 'In this file, signs only', 'With this source', 'Harbour Subs', 'Harbour Subs, hard of hearing', 'Harbour Subs 2'])
   expect(hindi).toMatchObject({ name: 'Hindi', tracks: [{ name: 'Addon', kind: 'full' }] })
+})
+it('takes only web links, and keeps a link out of the id that is saved', () => {
+  const list = subtitleTracks(undefined, [{ id: 'https://subs.example/a?token=secret', lang: 'eng', url: 'https://subs.example/a?token=secret' }, { id: 'x', lang: 'eng', url: '/api/account' }, { id: 'y', lang: 'eng', url: 'javascript:alert(1)' }], undefined, () => undefined)
+  expect(list).toHaveLength(1); expect(list[0].id).toMatch(/^link-\w+$/)
 })
 it('puts the languages someone wants first, in their order, and leaves the rest sorted', () => {
   const groups = groupSubtitles(['spa', 'eng', 'ara', 'pob', 'por', 'und'].map(language => track(language, language)))

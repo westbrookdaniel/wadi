@@ -82,7 +82,10 @@ it('saves only what was changed, so the rest of a title still follows the settin
     act(() => hook.result.current.updatePlaybackState({ subtitleSize: 2 }))
     const key = JSON.stringify(['wadi.device.override.v1', 'missing-tracks', 'movie', 'no-tracks'])
     const saved = () => Object.keys(JSON.parse(localStorage.getItem(key)!)).sort()
-    const look = ['subtitle_background_color', 'subtitle_background_opacity', 'subtitle_font_family', 'subtitle_outline_color', 'subtitle_outline_style', 'subtitle_outline_width', 'subtitle_size', 'subtitle_text_color']
+    expect(saved()).toEqual(['subtitle_size'])
+    // An outline and a background that were not made for each other look broken.
+    act(() => hook.result.current.updatePlaybackState({ subtitleOutlineStyle: 'shadow' }))
+    const look = ['subtitle_background_color', 'subtitle_background_opacity', 'subtitle_outline_color', 'subtitle_outline_style', 'subtitle_outline_width', 'subtitle_size']
     expect(saved()).toEqual(look)
     act(() => hook.result.current.updatePlaybackState({ playbackSpeed: 1.5 }))
     expect(saved()).toEqual(['playback_speed', ...look])
@@ -122,6 +125,19 @@ it('starts from the profile’s subtitle style, then this device’s, and keeps 
     answer = () => ({ style: null })
     expect(await open('style-a', 'plain')).toEqual([1.3, '#FFFFFF'])
   } finally { useAppStore.getState().setActiveProfileId(null); localStorage.clear() }
+})
+
+it('is ready with the defaults when a title’s older choices cannot be fetched', async () => {
+  localStorage.clear()
+  useAppStore.getState().setActiveProfileId('no-answer')
+  request.mockRejectedValue(new Error('offline'))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+  client.setQueryData(queryKeys.playerDefaults, { ...defaults, subtitle_language: 'spa' })
+  const wrapper = ({ children }: PropsWithChildren) => createElement(QueryClientProvider, { client }, children)
+  const hook = renderHook(() => usePlayerPreferences({ mediaType: 'movie', overrideMediaId: 'no-answer' }), { wrapper })
+  try {
+    await waitFor(() => expect(hook.result.current).toMatchObject({ ready: true, playbackState: { preferredSubtitleLanguage: 'spa' } }))
+  } finally { hook.unmount(); client.clear(); useAppStore.getState().setActiveProfileId(null); localStorage.clear() }
 })
 
 it('leaves behind an old delay and an audio track id that say nothing about their file', async () => {

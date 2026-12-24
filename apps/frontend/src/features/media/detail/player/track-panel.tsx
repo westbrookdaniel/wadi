@@ -27,11 +27,14 @@ type Props = {
 
 /** What is heard and read, beside the video that is playing. */
 export function TrackPanel({ page, onPage, ...props }: Props) {
-  const style = page === 'style'
+  // It stays as it was while it slides away.
+  const [last, setLast] = useState(page)
+  if (page !== null && last !== page) setLast(page)
+  const style = (page ?? last) === 'style'
   // The way back starts where it was left.
   const [styled, setStyled] = useState(false)
   if (page === null && styled) setStyled(false)
-  if (style && !styled) setStyled(true)
+  if (page === 'style' && !styled) setStyled(true)
   return <PlayerPanel open={page !== null} onOpenChange={open => { if (!open) onPage(null) }} title={style ? 'Subtitle style' : 'Audio & subtitles'}
     description={style ? 'Changes show on the video straight away.' : 'Changes start straight away.'} onBack={style ? () => onPage('tracks') : undefined}>
     {style ? <StylePage value={props.preferences} onChange={props.onChange} onReset={props.onResetStyle} /> : <Tracks {...props} fromStyle={styled} onStyle={() => onPage('style')} />}

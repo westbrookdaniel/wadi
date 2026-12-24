@@ -49,6 +49,23 @@ Dialogue: 0,0:00:01.00,0:00:02.25,Default,,0,0,0,,{\\p1}m 0 0 l 100 0 100 100{\\
   expect(parseSubtitleText(file)).toEqual([{ start: 1, end: 2.25, text: 'Well, yes\nand no' }, { start: 3.5, end: 5, text: 'Later' }])
 })
 
+it('reads any file in linear time, and stops at an amount no real one has', () => {
+  const started = performance.now(), time = '00:00:01,000 --> 00:00:02,000\n'
+  for (const part of ['<', '{\\', '<br ', '{', '&', '<br\t\t']) {
+    parseSubtitleText(time + part.repeat(1_000_000))
+    parseSubtitleText(`[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,,,0,0,0,,${part.repeat(1_000_000)}`)
+  }
+  parseSubtitleText(time + '<br' + ' '.repeat(1_000_000)); normalizeLanguage(' '.repeat(1_000_000) + 'x' + ' '.repeat(1_000_000) + 'x')
+  expect(performance.now() - started).toBeLessThan(3000)
+  const many = parseSubtitleText(`${time}a\n`.repeat(60_000))
+  expect(many).toHaveLength(50_000)
+  expect(parseSubtitleText(time + 'a'.repeat(9000))[0].text).toHaveLength(5000)
+})
+
+it('leaves nothing in a line that a page could run, and shows it as words', () => {
+  expect(parseSubtitleText('00:00:01.000 --> 00:00:02.000\n<script>alert(1)</script><img src=x onerror=alert(1)>Hi &lt;b&gt;')[0].text).toBe('alert(1)Hi <b>')
+})
+
 it('knows a language by any of its codes, and by name', () => {
   expect(['eng', 'EN', 'English', 'English [SDH]'].map(normalizeLanguage)).toEqual(['en', 'en', 'en', 'en'])
   expect(['cze', 'gre', 'pob', 'zht', 'jap', 'Portuguese (Brazil)', ''].map(normalizeLanguage)).toEqual(['cs', 'el', 'pt-br', 'zh-hant', 'ja', 'pt-br', ''])

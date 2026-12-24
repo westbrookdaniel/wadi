@@ -18,6 +18,7 @@ $F -i v264.mp4 -i a440.wav -map 0:v -map 1:a -c:v copy -c:a aac h264-aac-tail.mp
 $F -i v264.mp4 -i a440.wav -map 0:v -map 1:a -c:v copy -c:a aac h264-aac.mkv
 $F -i v264.mp4 -i a660.wav -i a440.wav -i a880.wav -i s.srt -map 0:v -map 1:a -map 2:a -map 3:a -map 4 -c:v copy -c:a aac -c:s srt -metadata:s:a:0 language=eng -metadata:s:a:0 title="Director commentary" -metadata:s:a:1 language=eng -metadata:s:a:1 title=Main -metadata:s:a:2 language=jpn -metadata:s:s:0 language=eng multi.mkv
 $F -i v264.mp4 -i a440.wav -i a880.wav -map 0:v -map 1:a -map 2:a -t 60 -c:v copy -c:a:0 aac -c:a:1 truehd -strict -2 -metadata:s:a:0 language=eng -metadata:s:a:1 language=jpn one-refused.mkv
+$F -i v264.mp4 -i a440.wav -i a880.wav -map 0:v -map 1:a -map 2:a -t 60 -c:v copy -c:a:0 truehd -c:a:1 aac -strict -2 -metadata:s:a:0 language=eng -metadata:s:a:1 language=jpn other-language.mkv
 for c in ac3 eac3 truehd; do $F -i v264.mp4 -i a440.wav -map 0:v -map 1:a -c:v copy -c:a $c -strict -2 h264-$c.mkv; done
 $F -i v264.mp4 -i a440.wav -map 0:v -map 1:a -c:v copy -c:a dca -strict -2 h264-dts.mkv
 $F -i v264.mp4 -i a440.wav -map 0:v -map 1:a -c:v copy -c:a eac3 h264-eac3.mp4

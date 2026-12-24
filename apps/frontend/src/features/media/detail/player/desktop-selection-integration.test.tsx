@@ -135,6 +135,19 @@ it('moves subtitles by a step, says by how much, and undoes it', async () => {
   } finally { view.close() }
 })
 
+it('resets to an older default between two steps', async () => {
+  localStorage.setItem('wadi.device.player.v1', JSON.stringify({ ...defaults, subtitle_delay_seconds: .25 }))
+  const view = showPlayer()
+  try {
+    const dialog = await openPanel()
+    await act(async () => pointerClick(dialog.getByRole('button', { name: /^French/ })))
+    const sync = within(dialog.getByRole('region', { name: 'Out of sync?' }))
+    pointerClick(sync.getByRole('button', { name: '0.5 seconds later' }))
+    pointerClick(sync.getByRole('button', { name: 'Reset' }))
+    expect(sync.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument()
+  } finally { view.close() }
+})
+
 it('shows one panel at a time beside the video', async () => {
   const view = showPlayer()
   try {

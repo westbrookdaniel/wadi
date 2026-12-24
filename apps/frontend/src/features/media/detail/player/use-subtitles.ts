@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { subtitlesQuery, type SubtitleQueryContext } from '@/api/queries'
 import type { AddonRecord } from '@/api/types'
 import { toast } from '@/components/ui/toast-context'
+import { useAppStore } from '@/store/app-store'
 import { streamAddon } from '../addon-name'
 import { clearSubtitleChoice, readSubtitleChoice, saveSubtitleChoice } from '../playback-session'
 import type { PlayableStream, PlaybackTarget } from '../types'
@@ -13,6 +14,8 @@ import { useSubtitleTrack } from './use-subtitle-track'
 
 /** How far subtitles can be moved, in seconds. */
 const furthest = 60
+/** Lines shown at once. Styled files draw signs, and the same words, many times over. */
+const mostLines = 12
 /** Films and episodes this device remembers a move for, in each title. */
 const remembered = 40
 
@@ -51,14 +54,15 @@ export function useSubtitles({ target, stream, state, ready, audio, addons, pref
 
   const source = sourceKey(stream), video = JSON.stringify([target.mediaType, target.mediaId, target.videoId])
   // What was picked for this title, and whether that was during this video.
-  const [own, setOwn] = useState<{ video: string; choice?: SubtitleChoice; now: boolean }>(() => ({ video, choice: readSubtitleChoice(target), now: false }))
-  if (own.video !== video) setOwn({ video, choice: readSubtitleChoice(target), now: false })
+  const owner = `${useAppStore(state => state.activeProfileId)} ${video}`
+  const [own, setOwn] = useState<{ owner: string; choice?: SubtitleChoice; now: boolean }>(() => ({ owner, choice: readSubtitleChoice(target), now: false }))
+  if (own.owner !== owner) setOwn({ owner, choice: readSubtitleChoice(target), now: false })
   // Another file has its own tracks, and a bad one may work the next time.
   const file = `${video} ${source}`
   const [progress, setProgress] = useState<Progress>({ file, ...untried })
   const { current, failed, told }: Omit<Progress, 'file'> = progress.file === file ? progress : untried
   // A seek can put the player back to loading, which is no reason to change what is on.
-  const next = ready && state.status === 'ready'
+  const next = (ready || own.now) && state.status === 'ready'
     ? chooseSubtitle({ tracks, failed, loading: query.isLoading, current, picked: own.now ? own.choice : undefined, saved: own.choice, enabled: preferences.subtitlesEnabled, preferred: preferences.preferredSubtitleLanguage, audio })
     : { id: current, missing: told }
   const selected = tracks.find(track => track.id === next.id) ?? null
@@ -82,11 +86,11 @@ export function useSubtitles({ target, stream, state, ready, audio, addons, pref
     /** Null when addons answered. */
     onRetry: query.isError ? () => void query.refetch() : null,
     cues,
-    text: cues.filter(cue => at >= cue.start && at < cue.end).map(cue => cue.text).join('\n'),
+    text: [...new Set(cues.filter(cue => at >= cue.start && at < cue.end).map(cue => cue.text))].slice(0, mostLines).join('\n'),
     select(id: string | null) {
       const track = tracks.find(item => item.id === id)
       const value: SubtitleChoice = { id: track?.id ?? null, language: track?.language ?? null, kind: track?.kind }
-      setOwn({ video, choice: value, now: true })
+      setOwn({ owner, choice: value, now: true })
       // Pressing one that failed tries it again.
       setProgress({ file, current, told: null, failed: failed.filter(item => item !== id) })
       saveSubtitleChoice(target, value)
@@ -94,13 +98,14 @@ export function useSubtitles({ target, stream, state, ready, audio, addons, pref
     },
     move(seconds: number) {
       if (!syncKey) return
-      const moved = Math.max(-furthest, Math.min(furthest, Math.round(seconds * 10) / 10))
+      const usual = preferences.subtitleDelay
+      const moved = seconds === usual ? usual : Math.max(-furthest, Math.min(furthest, Math.round(seconds * 10) / 10))
       const others = Object.entries(preferences.subtitleSync).filter(([key]) => key !== syncKey).slice(1 - remembered)
-      onChange({ subtitleSync: Object.fromEntries(moved === preferences.subtitleDelay ? others : [...others, [syncKey, moved]]) })
+      onChange({ subtitleSync: Object.fromEntries(moved === usual ? others : [...others, [syncKey, moved]]) })
     },
     forget() {
       clearSubtitleChoice(target)
-      setOwn({ video, now: false })
+      setOwn({ owner, now: false })
       setProgress({ file, ...untried })
     },
   }

@@ -4,6 +4,9 @@ export type SubtitleCue = {
   text: string
 }
 
+// Files come from strangers. These are far above any real one, and no pattern below looks at a letter more than a few times.
+const mostCues = 50_000, longestCue = 5000
+
 /** SubRip and WebVTT, or the spoken lines of an SSA or ASS file. */
 export function parseSubtitleText(text: string): SubtitleCue[] {
   const lines = text.replace(/^\uFEFF/, '').split(/\r\n?|\n/)
@@ -35,16 +38,17 @@ function parseDialogue(lines: string[]): SubtitleCue[] {
     if (kind.toLowerCase() === 'format') { fields = value.toLowerCase().split(',').map(field => field.trim()); continue }
     const parts = value.split(',')
     // The text comes last and can have commas of its own.
-    const text = parts.slice(fields.length - 1).join(',')
+    const text = parts.slice(fields.length - 1).join(',').slice(0, longestCue)
     // A drawing is shapes written as numbers, not words.
-    if (/\{[^}]*\\p[1-9]/.test(text)) continue
-    addCue(cues, parseTimestamp(parts[fields.indexOf('start')]?.trim() ?? ''), parseTimestamp(parts[fields.indexOf('end')]?.trim() ?? ''), text.replace(/\{[^}]*\}/g, '').replace(/\\h/g, ' '))
+    if (/\{[^{}]*\\p[1-9]/.test(text)) continue
+    addCue(cues, parseTimestamp(parts[fields.indexOf('start')]?.trim() ?? ''), parseTimestamp(parts[fields.indexOf('end')]?.trim() ?? ''), text.replace(/\{[^{}]*\}/g, '').replace(/\\h/g, ' '))
   }
   return cues.sort((a, b) => a.start - b.start)
 }
 
 function addCue(cues: SubtitleCue[], start: number, end: number, words: string) {
-  const text = cleanSubtitleText(words)
+  if (cues.length >= mostCues) return
+  const text = cleanSubtitleText(words.slice(0, longestCue))
   if (Number.isFinite(start) && Number.isFinite(end) && text) cues.push({ start, end, text })
 }
 
@@ -76,7 +80,7 @@ const normalized = new Map<string, string>()
 export function normalizeLanguage(language: string) {
   const known = normalized.get(language)
   if (known !== undefined) return known
-  const text = language.trim().toLowerCase().replace(/_/g, '-'), plain = text.replace(/\s*[([].*$/, '')
+  const text = language.trim().slice(0, 100).toLowerCase().replace(/_/g, '-'), plain = text.replace(/\s*[([].*$/, '')
   let code = languageAliases[text] ?? namedLanguages.get(text) ?? namedLanguages.get(plain) ?? plain
   try { code = Intl.getCanonicalLocales(code)[0]?.toLowerCase() ?? code } catch { /* Not a language code. */ }
   code = languageAliases[code] ?? code
@@ -101,7 +105,7 @@ export function languageCloseness(a: string, b: string) {
 // line breaks and entities without injecting any supplied HTML into the page.
 export function cleanSubtitleText(text: string) {
   const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
-  return text.replace(/<br\s*\/?\s*>/gi, '\n').replace(/<[^>]*>/g, '').replace(/\{\\[^}]*\}/g, '').replace(/\\N/g, '\n')
+  return text.replace(/<br[\s/]*>/gi, '\n').replace(/<[^<>]*>/g, '').replace(/\{\\[^{}]*\}/g, '').replace(/\\N/g, '\n')
     .replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (whole: string, entity: string) => {
       if (!entity.startsWith('#')) return entities[entity.toLowerCase()] ?? whole
       const code = entity[1].toLowerCase() === 'x' ? parseInt(entity.slice(2), 16) : Number(entity.slice(1))

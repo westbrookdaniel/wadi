@@ -44,7 +44,10 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
   useEffect(() => { provider.current = providerStream }, [providerStream])
   /** What earlier tries at this source learned, so that none of them has to be repeated. */
   const learned = useRef<{ url?: string; readable?: boolean; played?: boolean }>({})
-  /** Films the browser played without a sound. It cannot tell one it left out from one that was never there, so whoever asks again gets the picture. */
+  /**
+   * Films that failed over their sound. Whoever asks for one again would rather have it as it is: without a sound, since a browser
+   * cannot tell one it left out from one that was never there, or in another language.
+   */
   const silent = useRef(new Set<string>())
   // Ready by the time the place to resume from is known.
   useEffect(() => { if (!desktopBridge()) void import('mediabunny').catch(() => { /* Opening the file asks again. */ }) }, [])
@@ -229,8 +232,12 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
       const measured = opened.measure()
       measured.catch(() => { /* Reported below, unless the sound is the better reason. */ })
       let sound = null, heard = wanted[0]
-      for (const audio of wanted) { sound = await planAudio(audio.track); if (sound) { heard = audio; break } }
+      // Another source may well have the right language, so the wrong one waits until someone asks again.
+      const others = silent.current.has(url) ? audios.filter(audio => !audio.kind && !wanted.includes(audio)) : []
+      for (const audio of [...wanted, ...others]) { sound = await planAudio(audio.track); if (sound) { heard = audio; break } }
+      if (playback.cancelled()) return
       if (wanted.length && !sound) {
+        silent.current.add(url)
         const id = await wanted[0].track.getCodec() ?? String(await wanted[0].track.getInternalCodecId())
         throw new SourceProblem(`This browser can't decode the sound in this video (${soundNames[id] ?? id}).`)
       }
@@ -239,6 +246,7 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
       let position: number
       try { ({ position } = playback.opened({ offset: 0, live: false, anywhere: false, duration, hasVideo: Boolean(track), ...audioState(opened, heard?.id ?? null) })) }
       catch (error) { fail((error as Error).message); return }
+      if (others.includes(heard)) playback.update({ warning: "This browser can't play the usual sound of this video, so this is another language." })
       memory.played = true
       let failure: SourceProblem | undefined
       const media = await repackage({
@@ -267,11 +275,11 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
           if (failure) return false
           const request = ++choice, before = heard
           const next = rankAudio(audios, id, language)[0]
-          if (next.id === before?.id) { playback.update({ selectedAudioTrackId: next.id }); return true }
-          playback.update({ selectedAudioTrackId: next.id, warning: null, refusedAudioTrackId: null })
+          if (next.id === before?.id) { playback.update({ selectedAudioTrackId: next.id, refusedAudioTrackId: undefined }); return true }
+          playback.update({ selectedAudioTrackId: next.id, refusedAudioTrackId: null })
           void planAudio(next.track).then(plan => {
             if (request !== choice || playback.cancelled()) return
-            if (plan) { heard = next; media.setAudio(plan) }
+            if (plan) { heard = next; media.setAudio(plan); playback.update({ warning: null, refusedAudioTrackId: undefined }) }
             else playback.update({ selectedAudioTrackId: before?.id ?? null, refusedAudioTrackId: next.id })
           })
           return true

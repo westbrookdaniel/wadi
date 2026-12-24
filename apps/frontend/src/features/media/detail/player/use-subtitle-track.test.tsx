@@ -30,6 +30,24 @@ it('says when a file cannot be read or has no words in it', async () => {
     view.unmount()
   }
 })
+it('gives up on a file that is far too large, or never comes, and hangs up', async () => {
+  let sent = 0
+  const signals: AbortSignal[] = []
+  vi.stubGlobal('fetch', vi.fn((url: string, { signal }: { signal: AbortSignal }) => {
+    signals.push(signal)
+    if (url === 'endless') return Promise.resolve(new Response(new ReadableStream({ pull(out) { sent += 2 ** 20; out.enqueue(new Uint8Array(2 ** 20)) } })))
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))))
+  }))
+  const endless = renderHook(() => useSubtitleTrack({ url: 'endless' }))
+  await waitFor(() => expect(endless.result.current.failed).toBe(true))
+  expect(sent).toBeLessThan(14 * 2 ** 20); expect(signals[0].aborted).toBe(true)
+  endless.unmount()
+  vi.useFakeTimers()
+  const silent = renderHook(() => useSubtitleTrack({ url: 'silent' }))
+  await act(() => vi.advanceTimersByTimeAsync(19_000)); expect(silent.result.current.failed).toBe(false)
+  await act(() => vi.advanceTimersByTimeAsync(2000)); expect(silent.result.current.failed).toBe(true)
+  silent.unmount(); vi.useRealTimers()
+})
 it('keeps reading subtitles that are still arriving from the video, without an error while there are none', async () => {
   vi.useFakeTimers()
   const answers = ['WEBVTT\n\n', 'WEBVTT\n\n00:01.000 --> 00:02.000\nOne\n', 'WEBVTT\n\n00:01.000 --> 00:02.000\nOne\n\n00:03.000 --> 00:04.000\nTwo\n']

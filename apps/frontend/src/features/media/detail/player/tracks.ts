@@ -59,9 +59,11 @@ export function subtitleTracks(inFile: PlayerState['subtitleTracks'], withSource
   const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
   const add = (info: SubtitleInfo, from: string) => {
     const url = text(info.url)
-    if (!url || urls.has(url)) return
+    if (!/^https?:/i.test(url) || urls.has(url)) return
     urls.add(url)
-    let id = text(info.id) || `link-${shortHash(url)}`
+    // Some addons use the link itself, which can be private and is saved with the choice.
+    let id = text(info.id)
+    if (!id || id.includes('://')) id = `link-${shortHash(url)}`
     // Two addons can use the same id for different files.
     if (ids.has(id)) id = `${id}-${shortHash(url)}`
     ids.add(id)
@@ -108,8 +110,8 @@ export function chooseSubtitle({ tracks, failed, loading, current, picked, saved
   if (picked ? picked.id === null : !enabled || saved?.id === null) return none
   const usable = tracks.filter(track => !failed.includes(track.id))
   const exact = choice?.id ? usable.find(track => track.id === choice.id) : undefined
-  // Ids are often only a position in a list, so the language has to agree too.
-  if (exact && normalizeLanguage(exact.language) === normalizeLanguage(choice?.language ?? '')) return { id: exact.id, missing: null }
+  // Ids are often only a position in a list, so the language and kind have to agree too.
+  if (exact && normalizeLanguage(exact.language) === normalizeLanguage(choice?.language ?? '') && exact.kind === (choice?.kind ?? exact.kind)) return { id: exact.id, missing: null }
   if (loading && choice?.id && !choice.id.startsWith('file-') && !failed.includes(choice.id)) return none
   const spoken = audio && normalizeLanguage(audio), wanted: Array<[language: string, kind?: SubtitleKind]> = []
   if (choice?.language && normalizeLanguage(choice.language) !== 'und') wanted.push([choice.language, choice.kind])

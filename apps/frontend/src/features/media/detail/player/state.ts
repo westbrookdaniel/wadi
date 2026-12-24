@@ -29,7 +29,7 @@ export type PlayerState = {
     kind?: 'commentary' | 'description'
   }>
   selectedAudioTrackId: string | null
-  /** Someone asked for this one and it can't be played here, so the one before plays on. */
+  /** Someone asked for this one and it can't be played here, so the one before plays on. Null while a new one is being tried. */
   refusedAudioTrackId?: string | null
   /** Playback has run out of loaded video and is waiting for more. */
   buffering?: boolean

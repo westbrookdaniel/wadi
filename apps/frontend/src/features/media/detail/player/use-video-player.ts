@@ -137,7 +137,7 @@ export function useVideoPlayer({ open, videoRef, source, sourceKey = source, sav
       restart()
       return true
     }
-    update({ sourceUrl: source, status: 'loading', error: null, hasFrame: false, buffering: false, reconnecting: false, playing: playing.current, currentTime: position.current, ...(sourceChanged ? { duration: 0, hasVideo: false, hasAudio: false, audioTracks: [], selectedAudioTrackId: null, subtitleTracks: [], live: false } : {}) })
+    update({ sourceUrl: source, status: 'loading', error: null, hasFrame: false, buffering: false, reconnecting: false, playing: playing.current, currentTime: position.current, ...(sourceChanged ? { duration: 0, hasVideo: false, hasAudio: false, audioTracks: [], selectedAudioTrackId: null, refusedAudioTrackId: undefined, subtitleTracks: [], live: false } : {}) })
     const sync = () => {
       if (!playable) return
       // Until the start position is reached, the clock belongs to the lead-in before it.
