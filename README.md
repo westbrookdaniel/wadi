@@ -88,4 +88,4 @@ See the [development guide](docs/development.md) for check commands and the [man
 
 ## License
 
-Wadi is licensed under the [MIT License](LICENSE). Third-party dependencies, including bundled FFmpeg builds, retain their own licenses and notices.
+Wadi is licensed under the [MIT License](LICENSE). Third-party dependencies, including bundled FFmpeg builds, retain their own licenses and notices. Those of the web player are in [third-party-notices.txt](apps/frontend/public/third-party-notices.txt).

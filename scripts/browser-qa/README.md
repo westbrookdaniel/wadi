@@ -25,7 +25,7 @@ Use desktop (1280×800) and mobile (390×844) viewports. Capture screenshots of 
 6. Set watch delay to 2000ms, open playback and immediately Back. `/qa/state` must show no new zero-progress write. Page/controls remain navigable while loading.
 7. Sign-out or clear `wadi.auth.token` and visit `/login`; submit a synthetic valid email/password. Fixture returns 429: the visible message contains retry time, the form stays usable, and no retry storm occurs. This is presentation coverage only; application throttle/hash-order assertions are in `server/auth-throttle.test.js`.
 
-Report exact source revision, assertions/pass/fail, screenshots, console errors (CSP-blocked Cast bootstrap is expected), and any untested paths. Never claim Electron/live-provider/cross-physical-device acceptance from this harness.
+Report exact source revision, assertions/pass/fail, screenshots, console errors, and any untested paths. Never claim Electron/live-provider/cross-physical-device acceptance from this harness.
 
 ## Focused follow-up to the d3b6866 browser findings
 

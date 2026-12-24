@@ -36,7 +36,9 @@ A browser that wants a press before it plays sound shows the first frame with Pl
 
 Desktop and web behave the same. What is already loaded plays on while Wadi reconnects, and "Connection lost. Reconnecting…" shows when it runs out. After 15 seconds without an answer Wadi opens the source again at the same position, at most twice a minute, and then the source counts as failed. Without any network the screen says "You're offline" and playback carries on by itself once it is back. A paused video keeps its picture, and its source is opened again on Play or a seek.
 
-A source whose sound can't be played counts as failed, so recovery moves on instead of playing a silent film.
+A source whose sound can't be played counts as failed, so recovery moves on instead of playing a silent film. A web browser can't tell that apart from a film that never had sound. Choosing such a source again, or **Try again**, plays it with a note that it has no sound.
+
+Once a source has failed in the web player and nothing takes its place, Wadi closes its connections. While a file is repackaged it uses at most two at a time.
 
 ## Next episodes and learning
 

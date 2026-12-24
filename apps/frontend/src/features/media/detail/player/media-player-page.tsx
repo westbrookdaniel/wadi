@@ -1,6 +1,7 @@
 import { SourceList } from '../source-list'
 import { useSourcePick } from '../use-source-pick'
 import { useStreams, prefetchStreams } from '../use-streams'
+import { useSystemSubtitles } from './use-system-subtitles'
 import { useSubtitleTrack } from './use-subtitle-track'
 import { CopyStreamLink } from './copy-stream-link'
 import { formatTimestamp } from './format-timestamp'
@@ -431,6 +432,7 @@ export function MediaPlayerPage({
 
   const { cues: subtitleCues, error: subtitleDebugError } = useSubtitleTrack(activeSubtitleTrack?.url, activeSubtitleTrack?.growing)
 
+  useSystemSubtitles(videoRef, subtitleCues, playbackState.subtitleDelay)
   const subtitleText = useMemo(() => {
     if (!playbackState.selectedSubtitleId || !subtitleCues.length) {
       return ""

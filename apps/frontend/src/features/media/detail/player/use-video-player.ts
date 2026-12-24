@@ -122,6 +122,9 @@ export function useVideoPlayer({ open, videoRef, source, sourceKey = source, sav
     let launchPosition = position.current, offset = position.current, duration = 0, lastCommit = 0
     const fail = (reason: string) => {
       if (cancelled) return
+      // Whatever is still loaded would play on behind the failure. The next Play or seek opens the source again.
+      playable = false; engine.current = null; session.current = null
+      video.pause()
       // Without a connection every source fails, so say that instead of blaming this one.
       update({ status: 'error', error: navigator.onLine ? reason : OFFLINE, playing: false, buffering: false, reconnecting: false })
     }

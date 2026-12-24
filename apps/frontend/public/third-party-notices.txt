@@ -1,0 +1,14 @@
+Wadi's web player uses these open source packages. Their code is unchanged.
+
+mediabunny 1.56.0
+@mediabunny/ac3 1.56.0
+@mediabunny/dts 1.56.0
+  Copyright (c) 2026-present, Vanilagy and contributors
+  Mozilla Public License 2.0: https://www.mozilla.org/MPL/2.0/
+  Source code: https://github.com/Vanilagy/mediabunny
+
+FFmpeg
+  @mediabunny/ac3 and @mediabunny/dts contain parts of FFmpeg's libavcodec and libavutil, compiled to WebAssembly.
+  GNU Lesser General Public License 2.1 or later: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+  Source code: https://ffmpeg.org and https://github.com/FFmpeg/FFmpeg
+  How they are built: https://github.com/Vanilagy/mediabunny/tree/main/packages/ac3 and https://github.com/Vanilagy/mediabunny/tree/main/packages/dts

@@ -88,7 +88,9 @@ export async function repackage({ video, track: pictureTrack, start: fileStart, 
   /** Where the element is on its way to. With nothing loaded there yet, Safari can call the jump done and stand at the start instead. */
   let aim: number | null = null
   const moved = () => { if (aim !== null && (Math.abs(video.currentTime - aim) < 1 ? !video.seeking : video.currentTime > 0)) aim = null }
-  for (const event of ['seeking', 'seeked']) video.addEventListener(event, moved)
+  // It does not always tell of the jump it makes in the end, but the clock runs on from there.
+  const moves = ['seeking', 'seeked', 'timeupdate']
+  for (const event of moves) video.addEventListener(event, moved)
   const here = () => aim ?? video.currentTime
   const ahead = () => {
     const now = here()
@@ -261,11 +263,11 @@ export async function repackage({ video, track: pictureTrack, start: fileStart, 
   go(position)
   return {
     ahead,
-    /** Seconds until the video carries on, when it stands at a short hole and what follows is here already. */
-    gap() {
-      const now = video.currentTime
+    /** Where the video carries on, when it stands at a short hole and what follows is here already. Otherwise 0. */
+    resumesAt() {
+      const now = here()
       if (ahead() > .1) return 0
-      for (let i = 0; i < video.buffered.length; i++) { const next = video.buffered.start(i) - now; if (next > 0) return next < 5 ? next + .01 : 0 }
+      for (let i = 0; i < video.buffered.length; i++) { const next = video.buffered.start(i); if (next > now) return next - now < 5 ? next + .01 : 0 }
       return 0
     },
     /** Nothing is on its way for the place where the video stands. Browsers may empty a buffer by themselves, iPhones above all. */
@@ -277,7 +279,7 @@ export async function repackage({ video, track: pictureTrack, start: fileStart, 
       listen(here() + shift)
       return true
     },
-    close() { closed = true; for (const event of ['seeking', 'seeked']) video.removeEventListener(event, moved) },
+    close() { closed = true; for (const event of moves) video.removeEventListener(event, moved) },
   }
 }
 

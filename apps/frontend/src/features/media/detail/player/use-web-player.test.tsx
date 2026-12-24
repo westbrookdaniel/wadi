@@ -21,7 +21,7 @@ beforeEach(() => {
   mocks.picture = 'video/mp4'; mocks.stuck = false; mocks.plan.mockImplementation(async (track: unknown) => ({ track, type: 'audio/mp4' }))
   mocks.repackage.mockImplementation(async (options: { video: HTMLVideoElement; position: number; onFailed: (problem: unknown) => void }) => {
     options.video.src = 'blob:here'; options.video.currentTime = options.position; mocks.fail = options.onFailed
-    return { ahead: () => 0, gap: () => 0, stuck: () => mocks.stuck, seek: mocks.seek, setAudio: mocks.setAudio, close: () => {} }
+    return { ahead: () => 0, resumesAt: () => 0, stuck: () => mocks.stuck, seek: mocks.seek, setAudio: mocks.setAudio, close: () => {} }
   })
 })
 afterEach(() => { video.restore(); vi.useRealTimers(); vi.clearAllMocks(); useDeviceStore.setState({ detectPlaceholderClips: true }) })
@@ -61,7 +61,9 @@ it('counts a film as not playing when the browser leaves its sound out, and play
   act(() => { player.element.currentTime = 600 }); expect(player.state().status).toBe('ready')
   video.played(player.element, 3); act(() => { player.element.currentTime = 603 }); expect(player.state().status).toBe('ready')
   video.played(player.element, 5); act(() => { player.element.currentTime = 605 })
-  expect(player.state()).toMatchObject({ status: 'error', error: 'This video has no sound this browser can play.' })
+  expect(player.state()).toMatchObject({ status: 'error', error: 'This video has no sound this browser can play.', playing: false }); expect(player.element.paused).toBe(true)
+  // Nothing holds on to the provider behind the failure.
+  await waitFor(() => expect(player.element.src).toBe(''), { timeout: 2000 })
   act(() => player.result.current.retry()); await player.ready()
   video.played(player.element, 5); act(() => { player.element.currentTime = 610 })
   expect(player.state()).toMatchObject({ status: 'ready', playing: true, warning: 'This video has no sound this browser can play.' })
@@ -176,6 +178,10 @@ it('recognises a provider’s notice by its length, unless that is turned off', 
   video.restore(); video = fakeVideo({ duration: 8 }); mocks.open.mockResolvedValue('closed')
   const providerStream = { name: 'Synthetic', description: '4 GB' }
   const player = open(undefined, { providerStream }); await waitFor(() => expect(player.state().error).toMatch(/provider notice/)); player.unmount()
+  // The same notice in a file that has to be repackaged.
+  mocks.open.mockResolvedValue(file([sound('1', 'eng')], { measure: async () => ({ duration: 8, start: 0 }) }))
+  const repackaged = open(undefined, { providerStream }); await waitFor(() => expect(repackaged.state().error).toMatch(/provider notice/)); repackaged.unmount()
+  mocks.open.mockResolvedValue('closed')
   useDeviceStore.setState({ detectPlaceholderClips: false })
   const allowed = open(undefined, { providerStream }); await allowed.ready(); allowed.unmount()
 })

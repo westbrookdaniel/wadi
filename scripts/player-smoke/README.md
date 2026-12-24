@@ -26,7 +26,7 @@ A subsequent native reload exposed initial source arrival clearing an already re
 
 ## Formats and faults in the web player
 
-`web-formats.mjs` plays generated clips through a built web bundle in headless Chromium or WebKit. They come from a loopback host standing in for a provider: on another origin, with or without permission for web pages and byte ranges, and able to drop, stall or go away. It covers containers, codecs, several sound tracks, a film whose sound cannot be played, seeks, a long film read a little at a time, lost and stalled connections, and being offline. It runs by hand and takes about a minute for each browser; CI runs only the smoke above.
+`web-formats.mjs` plays generated clips through a built web bundle in headless Chromium or WebKit. They come from a loopback host standing in for a provider: on another origin, with or without permission for web pages and byte ranges, and able to drop, stall or go away. It covers containers, codecs, several sound tracks, a film whose sound cannot be played, seeks, a long film read a little at a time, a buffer that is full, quick jumps, quiet and missing sound, lost and stalled connections, and being offline. It runs by hand and takes about a minute for each browser; CI runs only the smoke above.
 
 ```
 bash scripts/player-smoke/web-clips.sh /absolute/empty-folder

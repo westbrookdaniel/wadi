@@ -53,11 +53,25 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
     let engine: Partial<Engine> = {}, file: OpenFile | undefined, watch: ReturnType<typeof setInterval> | undefined
     const stop = new AbortController()
     const cleanups: Array<() => void> = [() => stop.abort()]
+    const close = () => {
+      clearInterval(watch)
+      for (const cleanup of cleanups.splice(0)) cleanup()
+      file?.close()
+    }
+    let over = false
+    const fail = (reason: string) => {
+      if (over || playback.cancelled()) return
+      over = true
+      playback.fail(reason)
+      // Behind a failure screen nothing may keep the provider busy. The next source keeps the last picture until it has its own, so leave a moment to copy that.
+      const timer = setTimeout(() => { close(); video.removeAttribute('src'); video.load() }, 1000)
+      cleanups.push(() => clearTimeout(timer))
+    }
     /** The connection is gone. A paused video stays as it is until someone wants more of it. */
     const lost = (reason: string) => {
       if (playback.cancelled() || playback.rest()) return
       // Trying again offline only puts off saying so.
-      if (!navigator.onLine || !playback.recover()) playback.fail(reason)
+      if (!navigator.onLine || !playback.recover()) fail(reason)
     }
 
     /** Hands the link to the browser. Without `known`, the element itself is the only one who can say what is inside. */
@@ -81,10 +95,10 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
             return
           }
           if (memory.played && code !== MediaError.MEDIA_ERR_DECODE) again()
-          else if (code === MediaError.MEDIA_ERR_NETWORK) playback.fail(NO_CONNECTION)
-          else if (!code || code === MediaError.MEDIA_ERR_DECODE || unreadable(video, url, provider.current?.behaviorHints && String((provider.current.behaviorHints as { filename?: unknown }).filename ?? ''))) playback.fail(code || !video.videoWidth ? UNDECODED : NO_CONNECTION)
-          else if (url.startsWith('http:') && location.protocol === 'https:') playback.fail('The browser blocked this link because it is not secure.')
-          else playback.fail('The provider could not be reached, or did not send a video this browser can decode.')
+          else if (code === MediaError.MEDIA_ERR_NETWORK) fail(NO_CONNECTION)
+          else if (!code || code === MediaError.MEDIA_ERR_DECODE || unreadable(video, url, provider.current?.behaviorHints && String((provider.current.behaviorHints as { filename?: unknown }).filename ?? ''))) fail(code || !video.videoWidth ? UNDECODED : NO_CONNECTION)
+          else if (url.startsWith('http:') && location.protocol === 'https:') fail('The browser blocked this link because it is not secure.')
+          else fail('The provider could not be reached, or did not send a video this browser can decode.')
         },
         tick: () => {
           memory.played = true
@@ -97,7 +111,7 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
           // Nobody wants a silent film, so this counts as not playing at all.
           if (known) playback.tryThorough()
           else if (silent.current.has(url)) playback.update({ warning: NO_SOUND })
-          else { silent.current.add(url); playback.fail(NO_SOUND) }
+          else { silent.current.add(url); fail(NO_SOUND) }
         },
         // Asking for the only sound there is changes nothing.
         setAudio: id => Boolean(known) && (id === null || id === known?.audioId),
@@ -111,7 +125,7 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
             : { offset: 0, live, anywhere: !live, duration: live ? 0 : video.duration, hasVideo: true, hasAudio: true, audioTracks: [], selectedAudioTrackId: null })
           if (position && !live) video.currentTime = Math.min(position, Math.max(0, video.duration - 3))
           playback.ready()
-        } catch (error) { playback.fail((error as Error).message) }
+        } catch (error) { fail((error as Error).message) }
       }
       watch = setInterval(() => {
         const moment = `${video.currentTime} ${video.buffered.length && video.buffered.end(video.buffered.length - 1)}`
@@ -148,17 +162,17 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
         try {
           playback.opened({ offset: 0, live: details.live, anywhere: !details.live, duration: details.live ? 0 : details.totalduration, hasVideo: true, hasAudio: true, ...tracks() })
           playback.ready()
-        } catch (error) { playback.fail((error as Error).message) }
+        } catch (error) { fail((error as Error).message) }
       })
       hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, () => { if (opened) playback.update(tracks()) })
       hls.on(Hls.Events.ERROR, (_event, { fatal, type, response }) => {
         if (!fatal || playback.cancelled()) return
         if (type === Hls.ErrorTypes.MEDIA_ERROR && !repaired) { repaired = true; hls.recoverMediaError(); return }
-        if (type !== Hls.ErrorTypes.NETWORK_ERROR) { playback.fail(UNDECODED); return }
+        if (type !== Hls.ErrorTypes.NETWORK_ERROR) { fail(UNDECODED); return }
         // Not even an answer means the provider keeps web pages out, which the browser's own player does not mind.
         if (!opened && !response?.code && native) { hls.destroy(); nativePlaylist(); return }
         if (opened) lost(NO_CONNECTION)
-        else playback.fail(response?.code ? `The provider returned an error (HTTP ${response.code}).` : 'The provider could not be reached.')
+        else fail(response?.code ? `The provider returned an error (HTTP ${response.code}).` : 'The provider could not be reached.')
       })
       hls.loadSource(url)
       hls.attachMedia(video)
@@ -220,7 +234,9 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
       }
       const { start, duration } = await measured
       if (playback.cancelled()) return
-      const { position } = playback.opened({ offset: 0, live: false, anywhere: false, duration, hasVideo: Boolean(track), ...audioState(opened, heard?.id ?? null) })
+      let position: number
+      try { ({ position } = playback.opened({ offset: 0, live: false, anywhere: false, duration, hasVideo: Boolean(track), ...audioState(opened, heard?.id ?? null) })) }
+      catch (error) { fail((error as Error).message); return }
       memory.played = true
       let failure: SourceProblem | undefined
       const media = await repackage({
@@ -233,8 +249,8 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
       let hole = 0, stuck = 0
       watch = setInterval(() => {
         // Some files have a moment without sound or picture, and browsers wait at one forever.
-        hole = video.readyState < 3 && media.gap() ? hole + 1 : 0
-        if (hole >= 3) { hole = 0; video.currentTime += media.gap() }
+        hole = video.readyState < 3 && media.resumesAt() ? hole + 1 : 0
+        if (hole >= 3) { hole = 0; video.currentTime = media.resumesAt() }
         stuck = media.stuck() ? stuck + 1 : 0
         if (stuck >= 8) { clearInterval(watch); lost(UNDECODED); return }
         if (!failure || media.ahead() > .5 && playback.playing()) return
@@ -243,7 +259,7 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
       }, 250)
       let choice = 0
       engine = {
-        broken: () => { if (!playback.recover()) playback.fail(UNDECODED) },
+        broken: () => { if (!playback.recover()) fail(UNDECODED) },
         seek: seconds => { if (failure) return false; media.seek(seconds); return true },
         setAudio: (id, language) => {
           if (failure) return false
@@ -263,18 +279,14 @@ export function useWebPlayer(options: Omit<Parameters<typeof useVideoPlayer>[0],
     }
     void run().catch((error: unknown) => {
       if (playback.cancelled()) return
-      playback.fail(readProblem(error).message)
+      fail(readProblem(error).message)
     })
     return {
       broken: () => engine.broken?.(),
       tick: () => engine.tick?.(),
       seek: seconds => engine.seek?.(seconds) ?? false,
       setAudio: (id, language) => engine.setAudio?.(id, language) ?? false,
-      close: () => {
-        clearInterval(watch)
-        for (const cleanup of cleanups) cleanup()
-        file?.close()
-      },
+      close,
     }
   }, [source])
   return useVideoPlayer({ ...options, open })
