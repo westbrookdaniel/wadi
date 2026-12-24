@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { ToastProvider } from '@/components/ui/toast'
 import { StreamPlaybackPage } from '../stream-playback-page'
 import { useAppStore } from '@/store/app-store'
 import type { DesktopBridge } from '@/lib/desktop'
@@ -59,7 +60,7 @@ beforeEach(() => {
 afterEach(() => { delete window.wadiDesktop; vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear(); useAppStore.setState({ activeProfileId: null }) })
 function showPlayer() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
-  const view = render(<QueryClientProvider client={client}><StreamPlaybackPage media={{ id: 'selector-film', type: 'movie', name: 'Selector film', raw: {} }} target={{ mediaType: 'movie', mediaId: 'selector-film', videoId: null }} stream={{ url: 'https://example.invalid/film.mkv', subtitles: [{ id: 'en', lang: 'eng', url: 'https://example.invalid/english.srt' }, { id: 'fr', lang: 'fra', url: 'https://example.invalid/french.srt' }, { id: 'en-alt', lang: 'eng', url: 'https://example.invalid/english-alt.srt' }] }} onBack={() => {}} /></QueryClientProvider>)
+  const view = render(<QueryClientProvider client={client}><ToastProvider><StreamPlaybackPage media={{ id: 'selector-film', type: 'movie', name: 'Selector film', raw: {} }} target={{ mediaType: 'movie', mediaId: 'selector-film', videoId: null }} stream={{ url: 'https://example.invalid/film.mkv', subtitles: [{ id: 'en', lang: 'eng', url: 'https://example.invalid/english.srt' }, { id: 'fr', lang: 'fra', url: 'https://example.invalid/french.srt' }, { id: 'en-alt', lang: 'eng', url: 'https://example.invalid/english-alt.srt' }] }} onBack={() => {}} /></ToastProvider></QueryClientProvider>)
   return { refreshSubtitleOptions() { client.setQueriesData({ queryKey: ['subtitles'] }, [{ id: 'addon-fr', lang: 'fra', url: 'https://example.invalid/french-addon.srt', addon_id: 'synthetic-addon' }]) }, close() { view.unmount(); client.clear() } }
 }
 function pointerClick(element: Element) { fireEvent.pointerDown(element); fireEvent.pointerUp(element); fireEvent.click(element) }
@@ -163,3 +164,23 @@ it('shows one panel at a time beside the video', async () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Sources' })).not.toBeInTheDocument())
   } finally { view.close() }
 })
+
+it('says when another source only has the language as pictures, and goes back to the old subtitles', async () => {
+  const answer = mocks.request.getMockImplementation()!, start = window.wadiDesktop!.media
+  mocks.request.mockImplementation(async (url: string) => url === '/api/addons' ? { items: [{ id: 'provider', manifest: { name: 'Provider', resources: ['stream'], types: ['movie'] } }] }
+    : url.includes('/streams/') ? { responses: [{ addon_id: 'provider', response: { streams: [{ url: 'https://example.invalid/other.mkv', title: 'Film 2024 1080p English\n💬 Italian', subtitles: [{ id: 'en', lang: 'eng', url: 'https://example.invalid/english.srt' }] }] } }] } : answer(url))
+  window.wadiDesktop!.media = async (action, payload) => {
+    const session = await start(action, payload)
+    return action === 'start' && mocks.starts.length > 1 ? { ...session as object, subtitles: [{ id: 'p', label: '', language: 'ita', forced: false, text: false, url: null }] } : session
+  }
+  const view = showPlayer()
+  try {
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled())
+    const dialog = await openPanel()
+    await act(async () => pointerClick(dialog.getByRole('button', { name: /^English/ })))
+    await screen.findByText('ENGLISH QA CAPTION')
+    await act(async () => pointerClick(await dialog.findByRole('button', { name: 'Italian, 1080p' })))
+    await screen.findByText("The Italian subtitles in that source are pictures, which can't be shown here", undefined, { timeout: 5000 })
+    await screen.findByText('ENGLISH QA CAPTION')
+  } finally { view.close() }
+}, 15_000)

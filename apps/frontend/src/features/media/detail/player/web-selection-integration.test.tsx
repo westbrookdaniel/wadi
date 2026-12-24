@@ -165,3 +165,65 @@ it('says when a source turns out not to have the language, and keeps what was on
   await screen.findByText('ENGLISH')
   view.close()
 })
+
+/** Asks for Italian subtitles from the second source, with English ones on. */
+async function askItalian(more: object = {}, others: object[] = []) {
+  const answer = mocks.request.getMockImplementation()!, three = 'https://example.test/three.mkv'
+  mocks.request.mockImplementation(async (path: string) => path.includes('/streams/') ? { responses: [{ addon_id: 'provider', response: { streams: [streams[0], { url: three, title: 'Film 2024 1080p English\n💬 Italian\n5 GB', subtitles, ...more }, ...others] } }] } : answer(path))
+  const view = await show(), { panel, show: open } = await tracks(), list = await open('Subtitles')
+  await press(list.getByRole('button', { name: /^English/ })); await screen.findByText('ENGLISH')
+  const row = await panel.findByRole('button', { name: 'Italian, 1080p, 5.0 GB' })
+  return { view, three, ask: () => press(row) }
+}
+const savedSubtitles = () => JSON.parse(localStorage.getItem('wadi.playback.web-tracks.subtitles.movie.film')!) as { language: string }
+
+it('brings back the old subtitles when the other source fails and the first one takes over again', async () => {
+  const { view, three, ask } = await askItalian(), open = mocks.open.getMockImplementation()!
+  mocks.open.mockImplementation(async (url: string) => { if (url === three) throw new Error('gone'); return open(url) })
+  await ask()
+  await waitFor(() => expect(mocks.open).toHaveBeenCalledWith(three, expect.anything()))
+  await waitFor(() => expect(mocks.open).toHaveBeenLastCalledWith(streams[0].url, expect.anything()), { timeout: 4000 })
+  await screen.findByText('ENGLISH', undefined, { timeout: 5000 })
+  expect(savedSubtitles().language).toBe('eng'); expect(screen.queryByText(/^No Italian/)).toBeNull()
+  view.close()
+}, 15_000)
+
+it('does not take signs in a language for its subtitles', async () => {
+  const { view, ask } = await askItalian({ subtitles: [...subtitles, { id: 'ita', lang: 'ita', label: 'Signs', url: 'https://example.test/ita.srt' }] })
+  await ask()
+  await screen.findByText('No Italian subtitles found in that source', undefined, { timeout: 5000 })
+  await screen.findByText('ENGLISH')
+  view.close()
+}, 15_000)
+
+it('keeps the old choice when someone leaves before the language turned up', async () => {
+  const { view, three, ask } = await askItalian()
+  await ask()
+  await waitFor(() => expect(mocks.open).toHaveBeenLastCalledWith(three, expect.anything()))
+  expect(savedSubtitles().language).toBe('it')
+  view.close()
+  expect(savedSubtitles().language).toBe('eng')
+})
+
+it('goes back past every language that was asked for and not found', async () => {
+  const { view, three, ask } = await askItalian({}, [{ ...streams[1], title: 'Film 2024 720p English\n💬 German\n2 GB' }])
+  await ask()
+  await waitFor(() => expect(mocks.open).toHaveBeenLastCalledWith(three, expect.anything()))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled())
+  const { panel, show: open } = await tracks(); await open('Subtitles')
+  await press(await panel.findByRole('button', { name: 'German, 720p, 2.0 GB' }))
+  await screen.findByText('No German subtitles found in that source', undefined, { timeout: 5000 })
+  await screen.findByText('ENGLISH'); expect(savedSubtitles().language).toBe('eng')
+  view.close()
+}, 15_000)
+
+it('keeps something picked during the check', async () => {
+  const { view, three, ask } = await askItalian()
+  await ask()
+  await waitFor(() => expect(mocks.open).toHaveBeenLastCalledWith(three, expect.anything()))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled())
+  await press((await (await tracks()).show('Subtitles')).getByRole('button', { name: /^French/ })); await screen.findByText('FRENCH')
+  await act(() => new Promise(resolve => setTimeout(resolve, 3300)))
+  expect(screen.getByText('FRENCH')).toBeInTheDocument(); expect(screen.queryByText(/^No Italian/)).toBeNull()
+  view.close(); expect(savedSubtitles().language).toBe('fra')
+}, 15_000)
