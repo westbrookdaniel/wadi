@@ -96,6 +96,18 @@ export function useSubtitles({ target, stream, state, ready, audio, addons, pref
       saveSubtitleChoice(target, value)
       onChange({ subtitlesEnabled: Boolean(track), ...(track && track.language !== 'und' ? { preferredSubtitleLanguage: track.language } : {}) })
     },
+    /** The language asked for when no track was picked, as for another source. */
+    wanting: own.now && own.choice?.id === '' ? own.choice.language : null,
+    /** Asks for a language that isn't in this file, and returns the way back. */
+    want(choice: SubtitleChoice) {
+      const before = own.choice, set = (next: SubtitleChoice | undefined, now: boolean) => {
+        setOwn({ owner, choice: next, now })
+        if (next) saveSubtitleChoice(target, next)
+        else clearSubtitleChoice(target)
+      }
+      set(choice, true)
+      return () => set(before, own.now)
+    },
     move(seconds: number) {
       if (!syncKey) return
       const usual = preferences.subtitleDelay

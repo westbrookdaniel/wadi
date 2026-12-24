@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle, ReturnFocusDialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { SettingsSelect } from '@/components/ui/settings-select'
+import { notALogin } from '@/lib/passwords'
 import { useAppStore } from '@/store/app-store'
 import { ActionButton, LoadError, Section, Setting, SettingsLoading, Switch } from './controls'
 import { useDialogFor } from './settings-target'
@@ -60,10 +61,10 @@ function ConnectDialog({ connections, onCreated, onClose }: { connections: Conne
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not create the key.') }
     finally { setBusy(false) }
   }
-  const link = (label: string, value: string) => <label className="grid gap-1.5 font-medium">{label}<Input readOnly value={value} onFocus={event => event.currentTarget.select()} /></label>
+  const link = (label: string, value: string) => <label className="grid gap-1.5 font-medium">{label}<Input {...notALogin} readOnly value={value} onFocus={event => event.currentTarget.select()} /></label>
   if (key !== null) return <Dialog open onOpenChange={open => { if (!open) onClose() }}><ReturnFocusDialogContent>
     <DialogHeader><DialogTitle>Copy your API key</DialogTitle><DialogDescription>This key is shown only once. Store it securely: anyone with it can use the permissions you selected.</DialogDescription></DialogHeader>
-    <textarea aria-label="New API key" readOnly value={key} className="w-full rounded-lg border border-input bg-background p-3 font-mono text-sm" onFocus={event => event.currentTarget.select()} />
+    <textarea {...notALogin} aria-label="New API key" readOnly value={key} className="w-full rounded-lg border border-input bg-background p-3 font-mono text-sm" onFocus={event => event.currentTarget.select()} />
     <Button onClick={onClose}>Done</Button>
   </ReturnFocusDialogContent></Dialog>
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose() }}><ReturnFocusDialogContent className="gap-6 sm:max-w-lg">
@@ -71,7 +72,7 @@ function ConnectDialog({ connections, onCreated, onClose }: { connections: Conne
     <Setting id="mcp-url" className="grid gap-1.5">{link('MCP server URL', connections.mcp_url)}<p className="text-muted-foreground">Add this to an app that supports MCP. Your browser opens Wadi so you can sign in, choose a profile and approve access. It ends after 90 days.</p></Setting>
     <Setting id="api-key" className="border-t border-border pt-5"><form className="grid gap-4" onSubmit={event => { event.preventDefault(); void create() }}>
       <h3 className="text-base font-semibold">Create an API key</h3>
-      <label className="grid gap-1.5 font-medium">Key name<Input required maxLength={100} value={name} onChange={event => setName(event.target.value)} placeholder="My automation" /></label>
+      <label className="grid gap-1.5 font-medium">Key name<Input {...notALogin} required maxLength={100} value={name} onChange={event => setName(event.target.value)} placeholder="My automation" /></label>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="grid content-start gap-1.5 font-medium">Profile<SettingsSelect aria-label="API key profile" value={profile} onValueChange={setProfile} required><option value="" disabled>Choose a profile</option>{profiles.data?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</SettingsSelect></label>
         <label className="grid content-start gap-1.5 font-medium">Ends after<SettingsSelect aria-label="API key expiry" value={days} onValueChange={setDays}><option value="30">30 days</option><option value="90">90 days</option><option value="365">1 year</option></SettingsSelect></label>

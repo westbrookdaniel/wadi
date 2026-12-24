@@ -8,7 +8,7 @@ import { stringValue } from '@/lib/utils'
 
 import { titleFacts } from './title-facts'
 
-/** A film or show: what it is over its artwork, its episodes or sources beside that, and the rest further down. */
+/** A film or show: what it is over its artwork, the rest under that, and its episodes or sources beside all of it. */
 export function TitlePage({ media, detailsLoading = false, actions, side, sideLabel, below, onBack }: {
   media: MediaPreview
   /** Only the opened card is known so far. */
@@ -41,8 +41,8 @@ export function TitlePage({ media, detailsLoading = false, actions, side, sideLa
           </div>
         </div>
         <aside className="title-side" aria-label={sideLabel}>{side}</aside>
+        {below}
       </div>
-      {below}
     </div>
   )
 }

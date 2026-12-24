@@ -21,7 +21,7 @@ export function BootShell() {
 
 /**
  * Runs before the first paint: applies the saved theme, and shows the frame when a session and
- * profile are saved. It reads only whether they exist.
+ * profile are saved, or the sign-in pages' dark background without a session. It reads only whether they exist.
  * It also goes back to the channel that was playing in another app when the phone closed Wadi, with Home
  * behind it. That is done here because Next puts back any address changed after it has started. Keep it in
  * step with app-store, device-store, playback-settings, opened-channel and back.
@@ -32,6 +32,7 @@ var dark=device.theme==='dark'||device.theme!=='light'&&matchMedia('(prefers-col
 root.classList.toggle('dark',dark);root.style.colorScheme=dark?'dark':'light';
 var token=store.getItem('wadi.auth.token'),path=location.pathname,playback=/[?&]playback=([^&]+)/.exec(location.search);
 var profile=store.getItem('wadi.auth.profile_id'),home=path==='/'||path==='/home';
+if(!token)root.dataset.boot='auth';
 if(!token||!profile)return;
 if(home&&returns(profile))return;
 if(device.askForProfile&&sessionStorage.getItem('wadi.profile.selected_token')!==token)return;

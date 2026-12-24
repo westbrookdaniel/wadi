@@ -72,6 +72,20 @@ function bracketedGroup(text: string) {
   return null
 }
 
+/** Fansub and scene words for subtitles in one language. */
+const subtitleWords: Array<[string, RegExp]> = [['en', /(?<![\p{L}\p{N}])e-?subs?(?![\p{L}\p{N}])/iu], ['fr', /(?<![\p{L}\p{N}])vost(?:fr|f)?(?![\p{L}\p{N}])/iu]]
+/** "Eng.Subs", "French-subbed". Not "No English subs", and not hard ones, which are part of the picture. */
+const subtitledIn = /(?<![\p{L}\p{N}])(?<!(?<![\p{L}\p{N}])(?:no|without)[ ._-]{1,3})(\p{L}{2,12})[ ._-]+(?:(?:soft|full)[ ._-]?)?sub(?:s|bed|titles?|titled)?(?![\p{L}\p{N}])/giu
+/** "Subs: English, French", up to what is next. */
+const subtitleList = /(?<![\p{L}\p{N}])sub(?:s|titles?)?\s*[:([]\s*([^\])|\n]*)|[📝💬🗨]([^\p{Extended_Pictographic}\n]*)/giu
+/** The items of a list before the first that is about the sound, as in "English, Audio: Hindi". */
+function beforeSound(list: string) {
+  const items = list.split(/[,;/+&|•]|\s-\s/), sound = items.findIndex(item => /audio|dub|sound/i.test(item))
+  return items.slice(0, sound < 0 ? undefined : sound).join(' ')
+}
+const several = (what: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${what})(?![\\p{L}\\p{N}])`, 'iu')
+const severalSubtitles = several('m-?subs?|multi(?:ple)?[ ._-]*sub(?:s|bed|titles?)?'), severalLanguages = several('(?:dual|multi(?:ple)?)[ ._-]*audio')
+
 /** Far more than any addon needs to describe a source. What is longer would only slow the whole list down. */
 const LONGEST_TEXT = 2000
 
@@ -113,16 +127,20 @@ function parse(input: unknown) {
     return match ? Number(match[1]) : /(?:^|[^a-z0-9])(?:4k|uhd)(?=$|[^a-z0-9])/i.test(text) ? 2160 : null
   }
   const codec = (text: string) => /\b(?:hevc|[hx][ ._-]?265)\b/i.test(text) ? 'HEVC' : /\b(?:avc|[hx][ ._-]?264)\b/i.test(text) ? 'H.264' : /\bav1\b/i.test(text) ? 'AV1' : /\bvp9\b/i.test(text) ? 'VP9' : null
+  const named = (text: string) => {
+    const flags = [...text.matchAll(/[\u{1F1E6}-\u{1F1FF}]{2}/gu)].flatMap(([flag]) => flagLanguages[[...flag].map(letter => String.fromCharCode((letter.codePointAt(0) ?? 0) - 0x1F1E6 + 65)).join('')] ?? [])
+    return [...new Set([...languageNames.flatMap(([language, pattern]) => pattern.test(text) ? [language] : []), ...flags])]
+  }
   const languages = (text: string) => {
     // Subtitle languages say nothing about the sound.
-    const sound = text.replace(/(?:(?<![\p{L}\p{N}])\p{L}{2,10}[ ._-]+)?(?<![\p{L}\p{N}])(?:e|multi)?[ ._-]?sub(?:s|bed|titles?)?(?![\p{L}\p{N}]).*|[📝💬🗨].*/giu, '')
-    const flags = [...sound.matchAll(/[\u{1F1E6}-\u{1F1FF}]{2}/gu)].flatMap(([flag]) => flagLanguages[[...flag].map(letter => String.fromCharCode((letter.codePointAt(0) ?? 0) - 0x1F1E6 + 65)).join('')] ?? [])
-    const values = [...new Set([...languageNames.flatMap(([language, pattern]) => pattern.test(sound) ? [language] : []), ...flags])]
+    const values = named(text.replace(/(?:(?<![\p{L}\p{N}])\p{L}{2,10}[ ._-]+)?(?<![\p{L}\p{N}])(?:e|multi)?[ ._-]?sub(?:s|bed|titles?)?(?![\p{L}\p{N}]).*|[📝💬🗨].*/giu, ''))
     return values.length ? values : null
   }
   // A file name often gives one language where the addon's own text lists them all.
-  const spoken = () => sources.map(({ details, source }) => ({ value: languages(details), source })).reduce<MetadataValue<string[]>>(
+  const spoken = (without?: RegExp) => sources.map(({ details, source }) => ({ value: languages(without ? details.replace(without, ' ') : details), source })).reduce<MetadataValue<string[]>>(
     (best, next) => next.value && next.value.length > (best.value?.length ?? 0) ? { value: next.value, source: next.source } : best, unknownValue<string[]>())
+  const heard = structured(raw.language, text => /^[a-z]{2,3}(?:-[a-z]{2})?$/i.test(text) ? [text.toLowerCase()] : languages(text), () => spoken())
+  const read = (text: string) => [...subtitleWords.flatMap(([language, pattern]) => pattern.test(text) ? [language] : []), ...[...text.matchAll(subtitledIn)].flatMap(([, word]) => named(word)), ...[...text.matchAll(subtitleList)].flatMap(([, listed, after]) => named(beforeSound(listed ?? after)))]
   const episode = extract(text => {
     const match = text.match(/\bS(\d{1,3})[ ._-]*E(\d{1,4})(?:[ ._-]*E(\d{1,4})|[ ._]*-[ ._]*(\d{1,4}))?/i) ?? text.match(/\b(\d{1,3})x(\d{1,4})\b/i)
     return match ? { season: Number(match[1]), episode: Number(match[2]), ...((match[3] ?? match[4]) && Number(match[3] ?? match[4]) > Number(match[2]) ? {lastEpisode:Number(match[3] ?? match[4])} : {}) } : null
@@ -136,7 +154,13 @@ function parse(input: unknown) {
     audio: extract(text => /\batmos\b/i.test(text) ? 'Atmos' : /\btruehd(?=\d|\b)/i.test(text) ? 'TrueHD' : /\bdts[ ._-]?hd\b/i.test(text) ? 'DTS-HD' : /\bdts\b/i.test(text) ? 'DTS' : /\b(?:e[ ._-]?ac[ ._-]?3|ddp|dd\+)(?=\d|\b|\W)/i.test(text) ? 'EAC3' : /\b(?:ac[ ._-]?3|dd(?=[ ._-]?\d\.\d))/i.test(text) ? 'AC3' : /\bflac(?=\d|\b)/i.test(text) ? 'FLAC' : /\baac(?=\d|\b)/i.test(text) ? 'AAC' : null, 'details'),
     // Not the start of a size or speed ("5.1 GB"), and not a rating.
     audioChannels: extract(text => text.match(/(?<!\d|\d\.|⭐\uFE0F?\s*|imdb[: ]*)([257]\.1|2\.0)(?!\d|\s*[kmgt]i?b)/iu)?.[1] ?? null, 'details'),
-    languages: structured(raw.language, text => /^[a-z]{2,3}(?:-[a-z]{2})?$/i.test(text) ? [text.toLowerCase()] : languages(text), spoken),
+    languages: heard,
+    /** The same, but "VOSTFR" is the original sound with French subtitles, so it isn't French to listen to. */
+    spokenLanguages: heard.source !== 'structured' && sources.some(({ details }) => /vost/i.test(details)) ? spoken(/vost\p{L}*/giu).value : heard.value,
+    /** Not a language, only that there is more than one. */
+    severalLanguages: sources.some(({ details }) => severalLanguages.test(details)),
+    subtitleLanguages: [...new Set(sources.flatMap(({ details }) => read(details)))],
+    severalSubtitles: sources.some(({ details }) => severalSubtitles.test(details)),
     sizeBytes: hints?.videoSize ? {value:hints.videoSize,source:'structured' satisfies 'structured'} : extract(text => {
       const match=text.match(/\b(\d+(?:\.\d+)?)\s*(GiB|MiB|GB|MB)\b(?!\/s)/i)
       if (!match) return null

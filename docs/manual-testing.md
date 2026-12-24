@@ -6,7 +6,8 @@ The desktop development build and sign-in window were opened, and the web login 
 
 - Apply the schema and create the first account (no invite needed, becomes the admin), then login/logout and reconnect desktop through the browser.
 - As the admin, make an invite and join with it from a private window. Check that a second person is refused once it is used up, that a wrong email is refused on an invite for certain people, and that turning a link off stops someone who has not entered their email code yet. A member must not see **Invite someone**.
-- Choose **Forgot password?** on the login page. Check that the emailed code sets a new password and signs in, that other browsers, the desktop app and connected apps are signed out, and that the "password was changed" email arrives. An email without an account must get the same page and no email.
+- With 1Password, iCloud Keychain, Chrome and Bitwarden in turn: sign up from an invite and check that saving is offered once the emailed code is accepted, with the right email and password. Log out and fill it again, reset the password and change it in Settings, and check that the same saved login is updated rather than a second one made. Saving must not be offered for an invite code, an addon link, an API key name or a profile name. Open `/.well-known/change-password`: it leads to the password setting. No automated check covers what a password manager offers.
+- Choose **Forgot?** on the login page. Check that the emailed code sets a new password and signs in, that other browsers, the desktop app and connected apps are signed out, and that the "password was changed" email arrives. An email without an account must get the same page and no email.
 - Import a copy of the old SQLite database into an empty Postgres database. Check profiles, addons, lists, settings and resume positions.
 - Confirm different users/profiles cannot access one another's data. Delete/select profiles and reorder addons.
 - Try expired, replayed and incorrect-verifier desktop sign-in codes. Only a fresh matching code should establish a session.
@@ -30,7 +31,7 @@ The desktop development build and sign-in window were opened, and the web login 
 - Turn the network off for ten seconds and for a minute while playing. Confirm the first is hidden or shows Reconnecting, and the second returns to the same position.
 - Let the computer sleep during playback and while paused, then resume.
 - Try a file with embedded text subtitles, one with picture subtitles, and an HDR file with conversion on and off.
-- Open Audio & subtitles with a file that has several tracks. Pick a commentary track and subtitles in a second language, then change source and episode. Confirm the language and kind are kept, and a sync change is not.
+- Open Audio & subtitles with a file that has several tracks. Pick a commentary track and subtitles in a second language, then change source and episode. Confirm the language and kind are kept, and a sync change is not. Then pick a language under **From another source** on each tab, and confirm the video carries on from the same place with it.
 - Try an older subtitle file that isn't UTF-8 and an ASS file from an addon.
 
 ## Web and external playback

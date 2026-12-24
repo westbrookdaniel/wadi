@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TYPING_DELAY } from '@/lib/autosave'
 import { leave } from '@/lib/back'
+import { notALogin } from '@/lib/passwords'
 import { cn } from '@/lib/utils'
 import { settings, type SettingId } from './settings-index'
 import { useReveal } from './settings-target'
@@ -113,7 +114,7 @@ export function TextControl({ value, onChange, problem, label, className, ...pro
   const [text, setText] = useState<string | null>(null)
   const error = text === null ? null : problem?.(text) ?? null
   return <span className="grid justify-items-end gap-1">
-    <Input {...props} id={label ? undefined : row.id || undefined} aria-label={label ?? row.label} aria-describedby={[row.describedBy, error ? errorId : null].filter(Boolean).join(' ') || undefined} aria-invalid={error ? true : undefined} className={cn('rounded-[10px] md:text-sm', className)}
+    <Input {...notALogin} {...props} id={label ? undefined : row.id || undefined} aria-label={label ?? row.label} aria-describedby={[row.describedBy, error ? errorId : null].filter(Boolean).join(' ') || undefined} aria-invalid={error ? true : undefined} className={cn('rounded-[10px] md:text-sm', className)}
       value={text ?? value} onChange={event => { const next = event.target.value; setText(next); if (!problem?.(next)) onChange(next) }} onBlur={() => { if (!error) setText(null) }} />
     {error ? <span id={errorId} role="alert" className="max-w-64 text-right text-xs text-destructive">{error}</span> : null}
   </span>

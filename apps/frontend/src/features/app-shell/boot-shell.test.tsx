@@ -28,7 +28,7 @@ it('stays hidden for visitors, pages of their own and anything that opens differ
   expect(boot('/media/movie/film?playback=1')).toBeUndefined()
   useDeviceStore.setState({ askForProfile: true }); expect(boot()).toBeUndefined()
   sessionStorage.setItem('wadi.profile.selected_token', 'session'); expect(boot()).toBe('home')
-  useAppStore.getState().setToken(null); expect(boot()).toBeUndefined()
+  useAppStore.getState().setToken(null); expect(boot()).toBe('auth')
 })
 it('starts on the channel the phone closed Wadi on, without Home’s frame, also when it first asks who is watching', () => {
   const now = Date.now() / 1000, before = history.length
