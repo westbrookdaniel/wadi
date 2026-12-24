@@ -262,7 +262,7 @@ A film's sources are always shown; a show's appear over the episode list once an
 
 ## Profile pictures
 
-`apps/frontend/shared/avatars.js` lists what `profiles.avatar_key` may hold: a colour (`avatar-1` to `avatar-6`), one of Wadi's own pictures (`avatar-camel`) or a link to an image. The server refuses any other name, and the picker shows the pictures in the order of that list. A client that doesn't know a name shows a colour and the first letter, and keeps the name when the profile is edited.
+`apps/frontend/shared/avatars.js` lists what `profiles.avatar_key` may hold: a colour (`avatar-1` to `avatar-6`), one of Wadi's own pictures (`avatar-camel`) or a link to an image. The server refuses any other name, and the picker shows the pictures in the order of that list. A client that doesn't know a name shows a colour and the first letter, and keeps the name when the profile is edited. A new account's first profile gets one of the pictures at random (`session` in `server/main.js`).
 
 The files are `apps/frontend/public/avatars/<name>.webp`, 384 px square and at most 14 KB; the desktop app gets its own copy when it is built. Browsers keep them for a year, so give a changed picture a new name. To add one, add its file and a line in the list with its background colour, which shows until it has loaded, and a short name for screen readers. Don't remove a name that profiles may still have.
 

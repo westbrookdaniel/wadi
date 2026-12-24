@@ -1,5 +1,5 @@
 import { autoPlaybackSchema } from '../shared/auto-playback.js';
-import { isAvatarKey } from '../shared/avatars.js';
+import { isAvatarKey, profilePictures } from '../shared/avatars.js';
 import { profileScope } from './profile-scope.js';
 import { authThrottle } from './auth-throttle.js';
 import { addIntegrations } from './integrations.js';
@@ -19,7 +19,7 @@ import { addDesktopAuth } from './desktop-auth.js';
 import { requireAdmin } from './admin.js';
 import { addAccountRoutes } from './account.js';
 import express from 'express';
-import { randomUUID, randomBytes, createHash } from 'node:crypto';
+import { randomUUID, randomBytes, randomInt, createHash } from 'node:crypto';
 import { hash, verify } from '@node-rs/argon2';
 import { z } from 'zod';
 const identity = z.string().trim().min(1).max(512);
@@ -65,7 +65,7 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         let profile = (await get('SELECT * FROM profiles WHERE user_id=? ORDER BY created_at LIMIT 1', user.id));
         if (!profile) {
             const id = randomUUID();
-            (await run('INSERT INTO profiles(id,user_id,name) VALUES(?,?,?) ON CONFLICT(user_id,name) DO NOTHING', id, user.id, 'Main'));
+            (await run('INSERT INTO profiles(id,user_id,name,avatar_key) VALUES(?,?,?,?) ON CONFLICT(user_id,name) DO NOTHING', id, user.id, 'Main', profilePictures[randomInt(profilePictures.length)].key));
             profile = (await get('SELECT * FROM profiles WHERE user_id=? AND name=?', user.id, 'Main'));
         }
         (await ensureList(user.id, profile.id));

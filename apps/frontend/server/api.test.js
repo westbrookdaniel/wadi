@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { profilePictures } from '../shared/avatars.js';
 import { createApp } from './main.js';
 
 async function start(server) { server.listen(0, '127.0.0.1'); await once(server, 'listening'); return `http://127.0.0.1:${server.address().port}`; }
@@ -38,11 +39,13 @@ test('Node API preserves auth, profile isolation, lists, progress, addons withou
  await request('/api/auth/me','GET',undefined,401);
  const pending=await request('/api/auth/register','POST',{email:'test@example.com',password:'test-password'},202);
  const auth=await request('/api/auth/verify-email','POST',{challenge:pending.challenge,code:sentCode});token=auth.token;
+ const [first]=(await request('/api/profiles')).items;assert.ok(profilePictures.some(({key})=>key===first.avatar_key),`a new account starts with a picture, not ${first.avatar_key}`);
  const shortExpiry = new Date(Date.now() + 60000).toISOString();
  await db.run('UPDATE sessions SET expires_at=? WHERE user_id=?', shortExpiry, auth.user.id);
  assert.equal((await request('/api/auth/me')).id,auth.user.id);
  const renewed = await db.get('SELECT expires_at FROM sessions WHERE user_id=?', auth.user.id);
  assert.ok(Date.parse(renewed.expires_at) > Date.now() + 20 * 86400000, 'active session renews near expiry');
+ await request('/api/auth/login','POST',{email:'test@example.com',password:'test-password'});assert.deepEqual((await request('/api/profiles')).items,[first],'and keeps it');
  const saved=(await request('/api/lists')).items[0];assert.equal(saved.is_default,true);
  await request(`/api/lists/${saved.id}`,'DELETE',undefined,400);
  await request(`/api/lists/${saved.id}/items`,'POST',{media_type:'movie',media_id:'test:film',title:'Film',meta:{name:'Film',videos:['episode']}},201);
@@ -88,7 +91,7 @@ test('Node API preserves auth, profile isolation, lists, progress, addons withou
  assert.equal((await request('/api/profiles')).items.find(item=>item.id===profile.id).avatar_key,fixture+'/avatar.png');
  await request(`/api/profiles/${profile.id}`,'PUT',{name:'Second',avatar_key:'avatar-swamp-monster'});
  assert.equal((await request('/api/profiles')).items.find(item=>item.id===profile.id).avatar_key,'avatar-swamp-monster');
- for(const avatar_key of ['javascript:alert(1)','avatar-zebra','avatar-7','avatar-','camel','avatar-camel/../../x','https://user:pass@example.test/a.png']) await request(`/api/profiles/${profile.id}`,'PUT',{name:'Second',avatar_key},400);
+ for(const avatar_key of ['javascript:alert(1)','avatar-zebra','avatar-7','avatar-','camel','avatar-camel/../../x','https://user:pass@example.test/a.png']) for(const [path,method] of [[`/api/profiles/${profile.id}`,'PUT'],['/api/profiles','POST']]) await request(path,method,{name:'Third',avatar_key},400);
  const layout = {pages:{home:{order:[],hidden:[],catalogModes:{popular:'series'}},movies:{order:[],hidden:[]},series:{order:[],hidden:[]}}};
  await request('/api/settings/browse-layout','PUT',layout);
  assert.equal((await request('/api/settings/browse-layout')).pages.home.catalogModes.popular,'series');
