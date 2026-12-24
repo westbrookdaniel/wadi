@@ -266,7 +266,7 @@ A film's sources are always shown; a show's appear over the episode list once an
 
 The files are `apps/frontend/public/avatars/<name>.webp`, 384 px square and at most 14 KB; the desktop app gets its own copy when it is built. Browsers keep them for a year, so give a changed picture a new name. To add one, add its file and a line in the list with its background colour, which shows until it has loaded, and a short name for screen readers. Don't remove a name that profiles may still have.
 
-The frame drawn before the app starts (`boot-shell.tsx`) reads the profile's picture from the last visit.
+The frame drawn before the app starts (`boot-shell.tsx`) draws the profile's picture, or its colour and first letter, from the last visit. Keep it in step with `profile-avatar.tsx`.
 
 ## Profile isolation and playback session limits
 

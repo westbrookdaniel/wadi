@@ -1,7 +1,7 @@
 import { HomeSkeleton } from '@/components/status'
 import { appBackground, appNavigation, appNavigationItem, appNavigationList, appPage, pagePadding } from '@/lib/styles'
 import { cn } from '@/lib/utils'
-import { pictureFile, profilePictures } from '../../../shared/avatars.js'
+import { pictureFile, profileColours, profilePictures, unknownColour } from '../../../shared/avatars.js'
 import { navItems } from './nav-items'
 
 /**
@@ -13,7 +13,7 @@ export function BootShell() {
   return <><div data-boot-player className="fixed inset-0 bg-[#0c0e12]" /><div data-boot-shell className={cn('min-h-svh', appBackground)}>
     <div className={appNavigation}>
       <nav className={appNavigationList} aria-hidden="true">
-        {navItems.map(({ path, icon: Icon }) => <span key={path} data-boot-path={path} className={cn('relative inline-flex items-center justify-center', appNavigationItem)}><Icon />{path === '/settings' ? <span className="absolute size-7 rounded-full" style={{ background: 'var(--boot-picture)' }} /> : null}</span>)}
+        {navItems.map(({ path, icon: Icon }) => <span key={path} data-boot-path={path} className={cn('relative inline-flex items-center justify-center', appNavigationItem)}><Icon />{path === '/settings' ? <span className="absolute grid size-7 place-items-center rounded-full text-sm font-semibold text-white before:content-[var(--boot-letter)]" style={{ background: 'var(--boot-picture)' }} /> : null}</span>)}
       </nav>
     </div>
     <main className={cn(appPage, pagePadding)} aria-busy="true" aria-label="Opening Wadi"><div data-boot-home><HomeSkeleton /></div></main>
@@ -23,7 +23,7 @@ export function BootShell() {
 /**
  * Runs before the first paint: applies the saved theme, and shows the frame when a session and
  * profile are saved, or the sign-in pages' dark background without a session. It reads only whether they exist,
- * and from the last visit which of Wadi's own pictures the profile has, for the frame to show in place of the icon.
+ * and from the last visit how the profile looks, for the frame to show it in place of the icon as ProfileAvatar will.
  * It also goes back to the channel that was playing in another app when the phone closed Wadi, with Home
  * behind it. That is done here because Next puts back any address changed after it has started. Keep it in
  * step with app-store, device-store, playback-settings, opened-channel, last-visit and back.
@@ -46,7 +46,8 @@ function picture(profile){try{
 var visit=JSON.parse(store.getItem('wadi.last-visit'));if(visit.profileId!==profile)return;
 var own=visit.entries.find(function(entry){return entry[0][0]==='profiles'})[2].find(function(item){return item.id===profile});
 var shown=${JSON.stringify(Object.fromEntries(profilePictures.map(({ key, color }) => [key, `${color} url(${pictureFile(key)}) center/cover`])))}[own.avatar_key];
-if(shown)root.style.setProperty('--boot-picture',shown);
+root.style.setProperty('--boot-picture',shown||own.theme_color||${JSON.stringify(Object.fromEntries(profileColours.map(({ key, color }) => [key, color])))}[own.avatar_key]||'${unknownColour}');
+if(!shown&&!/^https?:/.test(own.avatar_key))root.style.setProperty('--boot-letter',JSON.stringify((Array.from(own.name.trim())[0]||'?').toUpperCase()));
 }catch(e){}}
 function returns(profile){try{
 var last=JSON.parse(localStorage.getItem('wadi.last-channel')),now=Date.now()/1000,action=JSON.parse(localStorage.getItem('wadi.device.playback.v1')).stream_action;

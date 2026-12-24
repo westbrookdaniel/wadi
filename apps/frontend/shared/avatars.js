@@ -8,6 +8,8 @@ export const profileColours = [
   { key: 'avatar-5', color: '#ab7046', name: 'Copper' },
   { key: 'avatar-6', color: '#886287', name: 'Plum' },
 ]
+/** Behind the letter for a name this version does not know, and behind a linked image until it is there. */
+export const unknownColour = '#334155'
 
 /** In the picker's order. `color` is the picture's own background, there until it has loaded. `name` is only read out. */
 export const profilePictures = [

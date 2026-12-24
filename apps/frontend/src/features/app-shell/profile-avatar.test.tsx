@@ -25,3 +25,7 @@ it('has browsers keep the pictures there are, and never the page that answers fo
   const kept = (await config.headers()).filter(({ headers }) => headers.some(({ key }) => key === 'Cache-Control')).map(({ source }) => source)
   expect(kept).toEqual(profilePictures.map(({ key }) => pictureFile(key)))
 })
+it('shows a whole first letter, also of a name that starts with an emoji', () => {
+  const view = render(<ProfileAvatar name=" 🦊 Fox" avatarKey="avatar-2" themeColor={null} />).container
+  expect(view.textContent).toBe('🦊')
+})
