@@ -5,10 +5,12 @@ import { Dialog, DialogClose, DialogDescription, DialogTitle, ReturnFocusDialogC
 import { useSourcesBelow } from '@/hooks/use-media-query'
 
 /** Beside the video on a wide screen and under it on a phone. The video stays in use. */
-export function PlayerPanel({ open, onOpenChange, title, description, actions, onBack, children }: {
+export function PlayerPanel({ open, onOpenChange, title, heading, description, actions, onBack, children }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   title: string
+  /** Shown in place of the title, which is then only for screen readers. */
+  heading?: ReactNode
   /** Only for screen readers. */
   description: string
   actions?: ReactNode
@@ -22,7 +24,7 @@ export function PlayerPanel({ open, onOpenChange, title, description, actions, o
     <ReturnFocusDialogContent data-beside="" className="dark player-sheet player-panel" sheet={sheet} showCloseButton={false} onInteractOutside={event => event.preventDefault()}>
       <div className="player-panel-title">
         {onBack ? <Button type="button" variant="ghost" size="icon" aria-label="Back to audio and subtitles" autoFocus onClick={onBack}><ArrowLeft aria-hidden="true" /></Button> : null}
-        <DialogTitle>{title}</DialogTitle>
+        {heading ? <><DialogTitle className="sr-only">{title}</DialogTitle>{heading}</> : <DialogTitle>{title}</DialogTitle>}
         {actions}
         <DialogClose asChild><Button type="button" variant="ghost" size="icon" aria-label="Close"><X aria-hidden="true" /></Button></DialogClose>
       </div>
