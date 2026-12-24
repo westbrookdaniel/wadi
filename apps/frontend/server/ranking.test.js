@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { rankTitles, signalWeight, titleKeys } from './ranking.js';
-import { normalizeGenres, runtimeMinutes, titleFacts } from './title-facts.js';
+import { runtimeMinutes } from '../shared/title-meta.js';
+import { normalizeGenres, titleFacts } from './title-facts.js';
 
 const day = '2026-03-10', now = Date.parse(`${day}T23:59:59Z`);
 const ago = days => new Date(now - days * 86400000).toISOString();

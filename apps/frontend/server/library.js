@@ -89,10 +89,11 @@ export function library({ db, userAddons, fetchMetadata, fetchCatalog, clock = D
   /**
    * Titles for a mix: what is known, and more pages of the right catalogs until `count` finds enough. Reads at most
    * `budget.lookups` of them now, two at a time; `pending` says there is more to read. `failed` is when no addon answered.
+   * With `searchOnly` nothing is read but searches for the people in its rules.
    */
-  async function gather(user, mix, { like = [], count, deadline, budget, retryMs = 10 * 60000 }) {
+  async function gather(user, mix, { like = [], count, deadline, budget, retryMs = 10 * 60000, searchOnly = false }) {
     const addons = await userAddons({ user }), pages = await known(user, addons), now = clock();
-    const runs = mixRuns(addons, mix, like).map(run => ({ ...run, page: 0, skip: 0 }));
+    const runs = mixRuns(addons, mix, like).filter(run => !searchOnly || run.extras.search).map(run => ({ ...run, page: 0, skip: 0 }));
     const skips = new Map(), candidates = () => [...pages].flatMap(([id, { items }]) => { const good = rated(items); return isSearch(id) ? [] : items.map((facts, index) => ({ facts, position: (skips.get(id) ?? 0) + index, size: 250, rated: good })); });
     const searches = () => [...skips.keys()].filter(isSearch);
     const result = (pending, failed = false) => ({ candidates: candidates(), found: searches().flatMap((id, _, all) => pages.get(id)?.items.slice(0, Math.min(12, Math.ceil(NAMED / all.length))) ?? []), pending, failed });

@@ -1,9 +1,9 @@
 // Fills mixes for one viewer: finds the titles, answers the page that makes one, and brings new ones in each week.
 import { z } from 'zod';
-import { ADULT, chooseTitles, fitsMix, keyOf, mixSchema, renewTitles, titleSchema } from './mix.js';
+import { ADULT, chooseTitles, fitsMix, keyOf, mixSchema, renewTitles, titleSchema, toTitle } from './mix.js';
 import { MIX_TITLES } from '../shared/mix.js';
 import { viewerDay } from './picks.js';
-import { availableTitles, mergeTitles, titleKeys } from './ranking.js';
+import { availableTitles, mergeTitles, resembles, titleKeys } from './ranking.js';
 import { normalizeGenres } from './title-facts.js';
 import { mixCatalogs } from './mix-catalogs.js';
 
@@ -90,6 +90,26 @@ export function addMixRoutes(app, { db, titles, userAddons, clock = Date.now, bu
     const { mix, keep, day } = z.object({ mix: mixSchema, keep: z.array(titleSchema).max(MIX_TITLES).default([]), day: z.unknown() }).parse(req.body);
     // Someone is waiting, and may press Try again.
     res.json(await resolve(req.user, mix, keep, viewerDay(day, clock()), { deadline: Date.now() + budgetMs, budget: { lookups: 6 }, retryMs: 10000 }));
+  });
+  // A title's page asks these once someone looks at that part of it. Both are mixes with a single rule.
+  const LIKE_IT = 14, WITH_THEM = 36, pageBudgetMs = 6000;
+  /** What to watch after this: one lookup if nothing is known about it, and up to four catalog pages. */
+  app.get('/api/titles/:type/:id/similar', async (req, res) => {
+    const named = titleSchema.pick({ type: true, id: true }).parse(req.params), limits = { deadline: Date.now() + pageBudgetMs, budget: { lookups: 5 } };
+    const { facts: [title] } = await learn(req.user, [named], facts => facts.genres?.length, limits);
+    if (!title?.genres?.length) return res.json({ items: [] });
+    const mix = { ...mixSchema.parse({}), include: [{ kind: 'like', ...named, name: title.name }] };
+    const { candidates, exclude, ...offered } = await offer(req.user, mix, viewerDay(req.query.day, clock()), limits);
+    for (const key of titleKeys({ ...title, ...named })) exclude.add(key);
+    res.json({ items: chooseTitles({ ...offered, mix, exclude, candidates: candidates.filter(({ facts }) => resembles(facts, title)), limit: LIKE_IT }).titles });
+  });
+  /** What someone is in, newest first and seen or not. Looks up at most eight of the titles a search for the name finds; `pending` says to ask again for the rest. */
+  app.get('/api/people/:name/titles', async (req, res) => {
+    const day = viewerDay(req.query.day, clock()), mix = mixSchema.parse({ include: [{ kind: 'person', value: req.params.name }], seen: 'include' });
+    const { candidates, exclude, pending, failed } = await offer(req.user, mix, day, { deadline: Date.now() + pageBudgetMs, budget: { lookups: 8 }, retryMs: 10000, searchOnly: true });
+    // No rating is no reason to leave something out here.
+    const theirs = availableTitles({ candidates: candidates.filter(({ facts }) => fitsMix(mix, facts)).map(item => ({ ...item, rated: false })), exclude, day });
+    res.json({ items: theirs.sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name)).slice(0, WITH_THEM).map(toTitle), pending, failed });
   });
   /** The words a rule can be made of, from what is already known about this account's titles. */
   app.get('/api/channels/words', async (req, res) => {

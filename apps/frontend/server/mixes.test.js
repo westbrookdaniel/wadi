@@ -204,3 +204,40 @@ test('keeping a made for you channel keeps its titles and the rules behind them'
   const { sources } = await request(`/api/channels/${ready.id}`);
   assert.equal(sources.length, 1); assert.ok(sources[0].mix.include.length || sources[0].mix.type === 'movie'); assert.ok(sources[0].titles.length >= 4);
 });
+test('more like a title: telling genres only, not itself, nothing seen or dismissed, and few calls', async t => {
+  const { db, calls, request } = await harness(t), like = (id, type = 'movie') => request(`/api/titles/${type}/${id}/similar?day=2026-01-10`);
+  const { items } = await like('movie-6');
+  assert.ok(items.length > 6 && items.length <= 14, `${items.length} titles`); assert.ok(!ids(items).includes('movie-6'));
+  // movie-6 is a western, and nothing here is one without saying so.
+  assert.ok(ids(items).every(id => number(id) % 4 === 2), ids(items).join());
+  assert.ok(items.every(item => item.name && !('cast' in item) && !('genres' in item)));
+  assert.ok(calls.length <= 5, `${calls.length} calls`); calls.length = 0;
+  assert.deepEqual((await like('movie-6')).items, items); assert.equal(calls.length, 0);
+  const { user_id: user, id: profile } = await db.get('SELECT id,user_id FROM profiles LIMIT 1'), at = new Date().toISOString(), films = items.filter(item => item.type === 'movie');
+  await db.run("INSERT INTO watch_states(id,user_id,profile_id,media_type,media_id,watched,updated_at) VALUES('w1',?,?,'movie',?,1,?)", user, profile, films[0].id, at);
+  await db.run("INSERT INTO pick_dismissals(profile_id,media_type,media_id,created_at) VALUES(?,'movie',?,?)", profile, films[1].id, at);
+  const after = ids((await like('movie-6')).items); assert.ok(!after.includes(films[0].id)); assert.ok(!after.includes(films[1].id));
+});
+test('nothing like a title when nothing is known about it or no addon answers', async t => {
+  const { state, request, calls } = await harness(t); state.down = true;
+  assert.deepEqual(await request('/api/titles/movie/movie-6/similar'), { items: [] }); assert.ok(calls.length <= 2, `${calls.length} calls`);
+  await request('/api/titles/channel/one/similar', 'GET', undefined, 400);
+});
+test('what someone is in: a few lookups at a time, seen ones too, and free the second time', async t => {
+  const { db, calls, request } = await harness(t), ask = name => request(`/api/people/${encodeURIComponent(name)}/titles?day=2026-01-10`);
+  const { user_id: user, id: profile } = await db.get('SELECT id,user_id FROM profiles LIMIT 1');
+  await db.run("INSERT INTO watch_states(id,user_id,profile_id,media_type,media_id,watched,updated_at) VALUES('w1',?,?,'movie','movie-0',1,?)", user, profile, new Date().toISOString());
+  let turns = 0, found, before = -1;
+  do { calls.length = 0; found = await ask('Ana Example'); turns++; assert.ok(calls.length <= 8, `${calls.length} calls`); assert.ok(found.items.length >= before); before = found.items.length; } while (found.pending && turns < 8);
+  assert.equal(found.pending, 0); assert.ok(turns > 1); assert.ok(found.items.length > 6);
+  assert.ok(ids(found.items).every(id => number(id) % 8 === 0), ids(found.items).join()); assert.ok(ids(found.items).includes('movie-0'));
+  const years = found.items.map(item => Number(item.releaseInfo)); assert.deepEqual(years, years.toSorted((a, b) => b - a));
+  calls.length = 0; assert.deepEqual((await ask('Ana Example')).items, found.items); assert.equal(calls.length, 0);
+  assert.deepEqual(await ask('Nobody Here'), { items: [], pending: 0, failed: false });
+  await request(`/api/people/${'x'.repeat(400)}/titles`, 'GET', undefined, 400);
+});
+test('a title page asks only for whoever is signed in', async t => {
+  const { app, db } = createApp({ database: await testDatabase(t) }), server = createServer(app), base = await listen(server);
+  t.after(async () => { server.closeAllConnections(); server.close(); await db.close(); });
+  for (const path of ['titles/movie/one/similar', 'people/Ana/titles']) assert.equal((await fetch(`${base}/api/${path}`)).status, 401);
+});
