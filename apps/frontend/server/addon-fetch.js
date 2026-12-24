@@ -15,7 +15,7 @@ function publicAddress(address) {
 export function publicLink(value, allowPrivate = false) {
   if (!URL.canParse(value)) return false;
   const { protocol, username, password, hostname } = new URL(value), host = hostname.replace(/^\[|\]$/g, '');
-  return ['http:', 'https:'].includes(protocol) && !username && !password && (allowPrivate || (isIP(host) ? publicAddress(host) : !/(?:^|\.)(?:localhost|local)\.?$/.test(host)));
+  return ['http:', 'https:'].includes(protocol) && !username && !password && (allowPrivate || (isIP(host) ? publicAddress(host) : !/^[^.]+\.?$|\.(?:localhost|local|internal|intranet|lan|home|corp|private|home\.arpa)\.?$/.test(host)));
 }
 async function requestAddonJson(source, { allowPrivate = false, timeoutMs = 10000 } = {}) {
   let url = new URL(source);

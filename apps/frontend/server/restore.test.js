@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
+import { publicLink } from './addon-fetch.js';
 import { createApp } from './main.js';
 import { testDatabase } from './test-database.js';
 
@@ -84,6 +85,44 @@ test('lists are filled in without doubles, and only this profile’s own', async
   assert.equal((await db.all("SELECT 1 FROM list_items WHERE media_id='tt9'")).length, 0);
 });
 
+test('a profile that was given a look, or had a choice made in it, is not the unused one', async t => {
+  const { db, call, send } = await setUp(t);
+  await db.run("UPDATE profiles SET avatar_key='avatar-5' WHERE id='u-a'"); await db.run("UPDATE profiles SET theme_color='#123456' WHERE id='other-a'");
+  for (const user of ['u', 'other']) assert.notEqual((await send('profiles', [person('p1', 'Maya')], {}, { user })).ids[0], `${user}-a`);
+  assert.deepEqual(await db.all("SELECT name,avatar_key,theme_color FROM profiles WHERE id IN ('u-a','other-a') ORDER BY id"), [{ name: 'Main', avatar_key: 'avatar-1', theme_color: '#123456' }, { name: 'Main', avatar_key: 'avatar-5', theme_color: null }]);
+  // From before those choices stayed on the device.
+  await db.run("DELETE FROM profiles WHERE name='Maya'"); await db.run("UPDATE profiles SET avatar_key='avatar-1' WHERE id='u-a'"); await db.run("INSERT INTO player_settings(profile_id,value) VALUES('u-a','{\"playback_speed\":1.5}')");
+  assert.deepEqual((await call('GET', '/api/restore')).body, { settings: true });
+  assert.notEqual((await send('profiles', [person('p1', 'Maya')])).ids[0], 'u-a');
+});
+
+test('two lists of the file never become one', async t => {
+  const { db, send } = await setUp(t), list = (id, name) => ({ id, name, description: null, at: day(1), changed: day(1) }), create = { create: true };
+  const { ids: [friday, films] } = await send('lists', [list('1', 'Friday'), list('2', 'Films')], create), file = [list(friday, 'Friday'), list(films, 'Films')];
+  // One is gone, and the other took its name.
+  await db.run('DELETE FROM lists WHERE id=?', films); await db.run("UPDATE lists SET name='Films' WHERE id=?", friday);
+  assert.deepEqual((await send('lists', file, { create: false })).ids, [friday, null]);
+  const { ids } = await send('lists', file, create);
+  assert.equal(ids[0], friday); assert.notEqual(ids[1], friday);
+  assert.deepEqual((await db.all('SELECT name FROM lists ORDER BY name')).map(row => row.name), ['Films', 'Films 2']);
+  assert.deepEqual((await send('lists', file, create)).ids, ids, 'again');
+});
+
+test('restores at the same time end as one would', async t => {
+  const { db, call } = await setUp(t);
+  const together = async (part, items, more) => { const answers = await Promise.all([items, items.toReversed(), items, items.toReversed()].map(each => call('POST', `/api/restore/${part}`, { version: 1, items: each, ...more }))); assert.deepEqual(answers.map(answer => answer.status), [200, 200, 200, 200], part); return answers; };
+  const many = (count, make) => Array.from({ length: count }, (_, index) => make(index));
+  await together('profiles', many(5, index => person(`p${index}`, `Person ${index}`)));
+  const [{ body: { ids: [list] } }] = await together('lists', many(20, index => ({ id: `l${index}`, name: `List ${index}`, description: null, at: day(1), changed: day(1) })), { create: true });
+  await together('items', many(500, index => film(list, `tt${index}`)));
+  // In two orders, each would wait for what the other has.
+  await together('history', many(500, index => seen(`tt${index}`)));
+  await together('dismissals', many(500, index => ({ type: 'movie', id: `tt${index}`, at: day(1) })));
+  await together('channels', many(30, index => channel(`c${index}`, `Channel ${index}`)));
+  const counts = await db.get('SELECT (SELECT count(*)::int FROM profiles WHERE user_id=?) AS profiles,(SELECT count(*)::int FROM lists) AS lists,(SELECT count(*)::int FROM list_items) AS items,(SELECT count(*)::int FROM watch_states) AS states,(SELECT count(*)::int FROM channels) AS channels', 'u');
+  assert.deepEqual(counts, { profiles: 5, lists: 20, items: 500, states: 500, channels: 30 });
+});
+
 test('of watch history the newest wins, cleared or not, and again changes nothing', async t => {
   const { db, call, send } = await setUp(t);
   const states = () => db.all('SELECT media_id AS id,watched,position_seconds AS position,updated_at AS at,dismissed_at AS dismissed FROM watch_states ORDER BY media_id');
@@ -140,6 +179,10 @@ test('channels come back with their lists and how far they had got', async t => 
   const [back] = await lists(['Friday']);
   await send('channels', items, { lists: { 'old-Friday': back, [friday]: back, 'mix:made-up': theirs } });
   assert.deepEqual(JSON.parse((await rows()).find(row => row.id === ids[0]).config_json), { ...config, sources: [{ list: back, name: 'Friday' }, config.sources[1]] });
+  // A list that is here is never taken for another.
+  const { ids: [other] } = await send('lists', [{ id: 'o', name: 'Other', description: null, at: day(1), changed: day(1) }], { create: true }), linked = await rows();
+  await send('channels', items, { lists: { [back]: other } });
+  assert.deepEqual(await rows(), linked);
   // It starts, and what it had got to goes out with the next download.
   assert.equal((await call('GET', '/api/channels')).status, 200);
   assert.deepEqual((await call('GET', '/api/account/export')).body.channel_places, [{ channel_id: ids[0], aired: { main: { 'series:tt1': 'tt1:1:4' } } }]);
@@ -179,7 +222,11 @@ test('settings replace the ones here, for this profile’s own lists and addons'
   // What makes no sense leaves things as they are.
   await send('settings', [{ layout: 'x', playback: { stream_action: 'external', external_player_template: 'javascript:{url}' }, automatic: { countdownSeconds: 9000 }, subtitles: { subtitle_size: 99 }, skip: null }]);
   assert.deepEqual({ ...await read(), skip: first.skip }, first);
-  await send('player', [{ type: '', id: '', value: { playback_speed: 1.5, hello: 1 } }, { type: 'movie', id: 'tt1', value: { subtitle_language: 'en' } }, { type: 'movie', id: 'tt2', value: { playback_speed: 'fast' } }]);
+  // A part of Home that is not known here is left out, and the rest of it is kept.
+  const { pages } = first.layout, later = { hero: { hidden: false, sources: ['auto'], rotate: true }, newEpisodes: { days: 'all' }, madeForYou: 7, pages };
+  await send('settings', [{ ...item, layout: later }], ids);
+  assert.deepEqual((await read()).layout, { pages });
+  await send('player', [{ type: '', id: '', value: { playback_speed: 1.5, hello: 1 } }, { type: 'movie', id: 'tt1', value: { subtitle_language: 'en' } }, { type: 'movie', id: 'tt2', value: { playback_speed: 'fast' } }, { type: 'movie', id: 'tt3', value: { playback_speed: 1e9 } }, { type: 'movie', id: 'tt4', value: { subtitle_outline_width: -5 } }]);
   assert.deepEqual(await db.all('SELECT * FROM player_settings ORDER BY media_id'), [{ profile_id: 'u-a', media_type: '', media_id: '', value: '{"playback_speed":1.5}' }, { profile_id: 'u-a', media_type: 'movie', media_id: 'tt1', value: '{"subtitle_language":"en"}' }]);
 });
 
@@ -198,6 +245,11 @@ test('anything out of bounds is refused, and nothing of another account is touch
   assert.equal((await call('POST', '/api/restore/history', { version: 1, role: 'admin', items: [{ ...seen('tt1'), user_id: 'other', profile_id: 'other-a', last_stream_url: 'https://x.example.test' }] })).status, 200);
   assert.deepEqual(await db.all('SELECT user_id,profile_id,last_stream_url FROM watch_states'), [{ user_id: 'u', profile_id: 'u-a', last_stream_url: null }]);
   assert.deepEqual(await db.all('SELECT DISTINCT role FROM users'), [{ role: 'member' }]);
+});
+
+test('a picture is never asked for inside a home', () => {
+  for (const host of ['router', 'nas.lan', 'tv.local', 'wiki.internal', 'box.home.arpa', 'localhost.', '127.1', '2130706433', '192.168.1.1', '[::1]', '[::ffff:10.0.0.1]']) assert.equal(publicLink(`http://${host}/x.png`), false, host);
+  for (const host of ['art.example.test', 'home.example.test', 'lan.example.test.', '93.184.215.14', '[2606:2800:21f:cb07::1]']) assert.equal(publicLink(`https://${host}/x.png`), true, host);
 });
 
 test('a large account comes out whole, without episode lists or anything that gives access', async t => {

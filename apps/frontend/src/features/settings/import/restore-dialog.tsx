@@ -5,7 +5,7 @@ import { apiRequest } from '@/api/client'
 import { addonsQuery, profilesQuery } from '@/api/queries'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { matchProfiles } from '../../../../shared/profiles.js'
+import { matchNamed } from '../../../../shared/profiles.js'
 import { Switch } from '../controls'
 import { WadiTile } from './import-menu'
 import { planRestore, sendRestore, type RestorePart } from './send-restore'
@@ -42,7 +42,7 @@ function Review({ found, hasSettings, onRestore }: { found: WadiExport; hasSetti
   const profiles = useQuery(profilesQuery()).data ?? []
   // Settings that are here would be replaced, so that takes a choice.
   const [off, setOff] = useState<RestorePart[]>(hasSettings ? ['settings'] : [])
-  const here = Object.fromEntries(matchProfiles(found.profiles, profiles).flatMap((id, index) => id ? [[found.profiles[index].id, id]] : []))
+  const here = Object.fromEntries(matchNamed(found.profiles, profiles).flatMap((id, index) => id ? [[found.profiles[index].id, id]] : []))
   const all = { ...found, profiles: found.people }
   // Everything else belongs to a profile. Without new ones there is only what goes to those already here.
   const newProfiles = found.profiles.length - Object.keys(here).length, creates = newProfiles > 0 && !off.includes('profiles')

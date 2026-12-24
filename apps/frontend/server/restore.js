@@ -2,7 +2,7 @@
 // given here. Every part can be sent again: nothing is added twice, and nothing newer in Wadi is changed.
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { freeName, matchProfiles, MAX_PROFILES } from '../shared/profiles.js';
+import { freeName, matchNamed, MAX_PROFILES } from '../shared/profiles.js';
 import { publicLink } from './addon-fetch.js';
 import { channelColours, channelConfigSchema, MAX_CHANNELS } from './channels.js';
 import { date, identity, plain, seconds, text } from './import.js';
@@ -30,33 +30,34 @@ const fail = (status, message) => { throw Object.assign(new Error(message), { st
 
 export function addRestoreRoutes(app, { db, admit, allowPrivate, schemas }) {
   const link = value => text(2048).safeParse(value).success && publicLink(value, allowPrivate) ? value : null;
-  const route = (name, input, run) => app.post(`/api/restore/${name}`, async (req, res) => {
+  const accountRoute = (name, input, run) => app.post(`/api/restore/${name}`, async (req, res) => {
     await admit(req, res);
     if (req.body?.version !== VERSION) fail(400, 'That file is from another version of Wadi.');
-    res.json(await run(input.parse(req.body), req.user) ?? { ok: true });
+    const body = input.parse(req.body);
+    res.json(await db.transaction(tx => run(tx, body, req.user)) ?? { ok: true });
   });
   /** One restore at a time for a profile, and none into one that has just been deleted. */
-  const inProfile = (user, run) => db.transaction(async tx => {
+  const route = (name, input, run) => accountRoute(name, input, async (tx, body, user) => {
     if (!await tx.get('SELECT id FROM profiles WHERE id=? AND user_id=? FOR UPDATE', user.profile_id, user.id)) fail(404, 'Profile not found');
-    return run(tx);
+    return run(tx, body, user);
   });
   const idsOf = async (run, sql, ...values) => new Set((await run.all(sql, ...values)).map(row => row.id));
   /** What an id of the file is here, or nothing when it is not this profile's own. */
   async function owned(run, user, { lists, addons }) {
     const ownLists = await idsOf(run, 'SELECT id FROM lists WHERE profile_id=? AND user_id=?', user.profile_id, user.id), ownAddons = await idsOf(run, 'SELECT id FROM addons WHERE user_id=?', user.id);
-    const find = (map, own) => old => [Object.hasOwn(map, old) ? map[old] : null, old].find(value => own.has(value));
+    const find = (map, own) => old => [old, Object.hasOwn(map, old) ? map[old] : null].find(value => own.has(value));
     return { list: find(lists, ownLists), addon: find(addons, ownAddons) };
   }
 
   /** Whether settings were ever saved here, so a restore would replace them. */
-  app.get('/api/restore', async (req, res) => res.json({ settings: Boolean(await db.get('SELECT 1 FROM user_settings WHERE user_id=? LIMIT 1', req.user.id)) }));
+  app.get('/api/restore', async (req, res) => res.json({ settings: Boolean(await db.get('SELECT 1 FROM profiles p WHERE user_id=? AND (EXISTS (SELECT 1 FROM user_settings WHERE profile_id=p.id) OR EXISTS (SELECT 1 FROM player_settings WHERE profile_id=p.id)) LIMIT 1', req.user.id)) }));
 
-  route('profiles', profilesInput, ({ items }, user) => db.transaction(async tx => {
+  accountRoute('profiles', profilesInput, async (tx, { items }, user) => {
     await tx.get('SELECT id FROM users WHERE id=? FOR UPDATE', user.id);
-    const here = await tx.all('SELECT id,name FROM profiles WHERE user_id=? ORDER BY created_at', user.id), ids = matchProfiles(items, here);
+    const here = await tx.all('SELECT id,name,avatar_key,theme_color FROM profiles WHERE user_id=? ORDER BY created_at', user.id), ids = matchNamed(items, here);
     // The profile every account starts with makes room while nobody has used it.
-    let blank = here.length === 1 && here[0].name === 'Main' && !ids.includes(here[0].id) && !(await tx.get(`SELECT 1 FROM profiles p WHERE id=? AND (EXISTS (SELECT 1 FROM watch_states WHERE profile_id=p.id) OR EXISTS (SELECT 1 FROM list_items WHERE profile_id=p.id)
-      OR EXISTS (SELECT 1 FROM lists WHERE profile_id=p.id AND lower(name)<>'saved') OR EXISTS (SELECT 1 FROM channels WHERE profile_id=p.id AND kind='own') OR EXISTS (SELECT 1 FROM user_settings WHERE profile_id=p.id)
+    let blank = here.length === 1 && here[0].name === 'Main' && here[0].avatar_key === 'avatar-1' && !here[0].theme_color && !ids.includes(here[0].id) && !(await tx.get(`SELECT 1 FROM profiles p WHERE id=? AND (EXISTS (SELECT 1 FROM watch_states WHERE profile_id=p.id) OR EXISTS (SELECT 1 FROM list_items WHERE profile_id=p.id)
+      OR EXISTS (SELECT 1 FROM lists WHERE profile_id=p.id AND lower(name)<>'saved') OR EXISTS (SELECT 1 FROM channels WHERE profile_id=p.id AND kind='own') OR EXISTS (SELECT 1 FROM user_settings WHERE profile_id=p.id) OR EXISTS (SELECT 1 FROM player_settings WHERE profile_id=p.id)
       OR EXISTS (SELECT 1 FROM pick_dismissals WHERE profile_id=p.id) OR EXISTS (SELECT 1 FROM integration_grants WHERE profile_id=p.id))`, here[0].id)) ? here[0].id : null;
     const names = here.map(profile => profile.name);
     let count = here.length;
@@ -70,41 +71,40 @@ export function addRestoreRoutes(app, { db, admit, allowPrivate, schemas }) {
       blank = null; names.push(name);
     }
     return { ids };
-  }));
+  });
 
-  route('lists', listsInput, ({ items, create }, user) => inProfile(user, async tx => {
-    const here = await tx.all('SELECT id,name FROM lists WHERE user_id=? AND profile_id=?', user.id, user.profile_id), ids = [];
+  route('lists', listsInput, async (tx, { items, create }, user) => {
     // Saved is known by its name, however that is written.
-    const same = (a, b) => a === b || a.toLowerCase() === 'saved' && b.toLowerCase() === 'saved';
-    for (const item of items) {
-      let list = here.find(other => other.id === item.id) ?? here.find(other => same(other.name, item.name));
-      if (!list && create) {
-        here.push(list = { id: randomUUID(), name: item.name });
-        await tx.run('INSERT INTO lists(id,user_id,profile_id,name,description,created_at,updated_at) VALUES(?,?,?,?,?,?,?)', list.id, user.id, user.profile_id, item.name, item.description, item.at, item.changed);
-      }
-      ids.push(list?.id ?? null);
+    const named = list => list.name.toLowerCase() === 'saved' ? { ...list, name: 'Saved' } : list;
+    const here = (await tx.all('SELECT id,name FROM lists WHERE user_id=? AND profile_id=?', user.id, user.profile_id)).map(named), wanted = items.map(named);
+    const ids = matchNamed(wanted, here), names = here.map(list => list.name);
+    if (create) for (const [index, item] of wanted.entries()) {
+      if (ids[index]) continue;
+      const name = freeName(item.name, names);
+      names.push(name); ids[index] = randomUUID();
+      await tx.run('INSERT INTO lists(id,user_id,profile_id,name,description,created_at,updated_at) VALUES(?,?,?,?,?,?,?)', ids[index], user.id, user.profile_id, name, item.description, item.at, item.changed);
     }
     return { ids };
-  }));
+  });
 
-  route('items', itemsInput, async ({ items }, user) => {
-    const { list } = await owned(db, user, { lists: {}, addons: {} });
+  route('items', itemsInput, async (tx, { items }, user) => {
+    const { list } = await owned(tx, user, { lists: {}, addons: {} });
     if (!items.every(item => list(item.list))) fail(404, 'List not found');
-    await db.run(`INSERT INTO list_items(id,list_id,user_id,profile_id,media_type,media_id,video_id,title,poster,release_info,created_at)
+    await tx.run(`INSERT INTO list_items(id,list_id,user_id,profile_id,media_type,media_id,video_id,title,poster,release_info,created_at)
       SELECT t.key,t.list,?,?,t.type,t.id,t.video,t.title,t.poster,t.year,t.at FROM json_to_recordset(?::json) AS t(key text,list text,type text,id text,video text,title text,poster text,year text,at text) ON CONFLICT DO NOTHING`,
       user.id, user.profile_id, JSON.stringify(items.map(item => ({ ...item, key: randomUUID(), poster: link(item.poster) }))));
   });
 
   // Whatever changed last is right, cleared places included.
-  route('history', historyInput, async ({ items }, user) => {
+  route('history', historyInput, async (tx, { items }, user) => {
     const rows = unique(items.toSorted((a, b) => a.at < b.at ? -1 : 1), item => [item.type, item.id, item.video]);
-    await db.run(`INSERT INTO watch_states AS w (id,user_id,profile_id,media_type,media_id,video_id,watched,position_seconds,duration_seconds,created_at,updated_at,dismissed_at)
+    await tx.run(`INSERT INTO watch_states AS w (id,user_id,profile_id,media_type,media_id,video_id,watched,position_seconds,duration_seconds,created_at,updated_at,dismissed_at)
       SELECT t.key,?,?,t.type,t.id,t.video,t.watched::int,t.position,t.duration,t.created,t.at,t.dismissed FROM json_to_recordset(?::json) AS t(key text,type text,id text,video text,watched boolean,position int,duration int,created text,at text,dismissed text)
       ON CONFLICT(user_id,profile_id,media_type,media_id,COALESCE(video_id,'')) DO UPDATE SET watched=excluded.watched,position_seconds=excluded.position_seconds,duration_seconds=COALESCE(excluded.duration_seconds,w.duration_seconds),updated_at=excluded.updated_at,
         dismissed_at=CASE WHEN w.dismissed_at>excluded.updated_at THEN w.dismissed_at ELSE excluded.dismissed_at END WHERE excluded.updated_at>w.updated_at`,
       user.id, user.profile_id, JSON.stringify(rows.map(row => ({ key: randomUUID(), ...row }))));
   });
-  route('dismissals', dismissalsInput, ({ items }, user) => db.run('INSERT INTO pick_dismissals(profile_id,media_type,media_id,created_at) SELECT ?,t.type,t.id,t.at FROM json_to_recordset(?::json) AS t(type text,id text,at text) ON CONFLICT DO NOTHING', user.profile_id, JSON.stringify(items)));
+  route('dismissals', dismissalsInput, (tx, { items }, user) => tx.run('INSERT INTO pick_dismissals(profile_id,media_type,media_id,created_at) SELECT ?,t.type,t.id,t.at FROM json_to_recordset(?::json) AS t(type text,id text,at text) ON CONFLICT DO NOTHING', user.profile_id, JSON.stringify(items)));
 
   /** A channel as this profile can have it: its own lists only, and pictures from public addresses. */
   function channelOf(item, list) {
@@ -114,10 +114,10 @@ export function addRestoreRoutes(app, { db, admit, allowPrivate, schemas }) {
     const read = channelConfigSchema.safeParse({ ...config, sources: own(config.sources), slots }), name = text(40).safeParse(item.name);
     return read.success && name.success ? { name: name.data, config: read.data, colour: channelColours.includes(item.colour) ? item.colour : 'blue', number: z.number().int().min(1).max(999).catch(1).parse(item.number) } : null;
   }
-  route('channels', channelsInput, ({ items, taken, ...ids }, user) => inProfile(user, async tx => {
+  route('channels', channelsInput, async (tx, { items, taken, ...ids }, user) => {
     const { list } = await owned(tx, user, ids), used = new Set(taken), result = [];
     for (const item of items) {
-      const here = await tx.all('SELECT id,kind,ready_key,name,number,config_json FROM channels WHERE profile_id=? AND user_id=?', user.profile_id, user.id), own = here.filter(row => row.kind === 'own'), key = readyKey.parse(item.key);
+      const here = await tx.all('SELECT id,kind,ready_key,name,number,config_json FROM channels WHERE profile_id=? AND user_id=? ORDER BY id FOR UPDATE', user.profile_id, user.id), own = here.filter(row => row.kind === 'own'), key = readyKey.parse(item.key);
       const free = own.filter(row => !used.has(row.id));
       let found = own.find(row => row.id === item.id)?.id ?? free.find(row => key && row.ready_key === key)?.id ?? free.find(row => row.name === item.name)?.id;
       // One that is still here showed a list that was deleted, and is back under another id.
@@ -140,7 +140,7 @@ export function addRestoreRoutes(app, { db, admit, allowPrivate, schemas }) {
       result.push(found ?? null);
     }
     return { ids: result };
-  }));
+  });
 
   /** The rows of Home, without those of lists and addons that are not here. */
   function layoutOf(layout, { list, addon }) {
@@ -152,7 +152,9 @@ export function addRestoreRoutes(app, { db, admit, allowPrivate, schemas }) {
       ...page.catalogModes && { catalogModes: Object.fromEntries(Object.entries(page.catalogModes).flatMap(([key, mode]) => row(key) ? [[row(key), mode]] : [])) } }]);
     return { ...layout, pages: Object.fromEntries(pages), ...layout.hero && { hero: { ...layout.hero, source: row(layout.hero.source) ?? 'auto' } }, ...layout.newEpisodes && { newEpisodes: { ...layout.newEpisodes, listId: list(layout.newEpisodes.listId) ?? '' } } };
   }
-  route('settings', settingsInput, ({ items: [item], ...ids }, user) => inProfile(user, async tx => {
+  // A part of Home from another version of Wadi is left out, not all of Home with it.
+  const layoutSchema = schemas.layout.extend(Object.fromEntries(['hero', 'newEpisodes', 'madeForYou'].map(key => [key, schemas.layout.shape[key].catch(undefined)])));
+  route('settings', settingsInput, async (tx, { items: [item], ...ids }, user) => {
     const here = await owned(tx, user, ids);
     // Empty is a choice too: the defaults. What cannot be read leaves things as they are.
     const read = (schema, value, change = result => result) => {
@@ -160,14 +162,14 @@ export function addRestoreRoutes(app, { db, admit, allowPrivate, schemas }) {
       const result = schema.safeParse(value);
       return result.success ? JSON.stringify(change(result.data)) : null;
     };
-    const values = [read(schemas.layout, item.layout, layout => layoutOf(layout, here)), read(schemas.playback, item.playback), read(schemas.automatic, item.automatic, value => ({ ...value, preferredAddon: here.addon(value.preferredAddon) ?? '' })), read(schemas.subtitles, item.subtitles)];
+    const values = [read(layoutSchema, item.layout, layout => layoutOf(layout, here)), read(schemas.playback, item.playback), read(schemas.automatic, item.automatic, value => ({ ...value, preferredAddon: here.addon(value.preferredAddon) ?? '' })), read(schemas.subtitles, item.subtitles)];
     const columns = ['browse_layout_json', 'playback_prefs_json', 'auto_playback_json', 'subtitle_style_json'];
     await tx.run(`INSERT INTO user_settings AS s (user_id,profile_id,${columns},skip_segments_enabled) VALUES(?,?,${columns.map(() => "COALESCE(?,'{}')")},?)
       ON CONFLICT(user_id,profile_id) DO UPDATE SET ${columns.map(column => `${column}=COALESCE(?,s.${column})`)},skip_segments_enabled=excluded.skip_segments_enabled,updated_at=wadi_now()`, user.id, user.profile_id, ...values, item.skip, ...values);
-  }));
+  });
   // Choices for a title or a device's first defaults, from before those stayed on the device.
-  route('player', playerInput, async ({ items }, user) => {
+  route('player', playerInput, async (tx, { items }, user) => {
     const rows = unique(items, item => [item.type, item.id]).flatMap(({ value, ...item }) => { const read = schemas.player.safeParse(value); return read.success ? [{ ...item, value: JSON.stringify(read.data) }] : []; });
-    if (rows.length) await db.run('INSERT INTO player_settings(profile_id,media_type,media_id,value) SELECT ?,t.type,t.id,t.value FROM json_to_recordset(?::json) AS t(type text,id text,value text) ON CONFLICT(profile_id,media_type,media_id) DO UPDATE SET value=excluded.value', user.profile_id, JSON.stringify(rows));
+    if (rows.length) await tx.run('INSERT INTO player_settings(profile_id,media_type,media_id,value) SELECT ?,t.type,t.id,t.value FROM json_to_recordset(?::json) AS t(type text,id text,value text) ON CONFLICT(profile_id,media_type,media_id) DO UPDATE SET value=excluded.value', user.profile_id, JSON.stringify(rows));
   });
 }

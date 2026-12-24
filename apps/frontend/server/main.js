@@ -309,7 +309,8 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
             res.json(value);
         });
     }
-    const prefsSchema = z.object(Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, (value === null ? z.string().nullable() : typeof value === 'number' ? z.number().finite() : typeof value === 'boolean' ? z.boolean() : z.string().max(100)).optional()])));
+    const prefsSchema = z.object(Object.fromEntries(Object.entries(defaults).map(([key, value]) => [key, (value === null ? z.string().nullable() : typeof value === 'number' ? z.number().finite() : typeof value === 'boolean' ? z.boolean() : z.string().max(100)).optional()])))
+        .refine(({ subtitle_outline_width: width = 0 }) => width >= 0 && width <= 6, 'Outline width must be between 0 and 6').refine(({ playback_speed: speed = 1 }) => speed >= 0.25 && speed <= 4, 'Playback speed must be between 0.25 and 4');
     for (const route of ['/api/settings/player-defaults', '/api/settings/player-override/:type/:id']) {
         app.get(route, async (req, res) => {
             const row = (await get('SELECT value FROM player_settings WHERE profile_id=? AND media_type=? AND media_id=?', req.user.profile_id, req.params.type ?? '', req.params.id ?? ''));
@@ -317,9 +318,6 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         });
         app.put(route, async (req, res) => {
             const value = prefsSchema.parse(req.body);
-            if (value.subtitle_outline_width !== undefined && (value.subtitle_outline_width < 0 || value.subtitle_outline_width > 6)) fail(400, 'Outline width must be between 0 and 6');
-            if (value.playback_speed !== undefined && (value.playback_speed < 0.25 || value.playback_speed > 4))
-                fail(400, 'Playback speed must be between 0.25 and 4');
             const prior = (await get('SELECT value FROM player_settings WHERE profile_id=? AND media_type=? AND media_id=?', req.user.profile_id, req.params.type ?? '', req.params.id ?? ''));
             const merged = { ...(prior ? JSON.parse(prior.value) : {}), ...value };
             (await run('INSERT INTO player_settings(profile_id,media_type,media_id,value) VALUES(?,?,?,?) ON CONFLICT(profile_id,media_type,media_id) DO UPDATE SET value=excluded.value', req.user.profile_id, req.params.type ?? '', req.params.id ?? '', JSON.stringify(merged)));
