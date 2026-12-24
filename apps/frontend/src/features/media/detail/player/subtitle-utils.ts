@@ -5,7 +5,7 @@ export type SubtitleCue = {
 }
 
 // Files come from strangers. These are far above any real one, and no pattern below looks at a letter more than a few times.
-const mostCues = 50_000, longestCue = 5000
+export const mostCues = 50_000, longestCue = 5000
 
 /** SubRip and WebVTT, or the spoken lines of an SSA or ASS file. */
 export function parseSubtitleText(text: string): SubtitleCue[] {
@@ -39,16 +39,22 @@ function parseDialogue(lines: string[]): SubtitleCue[] {
     const parts = value.split(',')
     // The text comes last and can have commas of its own.
     const text = parts.slice(fields.length - 1).join(',').slice(0, longestCue)
-    // A drawing is shapes written as numbers, not words.
-    if (/\{[^{}]*\\p[1-9]/.test(text)) continue
-    addCue(cues, parseTimestamp(parts[fields.indexOf('start')]?.trim() ?? ''), parseTimestamp(parts[fields.indexOf('end')]?.trim() ?? ''), text.replace(/\{[^{}]*\}/g, '').replace(/\\h/g, ' '))
+    addCue(cues, parseTimestamp(parts[fields.indexOf('start')]?.trim() ?? ''), parseTimestamp(parts[fields.indexOf('end')]?.trim() ?? ''), text, true)
   }
   return cues.sort((a, b) => a.start - b.start)
 }
 
-function addCue(cues: SubtitleCue[], start: number, end: number, words: string) {
+/** What a line says, as plain words. Styled ones come from an SSA or ASS file, and may say nothing. */
+export function spokenText(words: string, styled = false) {
+  const text = words.slice(0, longestCue)
+  if (!styled) return cleanSubtitleText(text)
+  // A drawing is shapes written as numbers, not words.
+  return /\{[^{}]*\\p[1-9]/.test(text) ? '' : cleanSubtitleText(text.replace(/\{[^{}]*\}/g, '').replace(/\\[hn]/g, ' '))
+}
+
+function addCue(cues: SubtitleCue[], start: number, end: number, words: string, styled = false) {
   if (cues.length >= mostCues) return
-  const text = cleanSubtitleText(words.slice(0, longestCue))
+  const text = spokenText(words, styled)
   if (Number.isFinite(start) && Number.isFinite(end) && text) cues.push({ start, end, text })
 }
 

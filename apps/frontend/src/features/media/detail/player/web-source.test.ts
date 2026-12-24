@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { openFile, rankAudio, SourceProblem, type FileAudio } from './web-source'
+import { openFile, rankAudio, readProblem, SourceProblem, type FileAudio } from './web-source'
 
 const read = (reachable = false) => openFile('https://example.test/film.mkv?token=synthetic', { reachable, signal: new AbortController().signal, onReconnecting: () => {} })
 const answer = (body: BodyInit | null, init: ResponseInit) => vi.stubGlobal('fetch', vi.fn(async () => new Response(body, init)))
@@ -20,6 +20,11 @@ it('knows a web page and a file type nobody reads', async () => {
 it('answers that a provider keeps web pages out, and asks only once to find out', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
   await expect(read()).resolves.toBe('closed'); expect(fetch).toHaveBeenCalledOnce()
+})
+
+it('tells a lost connection from a browser that refuses the video', () => {
+  for (const error of [new TypeError('Load failed'), new DOMException('', 'NetworkError'), new DOMException('', 'AbortError')]) expect(readProblem(error)).toMatchObject({ passing: true, message: 'The network connection to the provider failed.' })
+  for (const name of ['NotSupportedError', 'InvalidStateError', 'EncodingError']) expect(readProblem(new DOMException('', name))).toMatchObject({ passing: false, message: 'This video could not be decoded in this browser.' })
 })
 
 it('ranks sound by choice, then language, then the file’s default, with commentary last', () => {

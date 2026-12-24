@@ -1,6 +1,6 @@
 import type { AudioCodec, AudioEncodingConfig, EncodedPacket, InputAudioTrack, InputVideoTrack, MediaCodec, Output } from 'mediabunny'
 import { mixInto, outputChannels } from './output-channels'
-import { LEFT, readProblem, SourceProblem } from './web-source'
+import { clockShift, LEFT, readProblem, SourceProblem } from './web-source'
 
 /** How much to have ready, in seconds. Reading stops at the first and starts again at the second, so it comes in few requests. */
 const AHEAD = 30, REFILL = 15
@@ -82,8 +82,7 @@ export async function repackage({ video, track: pictureTrack, start: fileStart, 
   await new Promise<void>(resolve => source.addEventListener('sourceopen', () => resolve(), { once: true }))
   URL.revokeObjectURL(address)
   if (Number.isFinite(duration)) source.duration = duration
-  /** What to take off the file's times. A picture often begins a few frames in, and that is no reason to move it. */
-  const shift = Math.abs(fileStart) > .5 ? fileStart : 0
+  const shift = clockShift(fileStart)
 
   /** Where the element is on its way to. With nothing loaded there yet, Safari can call the jump done and stand at the start instead. */
   let aim: number | null = null

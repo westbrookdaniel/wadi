@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { buildSubtitleProxyUrl } from '../stream-playback'
 import { decodeSubtitles } from './decode-subtitles'
+import type { WatchLines } from './state'
 import { parseSubtitleText, type SubtitleCue } from './subtitle-utils'
 
-type Track = { url: string; language: string; growing?: boolean }
+type Track = { url: string; language: string; growing?: boolean; watch?: WatchLines }
 /** Far more than any real subtitle file. A link can lead to a whole video, or to something that never ends. */
 const largest = 10 * 2 ** 20
 /** After this many milliseconds the next file is a better bet. */
@@ -26,11 +27,12 @@ async function readBytes(response: Response) {
 type Result = { url?: string; cues: SubtitleCue[]; failed: boolean }
 
 /** The lines of the subtitle file that is on. */
-export function useSubtitleTrack({ url, language = '', growing = false }: Partial<Track> = {}) {
+export function useSubtitleTrack({ url, language = '', growing = false, watch }: Partial<Track> = {}) {
   const [result, setResult] = useState<Result>({ url, cues: [], failed: false })
   if (result.url !== url) setResult({ url, cues: [], failed: false })
   useEffect(() => {
     if (!url) return
+    if (watch) return watch(cues => setResult({ url, cues, failed: false }))
     let cancelled = false
     const controller = new AbortController()
     if (growing) {
@@ -58,7 +60,7 @@ export function useSubtitleTrack({ url, language = '', growing = false }: Partia
         controller.abort()
       }).finally(() => clearTimeout(timer))
     return () => { cancelled = true; clearTimeout(timer); controller.abort() }
-  }, [url, language, growing])
+  }, [url, language, growing, watch])
   // Never render the previous language while a new track is loading or off.
   return url && result.url === url ? result : { cues: [], failed: false }
 }

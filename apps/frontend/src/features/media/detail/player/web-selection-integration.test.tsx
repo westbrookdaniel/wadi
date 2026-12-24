@@ -40,7 +40,7 @@ beforeEach(() => {
   useAppStore.setState({ activeProfileId: 'web-tracks' })
   mocks.plan.mockImplementation(async (track: unknown) => ({ track, type: 'audio/mp4' }))
   mocks.open.mockImplementation(async (url: string): Promise<OpenFile> => ({
-    container: 'video/x-matroska', audios: inside[/(one|two|three)/.exec(url)![1]], ranges: true, leave: () => {}, close: () => {}, measure: async () => ({ duration: 1000, start: 0 }),
+    container: 'video/x-matroska', audios: inside[/(one|two|three)/.exec(url)![1]], subtitles: null, recall: async () => {}, ranges: true, leave: () => {}, close: () => {}, measure: async () => ({ duration: 1000, start: 0 }),
     video: { getCodecParameterString: async () => 'avc1.640028', getCodec: async () => 'avc' } as unknown as OpenFile['video'],
   }))
   mocks.request.mockImplementation(async (path: string) => {
@@ -165,6 +165,25 @@ it('says when a source turns out not to have the language, and keeps what was on
   await screen.findByText('ENGLISH')
   view.close()
 })
+
+it('finds the language inside the file of the other source, and offers no other source for it then', async () => {
+  const answer = mocks.request.getMockImplementation()!, open = mocks.open.getMockImplementation()!, three = 'https://example.test/three.mkv'
+  const watch = (show: (cues: object[]) => void) => { show([{ start: 0, end: 900, text: 'ITALIANO' }]); return () => {} }
+  const inFile = [{ id: '3', label: 'ita', language: 'ita', forced: false, hearing: false, text: true, url: 'in-file:9/3', watch }]
+  mocks.open.mockImplementation(async (url: string) => ({ ...await open(url), ...url === three && { subtitles: { tracks: inFile, shift: 0, watched: true } } }))
+  mocks.request.mockImplementation(async (path: string) => path.includes('/streams/') ? { responses: [{ addon_id: 'provider', response: { streams: [streams[0], { url: three, title: 'Film 2024 1080p English\n💬 Italian\n5 GB', subtitles }, { ...streams[1], title: 'Film 2024 720p English\n💬 Italian German\n2 GB' }] } }] } : answer(path))
+  const view = await show(), first = await tracks(), list = await first.show('Subtitles')
+  await press(list.getByRole('button', { name: /^English/ })); await screen.findByText('ENGLISH')
+  await press(await first.panel.findByRole('button', { name: 'Italian, 1080p, 5.0 GB' }))
+  await screen.findByText('ITALIANO', undefined, { timeout: 5000 })
+  const next = await tracks(), now = await next.show('Subtitles')
+  expect(on(now)).toEqual(['Italian, In this file'])
+  const others = within(await next.panel.findByRole('region', { name: 'From another source' }))
+  expect(others.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual(['German, 720p, 2.0 GB'])
+  await act(() => new Promise(resolve => setTimeout(resolve, 3300)))
+  expect(screen.queryByText(/^No Italian/)).toBeNull(); expect(screen.getByText('ITALIANO')).toBeInTheDocument()
+  view.close()
+}, 15_000)
 
 /** Asks for Italian subtitles from the second source, with English ones on. */
 async function askItalian(more: object = {}, others: object[] = []) {

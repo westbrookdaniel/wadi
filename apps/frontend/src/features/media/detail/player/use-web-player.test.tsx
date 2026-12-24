@@ -4,24 +4,25 @@ import { fakeVideo } from '@/test/video'
 import { useDeviceStore } from '@/store/device-store'
 import { useWebPlayer } from './use-web-player'
 import { SourceProblem, type FileAudio, type OpenFile } from './web-source'
+import type { FileSubtitles } from './web-subtitles'
 
 // Reading a file and feeding MediaSource belong to a real browser: scripts/player-smoke/web-formats.mjs covers them. This is what is decided around them.
-const mocks = vi.hoisted(() => ({ open: vi.fn(), repackage: vi.fn(), plan: vi.fn(), seek: vi.fn(), setAudio: vi.fn(), close: vi.fn(), fail: (() => {}) as (problem: unknown) => void, picture: 'video/mp4' as string | null, stuck: false }))
+const mocks = vi.hoisted(() => ({ open: vi.fn(), repackage: vi.fn(), plan: vi.fn(), seek: vi.fn(), setAudio: vi.fn(), close: vi.fn(), fail: (() => {}) as (problem: unknown) => void, picture: 'video/mp4' as string | null, stuck: false, ahead: 0 }))
 vi.mock('./web-source', async original => ({ ...await original<object>(), openFile: mocks.open }))
 vi.mock('./web-remux', () => ({ videoType: async () => mocks.picture, planAudio: mocks.plan, repackage: mocks.repackage }))
 
 const sound = (id: string, language: string, more: Partial<FileAudio> = {}): FileAudio => ({ id, language, label: language, default: false, track: { id, getCodecParameterString: async () => 'ec-3', getCodec: async () => 'eac3' } as unknown as FileAudio['track'], ...more })
 const file = (audios: FileAudio[], more: Partial<OpenFile> = {}): OpenFile => ({
-  container: 'video/x-matroska', audios, ranges: true, leave: () => {}, close: mocks.close, measure: async () => ({ duration: 1000, start: 0 }),
+  container: 'video/x-matroska', audios, subtitles: null, recall: async () => {}, ranges: true, leave: () => {}, close: mocks.close, measure: async () => ({ duration: 1000, start: 0 }),
   video: { getCodecParameterString: async () => 'avc1.640028', getCodec: async () => 'avc' } as unknown as OpenFile['video'], ...more,
 })
 let video: ReturnType<typeof fakeVideo>
 beforeEach(() => {
   video = fakeVideo()
-  mocks.picture = 'video/mp4'; mocks.stuck = false; mocks.plan.mockImplementation(async (track: unknown) => ({ track, type: 'audio/mp4' }))
+  mocks.picture = 'video/mp4'; mocks.stuck = false; mocks.ahead = 0; mocks.plan.mockImplementation(async (track: unknown) => ({ track, type: 'audio/mp4' }))
   mocks.repackage.mockImplementation(async (options: { video: HTMLVideoElement; position: number; onFailed: (problem: unknown) => void }) => {
     options.video.src = 'blob:here'; options.video.currentTime = options.position; mocks.fail = options.onFailed
-    return { ahead: () => 0, resumesAt: () => 0, stuck: () => mocks.stuck, seek: mocks.seek, setAudio: mocks.setAudio, close: () => {} }
+    return { ahead: () => mocks.ahead, resumesAt: () => 0, stuck: () => mocks.stuck, seek: mocks.seek, setAudio: mocks.setAudio, close: () => {} }
   })
 })
 afterEach(() => { video.restore(); vi.useRealTimers(); vi.clearAllMocks(); useDeviceStore.setState({ detectPlaceholderClips: true }) })
@@ -43,6 +44,55 @@ it('hands the link to the browser when it can play what is inside, and closes it
   expect(player.element.currentTime).toBe(60); expect(player.state()).toMatchObject({ duration: 1000, playing: true, selectedAudioTrackId: '1' })
   expect(mocks.repackage).not.toHaveBeenCalled()
   await act(() => player.result.current.seek(700)); expect(player.element.currentTime).toBe(700); expect(video.sources).toHaveBeenCalledOnce()
+  player.unmount()
+})
+
+const inFile = (...texts: boolean[]) => ({ shift: 0, watched: true, tracks: texts.map((text, index) => ({ id: String(index + 2), label: '', language: 'eng', forced: false, text, url: text ? `in-file:1/${index}` : null })) }) as unknown as FileSubtitles
+
+it('repackages a file the browser could play when it has subtitles to read, but not for pictures, or when that is not possible', async () => {
+  const plain = [sound('1', 'jpn', { track: { getCodecParameterString: async () => 'mp4a.40.2' } as unknown as FileAudio['track'] })], container = 'video/mp4'
+  mocks.open.mockResolvedValue(file(plain, { container, subtitles: inFile(true, false), measure: async () => ({ duration: 1000, start: 58 }) }))
+  const player = open(); await player.ready()
+  expect(mocks.repackage).toHaveBeenCalledOnce(); expect(player.state().subtitleTracks).toHaveLength(2)
+  // The player counts from zero, whatever the file does.
+  expect((await mocks.open.mock.results[0].value as OpenFile).subtitles!.shift).toBe(58); player.unmount()
+  mocks.open.mockResolvedValue(file(plain, { container, subtitles: inFile(false) }))
+  const pictures = open(); await pictures.ready(); expect(mocks.repackage).toHaveBeenCalledOnce(); expect(pictures.state().subtitleTracks).toMatchObject([{ text: false }]); pictures.unmount()
+  mocks.picture = null; mocks.open.mockResolvedValue(file(plain, { container, subtitles: inFile(true) }))
+  const native = open(); await native.ready(); expect(mocks.repackage).toHaveBeenCalledOnce(); expect(native.state().subtitleTracks).toEqual([]); native.unmount()
+})
+
+it('leaves the file to the browser when repackaging it for its subtitles goes wrong, at once or partway, but not when the connection does', async () => {
+  const plain = [sound('1', 'jpn', { track: { getCodecParameterString: async () => 'mp4a.40.2' } as unknown as FileAudio['track'] })], url = 'https://example.test/film.mkv'
+  const both = () => file(plain, { container: 'video/mp4', subtitles: inFile(true, false) })
+  mocks.open.mockImplementation(async () => both())
+  mocks.repackage.mockRejectedValueOnce(new DOMException('', 'NotSupportedError'))
+  const first = open(); await waitFor(() => expect(video.sources).toHaveBeenLastCalledWith(url)); await first.ready()
+  expect(first.state()).toMatchObject({ error: null, currentTime: 60, subtitleTracks: [{ text: false }] }); expect(mocks.repackage).toHaveBeenCalledOnce(); first.unmount()
+
+  mocks.repackage.mockClear(); video.sources.mockClear()
+  const later = open(); await later.ready(); act(() => { later.element.currentTime = 200 })
+  // It may have been a moment's trouble, so it gets the same second and third chance as any other.
+  for (const tries of [2, 3]) { act(() => mocks.fail(new SourceProblem('This video could not be decoded in this browser.'))); await waitFor(() => expect(mocks.repackage).toHaveBeenCalledTimes(tries)); await later.ready() }
+  act(() => mocks.fail(new SourceProblem('This video could not be decoded in this browser.')))
+  await waitFor(() => expect(video.sources).toHaveBeenLastCalledWith(url)); await later.ready()
+  expect(later.state()).toMatchObject({ error: null, currentTime: 200, playing: true }); expect(mocks.repackage).toHaveBeenCalledTimes(3); later.unmount()
+
+  video.sources.mockClear(); mocks.open.mockImplementation(async () => ({ ...both(), measure: async () => { throw new SourceProblem('The network connection to the provider failed.', true) } }))
+  const gone = open(); await waitFor(() => expect(gone.state()).toMatchObject({ status: 'error', error: 'The network connection to the provider failed.' }))
+  expect(video.sources).not.toHaveBeenCalled(); gone.unmount()
+})
+
+it('looks up what is still on after every jump, once the picture is there, and keeps what it read when the source opens again', async () => {
+  const recall = vi.fn(async () => {}), subtitles = inFile(true)
+  mocks.open.mockResolvedValue(file([sound('1', 'jpn')], { subtitles, recall }))
+  const player = open(); await player.ready(); await act(() => new Promise(resolve => setTimeout(resolve, 600))); expect(recall).not.toHaveBeenCalled()
+  mocks.ahead = 5; await waitFor(() => expect(recall).toHaveBeenCalledExactlyOnceWith(60))
+  Object.defineProperty(player.element, 'buffered', { value: { length: 0 } }); mocks.seek.mockImplementation((seconds: number) => { player.element.currentTime = seconds })
+  await act(() => player.result.current.seek(700)); await waitFor(() => expect(recall).toHaveBeenCalledTimes(2)); expect(recall).toHaveBeenLastCalledWith(700)
+  expect(mocks.open.mock.calls[0][1].subtitles).toBeUndefined(); mocks.ahead = 0
+  act(() => mocks.fail(new SourceProblem('The network connection to the provider failed.', true)))
+  await waitFor(() => expect(mocks.open).toHaveBeenCalledTimes(2)); expect(mocks.open.mock.calls[1][1].subtitles).toBe(subtitles)
   player.unmount()
 })
 

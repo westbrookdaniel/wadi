@@ -23,6 +23,7 @@ A pick doesn't wait for every addon. Wadi picks at once when a ready source meet
 **Audio & subtitles** is one button in the player and opens in the same place, with a tab for each. Only one of Sources and this is open at a time.
 
 - **Subtitles** lists one row for each language: what the viewer chose or prefers, this device's language, the audio's language and English first, and the rest under **All languages**. A language with several tracks opens to show each one and where it's from.
+- Text subtitles inside an MKV or WebM file work on desktop and web alike, and those inside an MP4 on desktop only. Subtitles stored as pictures are named but can't be shown. Styled ones show as plain words, without drawings. On the web, a provider that keeps web pages from reading the file also keeps its subtitles.
 - Which track is on follows one order. Something picked by hand for this video wins, then what was picked for the title, then the preferred language, then English when the audio is in another known language. Off stays off. Signs-only and commentary tracks are never picked as full subtitles.
 - A file that doesn't load within 20 seconds, is over 10 MB or has no lines is marked, and the next track in the same language is tried. A short message appears only when none of them work. Pressing a marked track tries it again.
 - **Out of sync?** moves the words in steps of 0.1 or 0.5 seconds. The change is remembered for that subtitle file with that episode and release, and never carries over to another.

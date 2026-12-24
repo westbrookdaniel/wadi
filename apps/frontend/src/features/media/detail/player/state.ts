@@ -1,3 +1,8 @@
+import type { SubtitleCue } from './subtitle-utils'
+
+/** Hands over the lines of a track the player reads itself, and all of them again whenever there are more. The answer stops it. */
+export type WatchLines = (show: (cues: SubtitleCue[]) => void) => () => void
+
 export type PlayerStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 // A desktop seek rebuilds the buffer but keeps the timeline and controls usable.
@@ -38,7 +43,7 @@ export type PlayerState = {
   /** A channel or other stream with no end. */
   live?: boolean
   /** Subtitles inside the video file. Picture ones have no text and no link. */
-  subtitleTracks?: Array<{ id: string; label: string; language: string; forced: boolean; hearing?: boolean; text: boolean; url: string | null }>
+  subtitleTracks?: Array<{ id: string; label: string; language: string; forced: boolean; hearing?: boolean; text: boolean; url: string | null; watch?: WatchLines }>
 }
 
 export type LocalPlaybackState = {
