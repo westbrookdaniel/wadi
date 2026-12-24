@@ -16,6 +16,7 @@ import { failure } from './addon-failure'
 import { ActionButton, LoadError, PageHeader, Section, Setting, SettingsLoading } from './controls'
 import { ImportDialog } from './import/import-dialog'
 import { ImportMenu } from './import/import-menu'
+import { RestoreDialog } from './import/restore-dialog'
 import { OptionsMenu } from './options-menu'
 import { SortableList, SortableRow, moveOptions } from './sortable'
 
@@ -38,13 +39,14 @@ function matches(addon: AddonRecord, search: string) {
 }
 
 export function AddonSettings() {
-  const query = useQuery(addonsQuery()), [importing, setImporting] = useState(false)
-  const importMenu = <Setting id="import-addons"><ImportMenu onStremio={() => setImporting(true)} /></Setting>
+  const query = useQuery(addonsQuery()), [importing, setImporting] = useState<'stremio' | 'wadi' | null>(null)
+  const importMenu = <Setting id="import-addons"><ImportMenu onStremio={() => setImporting('stremio')} onWadi={() => setImporting('wadi')} /></Setting>
   return <>
     <PageHeader title="Addons" action={query.data?.length === 0 ? null : importMenu} />
     <AddAddon />
     {query.data ? <InstalledAddons addons={query.data} importMenu={importMenu} /> : query.isError ? <LoadError onRetry={() => void query.refetch()}>Couldn’t load your addons.</LoadError> : <SettingsLoading rows={4} />}
-    <ImportDialog open={importing} onClose={() => setImporting(false)} />
+    <ImportDialog open={importing === 'stremio'} onClose={() => setImporting(null)} />
+    <RestoreDialog open={importing === 'wadi'} onClose={() => setImporting(null)} opener='[data-setting="import-addons"] button' />
   </>
 }
 

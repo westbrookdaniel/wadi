@@ -86,6 +86,16 @@ test('addons on private addresses and other kinds of link are refused', async t 
   assert.equal(Number((await db.get('SELECT count(*) AS n FROM addons')).n), 0);
 });
 
+test('imports at the same time stay within the limit, and add nothing twice', async t => {
+  const { db, call, origin } = await setUp(t);
+  await db.run(`INSERT INTO addons(id,user_id,source_url,transport,manifest_json) SELECT 'a'||n,'u','https://a'||n||'.example.test/x','http','{"id":"z","name":"Z","version":"1","resources":["stream"]}' FROM generate_series(1,195) n`);
+  const urls = name => Array.from({ length: 6 }, (_, index) => `${origin}/${name}-${index}/manifest.json`);
+  const answers = await Promise.all(['one', 'one', 'two', 'three'].map(name => call('POST', '/api/import/addons', { urls: urls(name) })));
+  assert.deepEqual(answers.map(answer => answer.status), [200, 200, 200, 200]);
+  const all = answers.flatMap(answer => answer.body.items.map(item => item.status));
+  assert.deepEqual([all.filter(status => status === 'added').length, (await db.get("SELECT count(*)::int AS n FROM addons WHERE user_id='u'")).n], [5, 200]);
+});
+
 test('the library keeps its dates and order, and what is already saved', async t => {
   const { call, send, db } = await setUp(t);
   const lists = (await call('GET', '/api/lists')).body.items;

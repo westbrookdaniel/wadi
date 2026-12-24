@@ -45,14 +45,14 @@ export function Setting({ id, children, className, ...props }: { id: SettingId; 
   return <section ref={ref} data-setting={id} className={cn('settings-target', className)} {...props}>{children}</section>
 }
 
-export function SettingRow({ id, label = settings[id].label, help, error, changed, onReset, dense, disabled, children }: {
-  id: SettingId; label?: string; help?: ReactNode; error?: ReactNode; changed?: boolean; onReset?: () => void; dense?: boolean; disabled?: boolean; children?: ReactNode
+export function SettingRow({ id, label = settings[id].label, help, error, changed, onReset, dense, disabled, stacked, children }: {
+  id: SettingId; label?: string; help?: ReactNode; error?: ReactNode; changed?: boolean; onReset?: () => void; dense?: boolean; disabled?: boolean; /** More than one button: on a phone they go below the text. */ stacked?: boolean; children?: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useReveal(ref, id)
   const control = `setting-${id}`
   return <div ref={ref} data-setting={id} className={cn('settings-target settings-row', dense ? 'min-h-[52px] py-1.5' : 'min-h-[66px] py-[11px]')}>
-    <div className={cn('min-w-0 flex-1 basis-32', disabled && 'opacity-55')}>
+    <div className={cn('min-w-0 flex-1 basis-32', stacked && 'max-[800px]:basis-full', disabled && 'opacity-55')}>
       <label htmlFor={control} className="font-medium [overflow-wrap:anywhere]">{label}</label>
       {changed ? <span className="ml-2 inline-block size-[7px] rounded-full bg-primary align-middle"><span className="sr-only">Changed</span></span> : null}
       {help ? <div id={`${control}-help`} className="text-[13px] leading-snug text-muted-foreground">{help}</div> : null}

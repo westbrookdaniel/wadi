@@ -2,9 +2,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { logout, selectProfile } from '@/api/queries'
 import { flushAutosaves } from '@/lib/autosave'
 import { useAppStore } from '@/store/app-store'
+import { MAX_PROFILES } from '../../../shared/profiles.js'
 
 /** The server refuses more. */
-export const PROFILE_LIMIT = 5
+export const PROFILE_LIMIT = MAX_PROFILES
 
 /** Both wait for settings that are still being saved. */
 export function useSwitchProfile() {

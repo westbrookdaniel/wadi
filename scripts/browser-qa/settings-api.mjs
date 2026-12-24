@@ -67,6 +67,13 @@ export function createSettingsApi(name = 'settings') {
         state.addons = [...state.addons, { ...addon(`added-${state.next++}`, `Imported ${state.next}`, ['stream']), source_url: url }]; return { status: 'added' }; }) });
       case 'POST /api/import/library': return ok({ ok: true });
       case 'POST /api/import/history': return ok({ missed: 0 });
+      case 'GET /api/restore': return ok({ settings: Boolean(state.chosen) });
+      case 'POST /api/restore/profiles': return ok({ ids: body.items.map(item => {
+        const here = state.profiles.find(other => other.id === item.id) ?? state.profiles.find(other => other.name === item.name);
+        if (here || state.profiles.length >= 5) return here?.id ?? null;
+        const created = profile(`new-${state.next++}`, item.name, item.avatar_key); state.profiles = [...state.profiles, created]; return created.id; }) });
+      case 'POST /api/restore/lists': case 'POST /api/restore/channels': return ok({ ids: body.items.map(item => `${item.id}-here`) });
+      case 'POST /api/restore/items': case 'POST /api/restore/history': case 'POST /api/restore/dismissals': case 'POST /api/restore/settings': case 'POST /api/restore/player': return ok({ ok: true });
       case 'PUT /api/addons/order': if (body.ids?.length !== state.addons.length) return fail(400, 'Invalid addon order'); state.addons = body.ids.map(id => state.addons.find(item => item.id === id)); return ok({ items: state.addons });
       case 'GET /api/catalogs': return ok({ items: state.addons.flatMap(item => (item.manifest.catalogs ?? []).map(catalog => ({ addon_id: item.id, addon_name: item.manifest.name, catalog }))) });
       case 'GET /api/lists': return ok({ items: state.lists });

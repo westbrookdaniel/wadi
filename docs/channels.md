@@ -79,4 +79,4 @@ Playing on a channel never writes a saved position or adds to Continue Watching.
 
 ## Limits
 
-30 channels for each profile, 50 titles playing in a channel (from a long watchlist, the ones added last; with a mix among them, the same number from each source), four mixes of 24 titles, 12 rules to include and 12 to leave out, 24 pinned and 300 removed titles in a mix, 20 slots, 10 titles in a slot. Everything belongs to one profile and goes with it when the profile or account is deleted. Channels are in the account export.
+30 channels for each profile, 50 titles playing in a channel (from a long watchlist, the ones added last; with a mix among them, the same number from each source), four mixes of 24 titles, 12 rules to include and 12 to leave out, 24 pinned and 300 removed titles in a mix, 20 slots, 10 titles in a slot. Everything belongs to one profile and goes with it when the profile or account is deleted. Channels are in the account export, with how far those that play in order have got, and can be [restored](development.md#restore-from-wadi).
