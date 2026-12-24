@@ -109,17 +109,17 @@ function DialogContent({
 
 /**
  * For a dialog opened from code, without a DialogTrigger inside it. Radix only returns focus to a
- * trigger, so this one remembers what had focus and gives it back.
+ * trigger, so this one remembers what had focus and gives it back. `onCloseAutoFocus` is for when that is gone.
  */
 function ReturnFocusDialogContent(props: React.ComponentProps<typeof DialogContent>) {
   const opener = React.useRef<Element | null>(null)
   return <DialogContent {...props}
-    onOpenAutoFocus={() => { opener.current = document.activeElement }}
+    onOpenAutoFocus={event => { opener.current = document.activeElement; props.onOpenAutoFocus?.(event) }}
     onCloseAutoFocus={event => {
       const element = opener.current
       // Another panel took its place, and the focus is already there.
       if (document.activeElement?.closest('[role="dialog"][data-state="open"]')) { event.preventDefault(); return }
-      if (!(element instanceof HTMLElement) || !element.isConnected || element === document.body) return
+      if (!(element instanceof HTMLElement) || !element.isConnected || element === document.body) { props.onCloseAutoFocus?.(event); return }
       event.preventDefault()
       element.focus()
     }} />

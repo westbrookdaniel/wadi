@@ -234,6 +234,24 @@ Full install/desktop packaging needs access to Electron and FFmpeg binary downlo
 
 For browser QA on a separate machine, build the frontend in the cloud, commit all source changes, then run `node scripts/browser-qa/build-bundle.mjs /tmp/wadi-browser-qa-<revision>`. Package that directory and transfer it through the approved file channel. The bundle records the exact commit and checksums, includes only tracked source/public frontend files/generated media, and runs with Node alone. Follow its README for desktop/mobile, persistence, rewind and interrupted-start assertions. Its synthetic backend is not auth-security or live-provider acceptance. No browser, build, database, secret or provider access is needed on the streaming box beyond serving those static test bytes.
 
+## Import from Stremio
+
+**Settings → Addons → Import from** reads the file from Stremio's *Export user data* (`stremioExport.json`). The format is undocumented and the file is untrusted, so `src/features/settings/import/stremio-export.ts` keeps only what it recognises.
+
+The file never leaves the browser. Only the chosen addons, titles and places are sent, in parts of at most 500, to `/api/import/addons`, `/library` and `/history`. The Stremio email, tokens and everything else in it are neither sent nor stored. Importing the same file again changes nothing, and an import that was stopped can be run again.
+
+| | Comes over | Stays behind |
+| --- | --- | --- |
+| Addons (whole account) | New ones that answer, after the addons already there, through the same checks as a pasted link | Local ones (`localhost`, home network), Stremio's retired `*.strem.io/stremio/v1` addon |
+| Library (chosen profile) | Films and series, into Saved, with their dates | Titles removed in Stremio, and types or ids that no addon has details for |
+| Watch history (chosen profile) | Watched films and episodes, and places to continue | How many times something was watched, notification settings |
+
+- Something newer in Wadi is never overwritten, and nothing is marked unwatched. A place that is in Continue Watching stays in it, and one removed since stays out.
+- Stremio keeps one date per title. Its watched episodes share that date, a second apart, so they stay in order.
+- The 20 latest places appear in Continue Watching. The others are stored as dismissed on their own date, which is how For you knows that nobody turned them down. They still resume from the title's page.
+- Stremio packs watched episodes into bits that only make sense beside the show's episode list. The list comes from the installed details addon and is kept in `episode_catalogs`. Without one, only the current episode and the last seen one come over, and the result says "N of M".
+- Limits: a 64 MB file, 100 addons and 10,000 titles from it, the latest 5,000 seen episodes of a show, 200 addons and 2,000 import requests an hour per account.
+
 ## Stream addon refresh and failures
 
 Detail pages, the player source chooser and episode selection use independent React Query cache entries per content type, video ID and addon ID. `/api/streams/:type/:id?addon_id=...` filters the authenticated user's installed addons before fetching; omitting the filter retains the aggregate API for existing clients. Each upstream request has a ten-second deadline. Next-episode preparation fills the same per-addon cache without starting playback. Fast results can be selected while other addons are still loading.

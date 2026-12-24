@@ -16,10 +16,10 @@ const FACTS_KEPT = 1000;
 const NEVER = new Date(0).toISOString();
 const age = (at, now) => at ? now - Date.parse(at) : Infinity;
 
-/** Run at most `CONCURRENCY` jobs at once and start no new ones after the deadline. */
-export async function gently(jobs, deadline) {
+/** Run a few jobs at once and start no new ones after the deadline. */
+export async function gently(jobs, deadline, atOnce = CONCURRENCY) {
   const queue = [...jobs];
-  await Promise.all(Array.from({ length: CONCURRENCY }, async () => { while (queue.length && Date.now() < deadline) await queue.shift()(); }));
+  await Promise.all(Array.from({ length: atOnce }, async () => { while (queue.length && Date.now() < deadline) await queue.shift()(); }));
 }
 const supportsMeta = (addon, type, id) => addon.manifest.resources.some(resource => {
   const { name, types, idPrefixes } = typeof resource === 'string' ? { name: resource, types: addon.manifest.types, idPrefixes: addon.manifest.idPrefixes } : resource;
@@ -155,8 +155,10 @@ export function library({ db, userAddons, fetchMetadata, fetchCatalog, clock = D
    * lists and catalog copies; only titles found in neither cost a lookup, a few per call.
    */
   async function history(user, { day, offered = [], deadline, lookups = 6 }) {
+    // Nobody chose to put these away: an import does that with old places, and dates them as they are.
+    const open = 'WHERE watched=0 AND dismissed_at IS DISTINCT FROM updated_at';
     const watched = await db.all(`SELECT media_type,media_id,count(*) FILTER (WHERE watched=1)::int AS finished,max(updated_at) AS at,
-      max(CASE WHEN duration_seconds>0 THEN position_seconds::float/duration_seconds END) FILTER (WHERE watched=0) AS progress,max(dismissed_at) FILTER (WHERE watched=0) AS removed_at
+      max(CASE WHEN duration_seconds>0 THEN position_seconds::float/duration_seconds END) FILTER (${open}) AS progress,max(dismissed_at) FILTER (${open}) AS removed_at
       FROM watch_states WHERE user_id=? AND profile_id=? AND (watched=1 OR position_seconds>0) GROUP BY media_type,media_id ORDER BY max(updated_at) DESC,media_id`, user.id, user.profile_id);
     const listed = await db.all('SELECT DISTINCT ON (media_type,media_id) media_type,media_id,created_at AS at FROM list_items WHERE user_id=? AND profile_id=? ORDER BY media_type,media_id,created_at DESC', user.id, user.profile_id);
     const dismissed = await db.all('SELECT media_type,media_id,created_at AS at FROM pick_dismissals WHERE profile_id=?', user.profile_id);

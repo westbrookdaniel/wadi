@@ -76,6 +76,10 @@ The desktop development build and sign-in window were opened, and the web login 
 - Delay one addon while another responds quickly. Fast results should appear immediately, and late ones must not move the row under the pointer or the focused row; a hung addon should fail after its own ten-second timeout.
 - Fail one provider (including TorBox), then all providers. Confirm named non-blocking messages, a reason where known, and a retry for each failed addon. Retry should not refetch successful addons, and working/cached streams should remain usable. Repeat in the Sources drawer and the player's episode picker.
 
+## Import from Stremio
+
+- Export your own data from Stremio's settings and import it in **Settings → Addons**. Compare the addons, Saved, Continue Watching and a half-watched show with Stremio. Tests only use made-up files.
+
 ## Playback defaults and source switching
 
 - Choose different resolution/language/recovery defaults for two profiles; switch between them and reopen on another device. A profile without an override uses device defaults; Fine tuning → Use this device’s defaults restores those defaults.

@@ -36,7 +36,7 @@ The page asks for similar titles only when the viewer scrolls down to them, and 
 
 ## Rules
 
-- **Taste.** Finishing a film or show counts 1, saving 0.5. Stopping in the first quarter and leaving it for two weeks counts −0.35, "Not for me" −0.25. Removing a title from Continue Watching before halfway counts −0.15, and it does not come back as a pick. Everything halves after 60 days. A long series counts like one finished film, however many episodes were seen.
+- **Taste.** Finishing a film or show counts 1, saving 0.5. Stopping in the first quarter and leaving it for two weeks counts −0.35, "Not for me" −0.25. Removing a title from Continue Watching before halfway counts −0.15, and it does not come back as a pick. A place an import put away counts for nothing. Everything halves after 60 days. A long series counts like one finished film, however many episodes were seen.
 - **Match.** Half how well a title fits the whole taste, half how close it is to one liked title, using genres weighed by how rare they are. A shared director or actor adds to it. Rating (up to 7.5; higher counts no more) and place in the catalog add a little, and matter more while little is known. Among equally good titles, each profile has its own lasting order, so the same famous few do not come up for everyone.
 - **Mix.** Neither films nor series exceed two thirds, near-identical titles push each other down, one title per franchise.
 - **Left out.** Anything started, finished, saved or dismissed; unreleased titles; ratings under 5; unrated titles in catalogs that normally rate.
