@@ -35,6 +35,9 @@ async function addonIds(all: FileAddon[], signal: AbortSignal): Promise<Ids> {
   }))
 }
 
+/** Home and the source rules name addons, and one that answers late had no name yet. */
+export const settingsAgain = (now: RestoreProgress): RestoreProgress => ({ ...now, addons: null, sent: { ...now.sent, settings: 0 }, missed: { ...now.missed, settings: 0 } })
+
 /** Sends the next request of one part. What was sent is stored, and all of it can be sent again. */
 export async function sendRestore(part: RestorePart, plan: RestorePlan, now: RestoreProgress, signal: AbortSignal): Promise<RestoreProgress> {
   if (part === 'addons') return sendNextAddons(plan.addons, now, signal)

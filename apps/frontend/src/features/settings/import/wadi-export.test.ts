@@ -48,6 +48,18 @@ describe('a Wadi download', () => {
     expect(read({ channel_places: [{ channel_id: 'c1', aired: { main: { x: 'y' } } }, null, 7] }).channels[0].value.aired).toEqual({ main: { x: 'y' } })
   })
 
+  it('has nothing from after it was made, so a wrong date cannot win again and again', () => {
+    const file = read({ watch_states: [state('p1', 'tt1', { updated_at: '2999-01-01T00:00:00.000Z', dismissed_at: '2999-01-01T00:00:00.000Z' })] })
+    expect(file.history[0].value).toMatchObject({ at: at(9), dismissed: at(9) })
+  })
+
+  it('leaves out pictures no request could hold', () => {
+    const huge = `data:image/png;base64,${'A'.repeat(1_200_000)}`
+    const file = read({ profiles: [{ ...person('p1', 'Maya'), avatar_key: huge, theme_color: huge }], list_items: [item('l1', 'p1', 'tt1', { poster: huge }), item('l1', 'p1', 'tt2', { poster: 'https://art.example.test/2.jpg' })] })
+    expect(file.lists.filter(unit => unit.to === 'items').map(unit => unit.value.poster)).toEqual([null, 'https://art.example.test/2.jpg'])
+    expect(JSON.stringify(file).length).toBeLessThan(10_000)
+  })
+
   it('leaves out what does not fit together', () => {
     const file = read({ profiles: [...account.profiles, { id: 'p3', name: '  ' }, null, { id: { a: 1 }, name: 'x' }],
       lists: [list('l1', 'p1'), list('l9', 'gone'), list('l8', '__proto__'), { ...list('l7', 'p1'), created_at: 'soon' }], list_items: [item('l1', 'p2', 'tt5'), item('nowhere', 'p1', 'tt6'), item('l1', 'p1', 'x'.repeat(513)), item('l1', 'p1', 'tt7', { title: '\u0000' })],

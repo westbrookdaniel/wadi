@@ -17,7 +17,9 @@ const MAX_ROWS = 100_000, MAX_PROFILES = 50, MAX_LISTS = 1000, MAX_CHANNELS = 60
 const MAX_CHANNEL = 250_000
 
 const whole = (value: unknown) => Math.min(1_000_000, Math.floor(count(value)))
-const date = (value: unknown) => { const time = typeof value === 'string' ? Date.parse(value) : NaN; return Number.isNaN(time) ? undefined : new Date(Math.min(Math.max(time, 0), Date.now())).toISOString() }
+const dateBy = (latest: number) => (value: unknown) => { const time = typeof value === 'string' ? Date.parse(value) : NaN; return Number.isNaN(time) ? undefined : new Date(Math.min(Math.max(time, 0), latest)).toISOString() }
+/** A link longer than this is a whole picture, too much for a request, and would not be shown. */
+const short = (value: unknown) => typeof value === 'string' && value.length <= 2048 ? value : null
 const rows = (value: unknown) => (Array.isArray(value) ? value.slice(0, MAX_ROWS) : []).filter(isObject)
 const first = (key: string) => (a: Loose, b: Loose) => String(a[key]).localeCompare(String(b[key]))
 const size = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length
@@ -27,10 +29,12 @@ export function readWadiExport(source: string, installed: { source_url: string; 
   const file = parse(source)
   if (!isObject(file) || typeof file.version !== 'number' || !Array.isArray(file.profiles)) return null
   if (file.version !== VERSION) return 'newer'
+  // Nothing in it is from after it was made. A wrong date would otherwise be the newest every time.
+  const made = dateBy(Date.now())(file.exported_at), date = dateBy(made ? Date.parse(made) : Date.now())
 
   const profiles = new Map(rows(file.profiles).sort(first('created_at')).flatMap(row => {
     const id = identity(row.id), name = text(row.name, 40)
-    return id && name ? [[id, { id, name, avatar_key: row.avatar_key, theme_color: row.theme_color, at: date(row.created_at) ?? new Date().toISOString() }] as const] : []
+    return id && name ? [[id, { id, name, avatar_key: short(row.avatar_key), theme_color: short(row.theme_color), at: date(row.created_at) ?? new Date().toISOString() }] as const] : []
   }).slice(0, MAX_PROFILES))
   /** One profile after the other, because a request is about one. */
   const perProfile = (table: unknown, read: (row: Loose) => Omit<Unit, 'profile'> | null, most = MAX_ROWS) => {
@@ -45,7 +49,7 @@ export function readWadiExport(source: string, installed: { source_url: string; 
   const owners = new Map(lists.map(unit => [unit.value.id, unit.profile]))
   const items = perProfile(file.list_items, row => {
     const list = row.list_id, id = identity(row.media_id), type = text(row.media_type, 100), title = text(row.title), at = date(row.created_at), video = row.video_id ? identity(row.video_id) : null
-    return id && type && title && at && video !== undefined && owners.get(list) === row.profile_id ? { to: 'items', quiet: true, value: { list, type, id, video, title, poster: row.poster, year: text(row.release_info, 100) ?? null, at } } : null
+    return id && type && title && at && video !== undefined && owners.get(list) === row.profile_id ? { to: 'items', quiet: true, value: { list, type, id, video, title, poster: short(row.poster), year: text(row.release_info, 100) ?? null, at } } : null
   })
   const states = perProfile(file.watch_states, row => {
     const id = identity(row.media_id), type = text(row.media_type, 100), at = date(row.updated_at), video = row.video_id ? identity(row.video_id) : null

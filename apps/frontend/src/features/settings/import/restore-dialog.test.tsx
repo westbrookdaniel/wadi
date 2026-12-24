@@ -57,6 +57,28 @@ describe('Restore from Wadi', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Restore your data' })).toHaveFocus())
   })
 
+  it('puts an addon that answers later in its place, and not when settings were left out', async () => {
+    for (const off of [false, true]) {
+      const { app, dialog } = await start()
+      await choose(dialog)
+      if (off) await userEvent.click(await within(dialog).findByRole('switch', { name: 'Settings' }))
+      else await within(dialog).findByRole('switch', { name: 'Settings' })
+      await restore(dialog)
+      await within(dialog).findByRole('button', { name: 'Done' })
+      const before = app.writes('/api/restore/settings')
+      expect(before).toHaveLength(off ? 0 : 2)
+      for (const call of before) expect((call.body as { addons: object }).addons).not.toHaveProperty('old-silent')
+      Object.assign(app.api.state, { awake: true })
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Try Old Harbour again' }))
+      await waitFor(() => expect(row(dialog, 'Addons')).not.toHaveTextContent('of'))
+      if (!off) await waitFor(() => expect(app.writes('/api/restore/settings')).toHaveLength(4))
+      expect(await within(dialog).findByRole('button', { name: 'Done' })).toBeInTheDocument()
+      expect(app.writes('/api/restore/settings').slice(before.length)).toMatchObject(off ? [] : Array(2).fill({ body: { addons: { 'old-silent': expect.any(String), 'old-maple': expect.any(String) } } }))
+      expect(app.writes('/api/restore/history')).toHaveLength(3)
+      resetSettingsApp(); request.mockReset()
+    }
+  })
+
   it('leaves settings that are here alone, and without new profiles only fills in the others', async () => {
     const { app, dialog } = await start({ chosen: true })
     await choose(dialog)

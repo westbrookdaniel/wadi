@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { matchNamed } from '../../../../shared/profiles.js'
 import { Switch } from '../controls'
 import { WadiTile } from './import-menu'
-import { planRestore, sendRestore, type RestorePart } from './send-restore'
+import { planRestore, sendRestore, settingsAgain, type RestorePart } from './send-restore'
 import { FilePicker, Row, Sending, TransferDialog } from './transfer'
 import { counted, useFileDrop, useSending, wideButton } from './use-transfer'
 import { readWadiExport, type WadiExport } from './wadi-export'
@@ -23,7 +23,7 @@ export function RestoreDialog({ open, onClose, opener }: { open: boolean; onClos
 }
 
 function Restore({ phone, onBusy, onClose }: { phone: boolean; onBusy: (busy: boolean) => void; onClose: () => void }) {
-  const client = useQueryClient(), [found, setFound] = useState<{ file: WadiExport; settings: boolean } | null>(null), sending = useSending(parts, sendRestore, onBusy)
+  const client = useQueryClient(), [found, setFound] = useState<{ file: WadiExport; settings: boolean } | null>(null), sending = useSending(parts, sendRestore, onBusy, settingsAgain)
   const read = async (text: string) => {
     const [installed, { settings }] = await Promise.all([client.ensureQueryData(addonsQuery()), apiRequest<{ settings: boolean }>('/api/restore'), client.ensureQueryData(profilesQuery())])
     const file = readWadiExport(text, installed)
