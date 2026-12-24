@@ -1,0 +1,112 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ToastProvider } from '@/components/ui/toast'
+import { useAppStore } from '@/store/app-store'
+import { fakeVideo } from '@/test/video'
+import { StreamPlaybackPage } from '../stream-playback-page'
+import type { FileAudio, OpenFile } from './web-source'
+
+// The real page, preferences and web player. Only reading a file and feeding the browser are made up.
+const mocks = vi.hoisted(() => ({ request: vi.fn(), plan: vi.fn(), setAudio: vi.fn(), open: vi.fn() }))
+vi.mock('@/api/client', () => ({ apiRequest: mocks.request, ApiError: Error }))
+vi.mock('@/lib/desktop', () => ({ desktopBridge: () => undefined }))
+vi.mock('./web-source', async original => ({ ...await original<object>(), openFile: mocks.open }))
+vi.mock('./web-remux', () => ({ videoType: async () => 'video/mp4', planAudio: mocks.plan, repackage: async ({ video, position }: { video: HTMLVideoElement; position: number }) => {
+  video.src = 'blob:here'; video.currentTime = position
+  return { ahead: () => 0, resumesAt: () => 0, stuck: () => false, seek: () => {}, setAudio: mocks.setAudio, close: () => {} }
+} }))
+const sound = (id: string, language: string, more: Partial<FileAudio> = {}): FileAudio => ({ id, language, label: language, default: false, track: { id, getCodecParameterString: async () => 'ec-3', getCodec: async () => 'eac3' } as unknown as FileAudio['track'], ...more })
+const inside: Record<string, FileAudio[]> = {
+  one: [sound('1', 'eng', { channels: 6, default: true }), sound('2', 'eng', { channels: 2, kind: 'commentary' }), sound('3', 'eng', { channels: 2, kind: 'description' }), sound('4', 'jpn', { channels: 2 })],
+  two: [sound('1', 'jpn'), sound('2', 'eng', { default: true }), sound('9', 'eng', { kind: 'commentary' })],
+}
+const subtitles = ['eng', 'fra'].map(lang => ({ id: lang, lang, url: `https://example.test/${lang}.srt` }))
+const streams = [{ url: 'https://example.test/one.mkv', title: '1080p\n20 GB', subtitles }, { url: 'https://example.test/two.mkv', title: '720p\n2 GB', subtitles }]
+const defaults = {
+  subtitles_enabled: true, subtitle_language: null, subtitle_delay_seconds: 0, subtitle_size: 1, subtitle_position: 0, subtitle_text_color: '#FFFFFF', subtitle_background_color: '#000000',
+  subtitle_background_opacity: 0, subtitle_outline_color: '#000000', subtitle_outline_width: 1.5, subtitle_outline_style: 'outline', subtitle_font_family: 'sans-serif', subtitle_offset_x: 0,
+  subtitle_offset_y: 0, playback_speed: 1, preferred_audio_language: null, preferred_audio_track_id: null,
+}
+let video: ReturnType<typeof fakeVideo>
+beforeEach(() => {
+  localStorage.clear(); sessionStorage.clear(); video = fakeVideo()
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  vi.stubGlobal('VTTCue', class { constructor(readonly startTime: number, readonly endTime: number, readonly text: string) {} })
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(`1\n00:00:00,000 --> 00:15:00,000\n${url.includes('fra') ? 'FRENCH' : 'ENGLISH'}\n`)))
+  useAppStore.setState({ activeProfileId: 'web-tracks' })
+  mocks.plan.mockImplementation(async (track: unknown) => ({ track, type: 'audio/mp4' }))
+  mocks.open.mockImplementation(async (url: string): Promise<OpenFile> => ({
+    container: 'video/x-matroska', audios: inside[/(one|two)/.exec(url)![1]], ranges: true, leave: () => {}, close: () => {}, measure: async () => ({ duration: 1000, start: 0 }),
+    video: { getCodecParameterString: async () => 'avc1.640028', getCodec: async () => 'avc' } as unknown as OpenFile['video'],
+  }))
+  mocks.request.mockImplementation(async (path: string) => {
+    if (path.includes('playback-settings')) return { settings: null }
+    if (path.includes('player-defaults')) return defaults
+    if (path.includes('player-override')) return {}
+    if (path.includes('introdb')) return { enabled: false }
+    if (path.includes('/settings/playback')) return { stream_action: 'internal', external_player_template: 'vlc://{url}' }
+    if (path.includes('/watch-data/')) return { items: [], media_type: 'movie', media_id: 'film' }
+    if (path === '/api/addons') return { items: [{ id: 'provider', manifest: { name: 'Provider', resources: ['stream'], types: ['movie'] } }] }
+    if (path.includes('/streams/')) return { responses: [{ addon_id: 'provider', response: { streams } }] }
+    if (path.includes('/subtitles/')) return { responses: [] }
+    return { items: [] }
+  })
+})
+afterEach(() => { video.restore(); vi.unstubAllGlobals(); vi.clearAllMocks(); useAppStore.setState({ activeProfileId: null }); localStorage.clear(); sessionStorage.clear() })
+
+async function show() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const view = render(<QueryClientProvider client={client}><ToastProvider><StreamPlaybackPage media={{ id: 'film', type: 'movie', name: 'Film', raw: {} }} stream={streams[0]} target={{ mediaType: 'movie', mediaId: 'film', videoId: null }} onBack={() => {}} /></ToastProvider></QueryClientProvider>)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled(), { timeout: 4000 })
+  return { close: () => { view.unmount(); client.clear() } }
+}
+const press = (element: Element) => act(async () => { fireEvent.click(element) })
+async function tracks() {
+  if (!screen.queryByRole('dialog', { name: 'Audio & subtitles' })) await press(screen.getByRole('button', { name: /^Audio & subtitles/ }))
+  const panel = within(await screen.findByRole('dialog', { name: 'Audio & subtitles' }))
+  return { panel, audio: within(panel.getByRole('region', { name: 'Audio' })), subtitles: within(panel.getByRole('region', { name: 'Subtitles' })) }
+}
+const on = (region: { getAllByRole: (role: string, options: { pressed: boolean }) => HTMLElement[] }) => region.getAllByRole('button', { pressed: true }).map(button => button.getAttribute('aria-label') ?? button.textContent)
+
+it('names the sound in a file, and keeps the kind, language and subtitles for another source but not their sync', async () => {
+  const view = await show()
+  const { panel, audio, subtitles } = await tracks()
+  expect(audio.getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['English, 5.1', 'English, Stereo, commentary', 'English, Stereo, audio description', 'Japanese, Stereo'])
+  await press(audio.getByRole('button', { name: 'English, Stereo, commentary' }))
+  await waitFor(() => expect(mocks.setAudio).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ track: expect.objectContaining({ id: '2' }) })))
+  await press(subtitles.getByRole('button', { name: /^French|All languages/ }))
+  if (subtitles.queryByRole('button', { name: /^French/, pressed: false })) await press(subtitles.getByRole('button', { name: /^French/ }))
+  await screen.findByText('FRENCH'); expect(mocks.open).toHaveBeenCalledOnce()
+  await press(panel.getByRole('button', { name: '0.5 seconds later' })); expect(panel.getByText('0.5 s later')).toBeInTheDocument()
+
+  await press(screen.getByRole('button', { name: 'Sources' }))
+  await press(await screen.findByRole('button', { name: /^Keeps buffering/ }))
+  await waitFor(() => expect(mocks.open).toHaveBeenLastCalledWith(streams[1].url, expect.anything()))
+  await waitFor(() => expect(mocks.setAudio).toHaveBeenLastCalledWith(expect.objectContaining({ track: expect.objectContaining({ id: '9' }) })))
+  const next = await tracks()
+  expect(on(next.audio)).toEqual([expect.stringMatching(/commentary/i)]); expect(on(next.subtitles)).toEqual([expect.stringMatching(/^French/)])
+  expect(next.panel.getByText('No change')).toBeInTheDocument()
+  view.close()
+})
+
+it('goes back to the sound that plays, and forgets the one the browser refused', async () => {
+  mocks.plan.mockImplementation(async (track: { id: string }) => track.id === '4' ? null : { track, type: 'audio/mp4' })
+  const view = await show(), { audio } = await tracks(), saved = () => Object.entries(localStorage).filter(([key]) => key.includes('override')).map(([, value]) => value as string).join()
+  await press(audio.getByRole('button', { name: 'Japanese, Stereo' }))
+  await screen.findByText("This browser can't play that audio track")
+  await waitFor(() => expect(on(audio)).toEqual(['English, 5.1'])); await waitFor(() => expect(saved()).not.toContain('jpn'))
+  view.close()
+})
+
+it('lends the subtitles that are on to an iPhone’s fullscreen, moved as far as in the panel', async () => {
+  const cues: Array<{ startTime: number; endTime: number; text: string }> = [], track = { mode: 'disabled', cues, addCue: (cue: typeof cues[number]) => cues.push(cue), removeCue: (cue: typeof cues[number]) => cues.splice(cues.indexOf(cue), 1) }
+  Object.defineProperty(HTMLMediaElement.prototype, 'addTextTrack', { configurable: true, value: () => track })
+  const view = await show(), { panel, subtitles } = await tracks(), element = document.querySelector('video')!
+  await press(subtitles.getByRole('button', { name: /^English/ })); await screen.findByText('ENGLISH')
+  await press(panel.getByRole('button', { name: '0.5 seconds later' })); expect(cues).toEqual([])
+  act(() => { element.dispatchEvent(new Event('webkitbeginfullscreen')) })
+  expect(track.mode).toBe('showing'); expect(cues).toMatchObject([{ startTime: .5, endTime: 900.5, text: 'ENGLISH' }])
+  await press(subtitles.getByRole('button', { name: 'Off' })); expect(cues).toEqual([]); expect(track.mode).toBe('disabled')
+  view.close()
+})

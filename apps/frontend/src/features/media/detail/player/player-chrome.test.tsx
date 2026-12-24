@@ -12,9 +12,9 @@ function props(): ComponentProps<typeof PlayerChrome> {
     mediaName: 'Test film',
     state: { ...initialPlayerState, status: 'loading', duration: 180, currentTime: 90, playing: true, hasAudio: true },
     warning: null, episodeContext: null, hasEpisodeSwapper: true, forceVisible: false,
-    subtitleLabel: 'Off', playbackSpeed: 1, castReady: false, castConnected: false, castUnavailableReason: null,
+    subtitleLabel: 'Off', playbackSpeed: 1,
     onOpenEpisodeSwapper: vi.fn(), onOpenTracks: vi.fn(), onPlaybackSpeedChange: vi.fn(),
-    onCastToggle: vi.fn(), onBack: vi.fn(), onTogglePlay: vi.fn(), onSeek: vi.fn(),
+    onBack: vi.fn(), onTogglePlay: vi.fn(), onSeek: vi.fn(),
     onVolumeChange: vi.fn(), onToggleMute: vi.fn(),
   }
 }
@@ -103,17 +103,6 @@ it('chooses a speed from a menu with the keyboard, and shows one set elsewhere',
   expect(input.onTogglePlay).not.toHaveBeenCalled()
 })
 
-it('hides unsupported cast speed and audio-track controls while keeping cast playback controls', () => {
-  const input = props()
-  const view = render(<TooltipProvider><PlayerChrome {...input} castReady castConnected /></TooltipProvider>)
-  expect(screen.queryByRole('button', { name: /^Playback speed/ })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Stop casting' })).toBeEnabled()
-  expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled()
-  expect(screen.getByRole('button', { name: /^Audio & subtitles/ })).toBeEnabled()
-  view.rerender(<TooltipProvider><PlayerChrome {...input} /></TooltipProvider>)
-  expect(screen.getByRole('button', { name: /^Playback speed/ })).toBeInTheDocument()
-})
-
 it('tells the page how tall the controls are as they change', () => {
   let resized = () => {}
   vi.stubGlobal('ResizeObserver', class { constructor(changed: () => void) { resized = changed } observe() {} unobserve() {} disconnect() {} })
@@ -126,18 +115,12 @@ it('tells the page how tall the controls are as they change', () => {
   }
 })
 
-it('says in plain words what a phone can’t play, with one way out', () => {
-  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X)')
-  const onClick = vi.fn()
-  const { container } = render(<TooltipProvider><PlayerChrome {...props()} warning="Unsupported audio codec (ac3). " wayOut={{ label: 'Open in VLC', onClick }} /></TooltipProvider>)
-  expect(screen.getByText('This source has sound your phone can’t play.')).toBeInTheDocument(); expect(container.textContent).not.toContain('ac3')
-  fireEvent.click(screen.getByRole('button', { name: 'Open in VLC' })); expect(onClick).toHaveBeenCalledOnce()
-  vi.restoreAllMocks()
-})
-
-it('passes on other warnings as they are, without a way out', () => {
-  render(<TooltipProvider><PlayerChrome {...props()} warning="Playback was interrupted." wayOut={{ label: 'Open in VLC', onClick: vi.fn() }} /></TooltipProvider>)
-  expect(screen.getByText('Playback was interrupted.')).toBeInTheDocument(); expect(screen.queryByRole('button', { name: 'Open in VLC' })).toBeNull()
+it('shows a problem with the video, and picture in picture only where the browser has it', () => {
+  const onPictureInPicture = vi.fn()
+  const view = render(<TooltipProvider><PlayerChrome {...props()} warning="This browser can't play that sound track. Choose another one." /></TooltipProvider>)
+  expect(screen.getByText(/can't play that sound track/)).toBeInTheDocument(); expect(screen.queryByRole('button', { name: 'Picture in picture' })).toBeNull()
+  view.rerender(<TooltipProvider><PlayerChrome {...props()} onPictureInPicture={onPictureInPicture} /></TooltipProvider>)
+  fireEvent.click(screen.getByRole('button', { name: 'Picture in picture' })); expect(onPictureInPicture).toHaveBeenCalledOnce()
 })
 
 it('puts the channel under the title on a phone, and keeps the episode there on a wide screen', () => {

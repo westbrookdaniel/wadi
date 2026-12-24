@@ -43,16 +43,15 @@ export function failureDetail(reason: string) {
   if (/live stream|channel/i.test(reason)) return 'The channel stopped'
   if (/replaced the video/i.test(reason)) return 'Changed the video partway through'
   if (/read or converted/i.test(reason)) return "Couldn't be read or converted"
+  if (/not secure/i.test(reason)) return "The browser blocked its link, which isn't secure"
+  if (soundProblem(reason)) return "This device can't play its sound"
   if (/convert|decode|codec/i.test(reason)) return "This device can't play its format"
   if (/readable/i.test(reason)) return "Didn't send a readable video"
   return "Couldn't play this video"
 }
 
-/** What a player says about a track it can't play, in plain words. Null when it isn't about that. */
-export function codecProblem(warning: string) {
-  const track = /(video|audio) (track )?codec/i.exec(warning)?.[1]
-  return track ? `This source has ${track.toLowerCase() === 'audio' ? 'sound' : 'a picture'} ${/iPhone|Android.*Mobile/i.test(navigator.userAgent) ? 'your phone' : 'this device'} can’t play.` : null
-}
+/** The picture is fine, but nobody would hear anything. */
+export const soundProblem = (reason: string) => /decode the sound|no sound this browser/i.test(reason)
 
 export const needsConversion = (reason: string) => /enable conversion|needs audio or video conversion/i.test(reason)
 

@@ -20,7 +20,6 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('../player', async () => { await mocks.chunk.promise; return import('./media-player-page') })
 vi.mock('@/api/client', () => ({ apiRequest: mocks.request, ApiError: Error }))
-vi.mock('../chromecast', () => ({ getChromecastTransport: () => ({ setOptions: async () => {}, getCastState: () => 'disconnected', on() {}, off() {}, sendMessage: async () => {} }) }))
 vi.mock('hls.js', () => ({ default: class {
   static Events = { MANIFEST_PARSED: 'ready', ERROR: 'error' }
   listeners = new Map<string, () => void>()
@@ -29,7 +28,6 @@ vi.mock('hls.js', () => ({ default: class {
   attachMedia() { queueMicrotask(() => this.listeners.get('ready')?.()) }
   destroy() {}
 } }))
-vi.mock('mediabunny', () => ({ ALL_FORMATS: [], UrlSource: class {}, Input: class {}, CanvasSink: class {}, AudioBufferSink: class {} }))
 
 const streams = [
   { url: 'https://example.invalid/one.mkv', name: 'MediaFusion', title: 'Film 2160p DV', addon_id: 'mf' },

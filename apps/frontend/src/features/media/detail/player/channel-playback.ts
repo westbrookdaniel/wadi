@@ -1,7 +1,8 @@
 import { createContext, type ReactNode } from 'react'
+import type { PlayableStream } from '../types'
 import type { PlayerState } from './state'
 
-export type ChannelPlayer = { state: PlayerState; seek: (seconds: number) => void; controlsVisible: boolean; failed: boolean; casting: boolean }
+export type ChannelPlayer = { state: PlayerState; seek: (seconds: number) => void; controlsVisible: boolean; failed: boolean; /** Every source that didn't play, oldest first. */ failures: Array<{ stream: PlayableStream; reason: string }>; /** The source in use, or the last one tried. */ stream: PlayableStream; openSources: () => void }
 
 /** Present while a channel drives the player: it says where to begin, what follows, and draws over the video. */
 export type ChannelPlayback = {

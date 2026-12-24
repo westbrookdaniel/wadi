@@ -1,4 +1,4 @@
-import { Captions, ChevronRight, Gauge, Languages, RotateCw, Shuffle, type LucideIcon } from 'lucide-react'
+import { Captions, ChevronRight, Gauge, Languages, RotateCw, Shuffle, VolumeX, type LucideIcon } from 'lucide-react'
 import { useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { SettingsSelect } from '@/components/ui/settings-select'
@@ -16,6 +16,8 @@ type Props = {
   open: boolean; onOpenChange: (open: boolean) => void
   sources: Sources; ranked: RankedSource[]
   playing: PlayableStream
+  /** This device can't play the sound of what is on. */
+  silent?: boolean
   /** Such as "Playing now". */
   status: string
   failures: Array<{ url: string | undefined; stream: PlayableStream; reason: string }>
@@ -40,18 +42,22 @@ export function SourceDrawer(props: Props) {
   </PlayerPanel>
 }
 
-function Contents({ sources, ranked, playing, status, failures, language, quality, onQuality, keepRelease, onKeepRelease, target, onSelect, onSmaller, onTryAnother }: Props) {
-  const fixes = useMemo(() => quickFixes(ranked, playing, language, failures.map(failure => failure.url)), [ranked, playing, language, failures])
+function Contents({ sources, ranked, playing, silent, status, failures, language, quality, onQuality, keepRelease, onKeepRelease, target, onSelect, onSmaller, onTryAnother }: Props) {
+  const fixes = useMemo(() => quickFixes(ranked, playing, language, failures.map(failure => failure.url), silent), [ranked, playing, language, failures, silent])
   const resolutions = useMemo(() => [...new Set([...ranked.filter(row => row.eligible).map(row => row.stream), playing].flatMap(stream => parseStreamMetadata(stream).resolution.value ?? []))].sort((a, b) => b - a), [ranked, playing])
   const addonOf = (stream: PlayableStream) => sources.addons.find(item => item.addon.id === stream.addon_id)?.addon
   const current = parseStreamMetadata(playing).resolution.value
   const others = failures.filter(failure => failure.url !== playing.url)
-  const { buffering, subtitles } = fixes
+  const { buffering, subtitles, sound } = fixes
+  // First when Wadi knows that is the trouble.
+  const noSound = sound ? <FixRow icon={VolumeX} title="No sound" becomes={sound.becomes} onClick={() => onSelect(sound.stream)} /> : null
   return <>
     <SourceRow stream={playing} addon={addonOf(playing)} note={status} />
-    {buffering || fixes.language || subtitles || onTryAnother ? <section aria-label="Something wrong?" className="source-fixes">
+    {buffering || sound || fixes.language || subtitles || onTryAnother ? <section aria-label="Something wrong?" className="source-fixes">
       <h3 className="source-heading">Something wrong?</h3>
+      {silent ? noSound : null}
       {buffering ? <FixRow icon={Gauge} title="Keeps buffering" becomes={buffering.becomes} onClick={() => onSmaller(buffering.stream)} /> : null}
+      {silent ? null : noSound}
       {fixes.language ? <FixRow icon={Languages} title="Wrong language" becomes={fixes.language.becomes} onClick={() => onSelect(fixes.language!.stream)} /> : null}
       {subtitles ? <FixRow icon={Captions} title="Subtitles out of sync" becomes={subtitles.becomes} onClick={() => onSelect(subtitles.stream)} /> : null}
       {onTryAnother ? <FixRow icon={Shuffle} title="Something else" becomes="Next best match" onClick={onTryAnother} /> : null}

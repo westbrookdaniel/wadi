@@ -31,7 +31,7 @@ const server = createServer(async (req, res) => {
       res.once('finish',()=>{if(res.writableFinished)completed.push({path,at:Date.now()});});
       res.once('close',()=>{if(!res.writableFinished)aborted.push({path,at:Date.now()});});
     }
-    // Prevent accidental remote calls, including Cast bootstrap and artwork.
+    // Prevent accidental remote calls, including artwork.
     res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob:; font-src 'self' data:; worker-src 'self' blob:");
     let body = {};
     if (['POST','PUT','DELETE'].includes(req.method)) {

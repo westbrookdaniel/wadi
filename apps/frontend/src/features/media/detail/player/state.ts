@@ -29,25 +29,16 @@ export type PlayerState = {
     kind?: 'commentary' | 'description'
   }>
   selectedAudioTrackId: string | null
+  /** Someone asked for this one and it can't be played here, so the one before plays on. */
+  refusedAudioTrackId?: string | null
   /** Playback has run out of loaded video and is waiting for more. */
   buffering?: boolean
-  /** The desktop service is trying to get a dropped connection back. */
+  /** The player is trying to get a dropped connection back. */
   reconnecting?: boolean
   /** A channel or other stream with no end. */
   live?: boolean
   /** Subtitles inside the video file. Picture ones have no text and no link. */
   subtitleTracks?: Array<{ id: string; label: string; language: string; forced: boolean; hearing?: boolean; text: boolean; url: string | null }>
-}
-
-export type CastStateData = {
-  paused?: boolean
-  currentTime?: number
-  duration?: number
-  volume?: number
-  muted?: boolean
-  playbackSpeed?: number
-  selectedAudioTrackId?: string | null
-  selectedSubtitlesTrackId?: string | null
 }
 
 export type LocalPlaybackState = {
