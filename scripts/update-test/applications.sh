@@ -5,24 +5,31 @@ set -eu
 cd "$(dirname "$0")/../.."
 app="/Applications/Wadi Update Test.app"
 [ "$(uname -sm)" = "Darwin arm64" ] || { echo "This needs an Apple Silicon Mac."; exit 1; }
-[ ! -e "$app" ] || { echo "$app is already there. Move it to the Trash first."; exit 1; }
+[ ! -e "$app" ] && [ ! -L "$app" ] || { echo "$app is already there. Move it to the Trash first."; exit 1; }
 cat <<'TEXT'
-This takes about five minutes. An app called "Wadi Update Test" is put in Applications.
-It opens and closes several times and updates itself a few times. At the end it is removed.
+This takes a few minutes. A test app, "Wadi Update Test", opens and closes by itself several times.
+Your own Wadi is not touched. The test app is removed at the end, also if you stop early.
 
-Watch for a message from macOS, such as:
-  - "Wadi Update Test" was prevented from modifying apps on your Mac
-  - "Wadi Update Test" would like to manage or access other apps
-  - a request for your password or keychain
-If one appears, note its exact words and choose Don't Allow. None is expected.
+Watch for any message from macOS about "Wadi Update Test", for example that it
+"was prevented from modifying apps", or one that asks for a password.
+If you see one: write down its words, then choose Don't Allow or Cancel.
 
-Press Return to start, or Control-C to stop.
+Press Return to start. Press Control-C to stop.
 TEXT
 read -r _
-pnpm install --frozen-lockfile >/dev/null
-if node scripts/update-test/run.mjs mac --applications; then
-  echo; echo "It works: the app in Applications replaced itself. If macOS showed no message, nothing more is needed."
+# The app was not there before, so whatever is there now belongs to this test.
+clean() { pkill -KILL -f "^$app/Contents/" 2>/dev/null || :; rm -rf "$app"; }
+trap clean EXIT
+# Control-C also reaches the test, which then removes everything. Wait for that.
+trap : INT TERM HUP
+result=0
+pnpm install --frozen-lockfile >/dev/null && node scripts/update-test/run.mjs mac --applications || result=1
+clean
+echo
+if [ -e "$app" ]; then echo "Please move $app to the Trash."; result=1; fi
+if [ "$result" = 0 ]; then
+  echo "IT WORKS. Did macOS show a message? If not, you are done. If it did, send its words."
 else
-  echo; echo "It did not work. Send the lines above, and the words of any message from macOS."
+  echo "IT DID NOT WORK, or was stopped. Send the lines above, and the words of any message from macOS."
 fi
-[ -e "$app" ] && echo "Please move $app to the Trash." || echo "Everything was removed again."
+exit "$result"

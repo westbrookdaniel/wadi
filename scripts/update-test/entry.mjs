@@ -3,14 +3,18 @@ import { app, dialog, safeStorage } from 'electron';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import updater from 'electron-updater';
 
-const { work, control, hidden } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).updateTest;
+const { work, control, feed, hidden } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).updateTest;
 const userData = join(work, 'data/Wadi');
 mkdirSync(userData, { recursive: true });
 app.setPath('appData', join(work, 'data'));
 app.setPath('userData', userData);
 // Where electron-updater keeps its downloads.
 if (process.platform !== 'win32') process.env.HOME = work;
+// The releases are on this computer. Wadi itself knows no other feed than GitHub's.
+const { autoUpdater } = updater, setFeedURL = autoUpdater.setFeedURL.bind(autoUpdater);
+autoUpdater.setFeedURL = () => setFeedURL({ provider: 'generic', url: feed });
 // No keychain and no keyring: neither is there to ask on a test machine, and on a real one both belong to someone.
 app.commandLine.appendSwitch('use-mock-keychain');
 app.commandLine.appendSwitch('password-store', 'basic');

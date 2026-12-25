@@ -11,10 +11,14 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { releaseFiles } from '../../apps/desktop/src/release-files.mjs';
 
-const kind = process.argv[2], hidden = process.argv.includes('--hidden'), applications = kind === 'mac' && process.argv.includes('--applications'), FEED = 47811, CONTROL = 47812, OLD = '9.0.0', NEW = '9.0.1', NAME = 'Wadi Update Test';
+const kind = process.argv[2], hidden = process.argv.includes('--hidden'), applications = kind === 'mac' && process.argv.includes('--applications'), FEED = 47811, CONTROL = 47812, OLD = '9.0.0', NEW = '9.0.1', NAME = 'Wadi Update Test', ID = 'com.wadi.update-test';
 const work = realpathSync.native(await mkdtemp(join(tmpdir(), 'wadi-update-test-'))), desktop = resolve('apps/desktop');
 const file = version => join(work, 'release', version, releaseFiles(version)[{ mac: 'mac', windows: 'windows', 'windows-everyone': 'windows', appimage: 'appimage', deb: 'deb' }[kind]]);
-const pause = ms => new Promise(done => setTimeout(done, ms));
+// Control-C, or a closed window: everything is removed all the same.
+let stopped = null;
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => { stopped = new Error(`Stopped by ${signal}`); });
+for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {});
+const pause = async ms => { for (const end = Date.now() + ms; Date.now() < end && !stopped;) await new Promise(done => setTimeout(done, Math.min(250, end - Date.now()))); if (stopped) throw stopped; };
 const hash = async path => createHash('sha512').update(await readFile(path)).digest('base64');
 const run = (program, args, options) => execFileSync(program, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...options });
 async function until(what, attempt, seconds = 60) {
@@ -35,7 +39,7 @@ const systems = {
     // As from the Finder: macOS then judges the app itself, and not the terminal that this runs in.
     ...(applications ? { open: () => run('open', ['-n', bundle]) } : {}),
     // macOS keeps a preferences file for every app that has run.
-    uninstall: () => { run('rm', ['-rf', bundle]); run('defaults', ['delete', 'com.wadi.update-test']); run('rm', ['-f', join(homedir(), 'Library/Preferences/com.wadi.update-test.plist')]); },
+    uninstall: () => { run('rm', ['-rf', bundle]); run('defaults', ['delete', ID]); run('rm', ['-f', join(homedir(), `Library/Preferences/${ID}.plist`)]); },
     onQuit: true,
   },
   windows: {
@@ -88,6 +92,13 @@ const ready = async () => {
   if (update.kind === 'error') throw new Error(update.message);
   return update;
 };
+/** Also one that never answered, by the path that no other program has. */
+async function stopAll() {
+  for (const pid of pids) if (alive(pid)) try { process.kill(pid, 'SIGKILL'); } catch { /* It has just gone. */ }
+  if (process.platform !== 'win32') try { execFileSync('pkill', ['-KILL', '-f', `^${dirname(system.exe)}/`]); } catch { /* None was left. */ }
+  for (let i = 0; i < 40 && [...pids].some(alive); i++) await new Promise(done => setTimeout(done, 250));
+  pids.clear();
+}
 /** Attempts at the same version are counted, and every part here tries that one again. */
 const forget = () => rm(join(work, 'data/Wadi/desktop-settings.json'), { force: true });
 
@@ -148,21 +159,33 @@ if (applications && existsSync(bundle)) throw new Error(`${bundle} is already th
 try {
   const pnpm = (args, env) => run('pnpm', args, { cwd: desktop, shell: process.platform === 'win32', env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] });
   // Nothing answers there, so the app is on its own.
-  pnpm(['build'], { WADI_WEB_ORIGIN: 'https://127.0.0.1:9', WADI_UPDATE_FEED: `http://127.0.0.1:${FEED}/` });
+  pnpm(['build'], { WADI_WEB_ORIGIN: 'https://127.0.0.1:9' });
   const target = { mac: ['--mac', 'zip', '--arm64'], appimage: ['--linux', 'AppImage', '--x64'], deb: ['--linux', 'deb', '--x64'] }[kind] ?? ['--win', 'nsis', '--x64'];
   for (const version of [OLD, NEW]) {
-    pnpm(['exec', 'electron-builder', '--config', '../../scripts/update-test/builder.cjs', ...target, '--publish', 'never'], { WADI_UPDATE_TEST: JSON.stringify({ version, work, control: CONTROL, hidden }) });
+    pnpm(['exec', 'electron-builder', '--config', '../../scripts/update-test/builder.cjs', ...target, '--publish', 'never'], { WADI_UPDATE_TEST: JSON.stringify({ version, work, control: CONTROL, feed: `http://127.0.0.1:${FEED}/`, hidden }) });
     console.log(`built ${version}`);
   }
+  // Each part starts afresh, so one that fails does not hide what the others find.
   for (const [name, part] of Object.entries(parts)) {
-    change = text => text; await forget(); await system.install(); assert.equal(await system.version(), OLD);
-    const from = Date.now(); await part(); console.log(`ok   ${name} (${((Date.now() - from) / 1000).toFixed(1)} s)`);
+    const from = Date.now(), seconds = () => ((Date.now() - from) / 1000).toFixed(1);
+    try {
+      change = text => text; await forget(); await system.install(); assert.equal(await system.version(), OLD);
+      await part(); console.log(`ok   ${name} (${seconds()} s)`);
+    } catch (error) {
+      if (stopped) throw stopped;
+      process.exitCode = 1;
+      const now = async what => { try { return await what(); } catch (problem) { return problem.message; } };
+      console.log(`FAIL ${name} (${seconds()} s)\n     ${error.message}\n     installed: ${await now(system.version)}\n     Wadi says: ${JSON.stringify(await now(() => ask('status')))}`);
+      if (process.env.GITHUB_ACTIONS) console.log(`::error title=${kind}: ${name}::${error.message.replaceAll('\n', ' ')}`);
+    } finally { await stopAll(); }
   }
+} catch (error) {
+  process.exitCode = 1; console.log(error.message);
 } finally {
-  for (const pid of pids) if (alive(pid)) process.kill(pid);
+  await stopAll();
   feed.closeAllConnections(); feed.close();
   try { system.uninstall?.(); } catch { /* It may not have been installed. */ }
   if (process.argv.includes('--keep')) console.log(work); else await rm(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
-  // The next build must not carry this test's feed.
+  // The next build must not carry this test's address.
   await rm(join(desktop, 'desktop-config.json'), { force: true });
 }

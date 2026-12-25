@@ -8,10 +8,7 @@ const origin = new URL(process.env.WADI_WEB_ORIGIN ?? 'http://localhost:5173');
 if (origin.pathname !== '/' || origin.search || origin.hash || origin.username || origin.password) throw new Error('WADI_WEB_ORIGIN must be an origin, without a path or credentials');
 if (origin.protocol !== 'https:' && !['localhost','127.0.0.1'].includes(origin.hostname)) throw new Error('Use HTTPS for the hosted app');
 if (process.env.CI && origin.protocol !== 'https:') throw new Error('Release builds require an HTTPS WADI_WEB_ORIGIN');
-// Only for scripts/update-test, whose releases are on this computer.
-const updateFeed = process.env.WADI_UPDATE_FEED;
-if (updateFeed && !/^http:\/\/127\.0\.0\.1:\d+\/$/.test(updateFeed)) throw new Error('WADI_UPDATE_FEED may only name this computer');
-await writeFile('desktop-config.json', JSON.stringify({ origin: origin.origin, releaseRepository: process.env.WADI_RELEASE_REPOSITORY || 'westbrookdaniel/wadi', ...(updateFeed ? { updateFeed } : {}) }));
+await writeFile('desktop-config.json', JSON.stringify({ origin: origin.origin, releaseRepository: process.env.WADI_RELEASE_REPOSITORY || 'westbrookdaniel/wadi' }));
 // Everything in this folder is shipped, so nothing from an earlier build may stay in it.
 await rm('assets', { recursive: true, force: true });
 await installMediaBinaries({ target: 'assets', cache: 'node_modules/.cache/wadi-ffmpeg', licences: 'resources' });
