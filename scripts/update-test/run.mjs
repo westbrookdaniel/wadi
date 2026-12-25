@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, realpathSync } from 'node:fs';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { releaseFiles } from '../../apps/desktop/src/release-files.mjs';
 
 const kind = process.argv[2], hidden = process.argv.includes('--hidden'), applications = kind === 'mac' && process.argv.includes('--applications'), FEED = 47811, CONTROL = 47812, OLD = '9.0.0', NEW = '9.0.1', NAME = 'Wadi Update Test', ID = 'com.wadi.update-test';
@@ -31,9 +31,17 @@ async function until(what, attempt, seconds = 60) {
 const folder = join(work, 'Installed Here');
 const windowsFolder = kind === 'windows-everyone' ? join(process.env.ProgramFiles ?? '', NAME) : folder;
 const bundle = join(applications ? '/Applications' : folder, `${NAME}.app`);
+/** Every file with its size, and every link with where it leads. */
+async function listing(root) {
+  const entries = await readdir(root, { recursive: true, withFileTypes: true });
+  return (await Promise.all(entries.filter(entry => !entry.isDirectory()).map(async entry => {
+    const path = join(entry.parentPath, entry.name);
+    return `${relative(root, path)} ${entry.isSymbolicLink() ? `-> ${await readlink(path)}` : (await lstat(path)).size}`;
+  }))).sort();
+}
 const systems = {
   mac: {
-    exe: join(bundle, `Contents/MacOS/${NAME}`),
+    exe: join(bundle, `Contents/MacOS/${NAME}`), files: bundle, built: `mac-arm64/${NAME}.app`,
     install: async () => { await rm(bundle, { recursive: true, force: true }); run('ditto', ['-x', '-k', file(OLD), dirname(bundle)]); },
     version: () => run('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', join(bundle, 'Contents/Info.plist')]).trim(),
     // As from the Finder: macOS then judges the app itself, and not the terminal that this runs in.
@@ -43,7 +51,7 @@ const systems = {
     onQuit: true,
   },
   windows: {
-    exe: join(windowsFolder, `${NAME}.exe`),
+    exe: join(windowsFolder, `${NAME}.exe`), files: windowsFolder, built: 'win-unpacked',
     // NSIS wants its folder last and without quotes.
     install: () => run(file(OLD), ['/S', kind === 'windows-everyone' ? '/allusers' : '/currentuser', `/D=${windowsFolder}`], { windowsVerbatimArguments: true }),
     version: () => run('powershell', ['-NoProfile', '-Command', `(Get-Item '${join(windowsFolder, `${NAME}.exe`)}').VersionInfo.ProductVersion`]).trim().split('.').slice(0, 3).join('.'),
@@ -59,7 +67,7 @@ const systems = {
     onQuit: true,
   },
   deb: {
-    exe: `/opt/${NAME}/wadi`,
+    exe: `/opt/${NAME}/wadi`, files: `/opt/${NAME}`, built: 'linux-unpacked',
     install: () => run('sudo', ['apt-get', 'install', '-y', '--allow-downgrades', file(OLD)]),
     version: () => run('dpkg-query', ['-W', '-f=${Version}', 'wadi']).trim(),
     uninstall: () => run('sudo', ['dpkg', '-r', 'wadi']),
@@ -99,12 +107,21 @@ async function stopAll() {
   for (let i = 0; i < 40 && [...pids].some(alive); i++) await new Promise(done => setTimeout(done, 250));
   pids.clear();
 }
+/** The new version is there with its links, and nothing of the old one. An AppImage is one file, which `version` compares. */
+async function whole() {
+  assert.equal(await system.version(), NEW);
+  if (!system.files) return;
+  const [now, built] = await Promise.all([listing(system.files), listing(join(work, 'release', NEW, system.built))]);
+  assert.ok(built.some(line => line.includes(`only-in-${NEW}`)));
+  // Windows adds its own way to remove Wadi.
+  assert.deepEqual(now.filter(line => !/^(Uninstall .*\.exe|uninstallerIcon\.ico) /.test(line)), built);
+}
 /** Attempts at the same version are counted, and every part here tries that one again. */
 const forget = () => rm(join(work, 'data/Wadi/desktop-settings.json'), { force: true });
 
 async function installedByQuit() {
   if (system.onQuit) await until('the new version', async () => await system.version() === NEW);
-  await pause(4000); assert.equal(await system.version(), system.onQuit ? NEW : OLD);
+  await pause(4000); if (system.onQuit) await whole(); else assert.equal(await system.version(), OLD);
   await assert.rejects(ask('status'), 'Wadi stays closed');
 }
 
@@ -121,7 +138,7 @@ const parts = {
     assert.deepEqual([next.version, next.signedIn, next.exe, next.path], [NEW, true, status.exe, path]);
     assert.equal(await system.version(), NEW);
     await ask('check'); assert.deepEqual((await ask('status')).update, { kind: 'idle', current: true });
-    await quit(next); await pause(2000); assert.equal(await system.version(), NEW);
+    await quit(next); await pause(2000); await whole();
   },
   async 'a quit installs it and leaves Wadi closed'() {
     const status = await start(); await ready();
