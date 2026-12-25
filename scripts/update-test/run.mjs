@@ -6,6 +6,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, realpathSync } from 'node:fs';
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, stat } from 'node:fs/promises';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -84,7 +85,9 @@ const feed = createServer(async (request, response) => {
   if (!existsSync(path)) { response.writeHead(404); response.end(); return; }
   if (path.endsWith('.yml')) { response.end(change(await readFile(path, 'utf8'))); return; }
   response.setHeader('Content-Length', (await stat(path)).size); createReadStream(path).pipe(response);
-}).listen(FEED, '127.0.0.1');
+});
+/** Fails at once when another program has the port, before minutes of building. */
+const listen = async (server, port) => { server.listen(port, '127.0.0.1'); await once(server, 'listening'); };
 
 const pids = new Set();
 const ask = async command => { const response = await fetch(`http://127.0.0.1:${CONTROL}/${command}`, { signal: AbortSignal.timeout(20000) }); const text = await response.text(); if (!response.ok) throw new Error(text); return JSON.parse(text); };
@@ -174,6 +177,8 @@ const parts = {
 
 if (applications && existsSync(bundle)) throw new Error(`${bundle} is already there. Remove it first.`);
 try {
+  const free = createServer(); await listen(free, CONTROL); free.close();
+  await listen(feed, FEED);
   const pnpm = (args, env) => run('pnpm', args, { cwd: desktop, shell: process.platform === 'win32', env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] });
   // Nothing answers there, so the app is on its own.
   pnpm(['build'], { WADI_WEB_ORIGIN: 'https://127.0.0.1:9' });
