@@ -77,8 +77,8 @@ function Updates({ desktop }: { desktop: DesktopBridge }) {
   const downloading = state.kind === 'downloading'
   const text = offer ? `Version ${offer.version}` : state.kind === 'checking' ? 'Checking…' : state.kind === 'idle' && state.current ? 'Up to date' : null
   return <SettingRow id="updates" label={version ? `Wadi ${version}` : undefined} error={state.kind === 'error' ? state.message : null}
-    help={downloading ? <div role="progressbar" aria-label="Downloading update" aria-valuemin={0} aria-valuemax={100} aria-valuenow={state.percent} className="mt-2.5 h-1 max-w-60 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${state.percent}%` }} /></div>
-      : <span role="status">{text}</span>}>
+    // One status that stays, because a screen reader says nothing about a new one.
+    help={<><span role="status">{text}</span>{downloading ? <div role="progressbar" aria-label="Downloading update" aria-valuemin={0} aria-valuemax={100} aria-valuenow={state.percent} className="mt-2.5 h-1 max-w-60 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${state.percent}%` }} /></div> : null}</>}>
     {downloading ? null : <ActionButton aria-label={offer?.label ?? 'Check for updates'} disabled={busy || state.kind === 'checking'} onClick={offer?.accept ?? check}>{offer?.label ?? 'Check for updates'}</ActionButton>}
   </SettingRow>
 }
