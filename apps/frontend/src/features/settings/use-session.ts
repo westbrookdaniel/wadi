@@ -18,7 +18,13 @@ export function useSwitchProfile() {
 export function useSignOut() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: async () => { await flushAutosaves(); return logout() },
-    onSettled: () => { useAppStore.getState().setToken(null); client.clear() },
+    mutationFn: async () => {
+      const { authRevision } = useAppStore.getState(), isSame = () => useAppStore.getState().authRevision === authRevision
+      await flushAutosaves()
+      // Either request may find this session ended. The tab may then go on with one started in another tab, which stays.
+      if (isSame()) await logout().catch(() => {})
+      if (isSame()) useAppStore.getState().setToken(null)
+    },
+    onSettled: () => client.clear(),
   })
 }

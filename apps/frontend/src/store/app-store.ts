@@ -38,11 +38,15 @@ export const useAppStore = create<AppStore>((set, get) => ({
   signInEmail: '',
   setSignInEmail: (signInEmail) => set({ signInEmail }),
   setToken: (token) => {
-    persist(TOKEN_KEY, desktopBridge() ? null : token)
-    // The desktop app sets its token on every start, so there only signing out ends the last visit.
-    if (!token || !desktopBridge()) persist(LAST_VISIT_KEY, null)
+    const stored = storedToken()
+    // What another tab has stored since it signed in is not this one's to remove.
+    if (token || !stored || stored === get().token) {
+      persist(TOKEN_KEY, desktopBridge() ? null : token)
+      // The desktop app sets its token on every start, so there only signing out ends the last visit.
+      if (!token || !desktopBridge()) persist(LAST_VISIT_KEY, null)
+      if (!token) persist(PROFILE_KEY, null)
+    }
     if (!token) {
-      persist(PROFILE_KEY, null)
       try { window.sessionStorage.removeItem("wadi.profile.selected_token") } catch { /* Storage may be blocked. */ }
     }
     set({ ...(token ? { token, signInEmail: '' } : { token: null, activeProfileId: null, selectedListId: null }), authRevision: get().authRevision + 1 })
