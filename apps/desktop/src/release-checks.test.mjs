@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { access, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkRelease } from '../scripts/check-release.mjs';
 import { checkElectron, electronProblem } from '../scripts/electron-support.mjs';
 import { releaseFiles } from './release-files.mjs';
-import { ARCHIVES, FFMPEG_COMMIT, verifiedArchive } from '../scripts/media-binaries.mjs';
+import { ARCHIVES, verifiedArchive } from '../scripts/media-binaries.mjs';
 
 test('an Electron that no longer gets fixes is a problem, and only then', async () => {
   assert.equal(electronProblem('45.8.2', '45.8.2'), null);
@@ -26,13 +26,14 @@ test('a registry that is down, slow or confused only warns', async () => {
   }
   assert.match(await checkElectron('1.0.0', { request: async () => Response.json({ latest: '45.8.2' }), warn: assert.fail }), /Move to 45\.8\.2/);
 });
-test('the prepared programs come with every licence they need', async () => {
+test('the prepared programs come with their licence and source, and nothing that may not be shared', async () => {
   const shipped = name => readFile(new URL(`../assets/${name}`, import.meta.url), 'utf8');
   assert.match(await shipped('FFmpeg-LICENSE.txt'), /GNU GENERAL PUBLIC LICENSE\s+Version 3/);
   const notes = await shipped('FFmpeg-build-notes.txt');
-  assert.match(notes, new RegExp(`/tree/${FFMPEG_COMMIT}`));
-  if (notes.includes('--enable-libfdk-aac')) assert.match(await shipped('FDK-AAC-LICENSE.txt'), /Fraunhofer[^]+NO PATENT LICENSE/);
-  else await assert.rejects(access(new URL('../assets/FDK-AAC-LICENSE.txt', import.meta.url)));
+  const { url, sha256, source } = ARCHIVES[`${process.platform}-${process.arch}`];
+  for (const fact of [url, sha256, source]) assert.ok(notes.includes(fact), fact);
+  assert.match(notes, /--enable-gpl .*--enable-version3/);
+  assert.doesNotMatch(notes, /--enable-(nonfree|libfdk-aac)/);
 });
 test('FFmpeg is used only when it is exactly the pinned file', async () => {
   const cache = await mkdtemp(join(tmpdir(), 'wadi-archive-test-')), good = Buffer.from('the pinned file');
@@ -54,7 +55,7 @@ test('FFmpeg is used only when it is exactly the pinned file', async () => {
     await assert.rejects(verifiedArchive(source, cache, { pause: 0, download: serving(new TypeError('fetch failed', { cause: new Error('offline') })) }), /Could not download .*: offline/);
     assert.equal(asked, 3);
   } finally { await rm(cache, { recursive: true, force: true }); }
-  for (const { url, sha256 } of Object.values(ARCHIVES)) { assert.match(url, /^https:\/\/github\.com\/jellyfin\/jellyfin-ffmpeg\/releases\/download\/v/); assert.match(sha256, /^[0-9a-f]{64}$/); }
+  for (const { url, sha256 } of Object.values(ARCHIVES)) { assert.match(url, /^https:\/\/github\.com\/(jellyfin\/jellyfin-ffmpeg|FFmpeg-Builds\/FFmpeg-Builds)\/releases\/download\/(?!latest)/); assert.match(sha256, /^[0-9a-f]{64}$/); }
 });
 test('a release is whole, and its lists describe exactly its files', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'wadi-release-test-')), names = releaseFiles('0.5.0');
