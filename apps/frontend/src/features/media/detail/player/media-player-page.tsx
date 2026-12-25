@@ -181,6 +181,7 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
   useAccountCheckpoints(progress, state)
 
   const controls = useControlsVisible()
+  const [dragging, setDragging] = useState(false)
   const onTogglePlay = () => { setUpNext(null); player.toggle() }
   const onSeek = (seconds: number) => { setUpNext(null); void player.seek(seconds) }
   const onChangeSpeed = (speed: number) => { updatePlaybackState({ playbackSpeed: speed }); setPlaybackSpeed(speed) }
@@ -270,6 +271,7 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
             onBack={leave}
             onTogglePlay={onTogglePlay}
             onSeek={onSeek}
+            onDragging={setDragging}
             onVolumeChange={player.setVolume}
             onToggleMute={player.toggleMute}
           />}
@@ -295,7 +297,7 @@ export function MediaPlayerPage({ media, stream: firstStream, target: firstTarge
           {upNext && settings.autoplayNext && playsHere ? asking
             ? <StillWatching next={`Next: S${upNext.episode.season} E${upNext.episode.episode}${spoilers.hidesTitle(hasSeen(states.get(upNext.episode.id))) ? '' : `, ${upNext.episode.title}`}`} back="Back to the show" onKeep={startNext} onBack={leave} />
             : <NextEpisodePrompt key={upNext.episode.id} sourcesOpen={panelOpen} episode={spoilers.safe(upNext.episode, hasSeen(states.get(upNext.episode.id)))} seconds={settings.countdownSeconds}
-              paused={settings.nextEpisodeLeadSeconds > 0 && player.state.currentTime < player.state.duration - 2 && (!state.playing || state.status !== 'ready')}
+              paused={dragging || settings.nextEpisodeLeadSeconds > 0 && player.state.currentTime < player.state.duration - 2 && (!state.playing || state.status !== 'ready')}
               onCancel={() => setUpNext(null)} onContinue={() => { if (shouldAsk(settings)) setUpNext({ ...upNext, ask: true }); else startNext() }} /> : null}
           {channel?.render({ state, seek: onSeek, controlsVisible: controls.visible || !state.playing, failed: failed || sources.exhausted && state.status !== 'ready', failures: sources.failures, stream: described, openSources: () => onSourcesOpenChange(true) })}
           <EpisodeSheet target={target} episodes={episodes ?? []} states={states} change={episodeChange} onSelect={episode => { setUpNext(null); episodeChange.start(episode) }} />

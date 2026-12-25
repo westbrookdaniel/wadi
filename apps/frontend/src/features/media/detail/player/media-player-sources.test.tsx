@@ -225,6 +225,18 @@ describe('are you still watching', () => {
   })
 })
 
+it('waits with the next episode while the timeline is held', async () => {
+  vi.spyOn(HTMLElement.prototype, 'setPointerCapture').mockReturnValue()
+  useAutoPlayback.getState().update({ autoplayNext: true }); mocks.time = 990; mocks.playing = true; idle(0)
+  const view = show(true); await waitFor(() => expect(requested('/streams/series/one')).toBe(1))
+  const card = () => screen.getByRole('region', { name: 'Up next' }), timeline = await screen.findByRole('slider', { name: 'Seek Film' })
+  end()
+  expect(card()).toHaveTextContent('Playing in 10 seconds')
+  fireEvent.pointerDown(timeline, { pointerId: 1, buttons: 1 }); expect(card()).toHaveTextContent('Countdown paused')
+  fireEvent.pointerCancel(timeline, { pointerId: 1 }); expect(card()).toHaveTextContent('Playing in 10 seconds')
+  view.unmount(); view.client.clear(); vi.restoreAllMocks()
+})
+
 it('hides the titles of unwatched episodes in the player, its episodes, the next one and the question', async () => {
   useDeviceStore.setState({ spoilers: 'titles' }); useAutoPlayback.getState().update({ autoplayNext: true }); mocks.time = 1000; idle(0)
   const view = show(true), titles = () => document.body.innerHTML.match(/\b(One|Two)\b/g)

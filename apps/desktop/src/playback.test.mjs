@@ -292,6 +292,33 @@ test('playlists and videos are known by what they hold, not what the host calls 
   await session(serving('small.mkv', { type: 'text/html' }), {}, async ({ start }) => assert.equal((await start()).mode, 'remux'));
 });
 
+test('a playlist that lists its worst quality first still plays its best', { timeout: 30000 }, async () => {
+  const widths = [64, 320, 160];
+  for (const width of widths) await make(`q${width}.m3u8`, '-i', join(directory, 'small.mkv'), '-vf', `scale=${width}:-2`, '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '20', '-c:a', 'copy', '-f', 'hls', '-hls_time', '10', '-hls_list_size', '0');
+  const text = ['#EXTM3U', ...widths.flatMap(width => [`#EXT-X-STREAM-INF:BANDWIDTH=${width * 5000},RESOLUTION=${width}x${width}`, `q${width}.m3u8`])].join('\n');
+  await session({ answer: async (req, res) => res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl' }).end(text) }, {}, async ({ host, start }) => {
+    for (const width of widths) {
+      host.rules[`q${width}.m3u8`] = serving(`q${width}.m3u8`, { type: 'application/vnd.apple.mpegurl' });
+      for (let i = 0; i < 6; i++) host.rules[`q${width}${i}.ts`] = serving(`q${width}${i}.ts`, { type: 'video/mp2t' });
+    }
+    const opened = await start();
+    const { stdout } = await run(join(binaries, 'ffprobe' + exe), ['-v', 'error', '-show_entries', 'stream=width', '-select_streams', 'v', '-of', 'csv=p=0', opened.url]);
+    assert.equal(parseInt(stdout), 320);
+    assert.equal(opened.audioTracks.length, 1);
+  });
+});
+
+test('skipping ahead in a playlist lands in the right place, however its qualities are cut up', { timeout: 30000 }, async () => {
+  for (const [width, seconds] of [[64, 12], [320, 9]]) await make(`cut${width}.m3u8`, ...clip(60), '-vf', `scale=${width}:-2`, '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '30', '-sc_threshold', '0', '-c:a', 'aac', '-f', 'hls', '-hls_time', String(seconds), '-hls_list_size', '0');
+  await writeFile(join(directory, 'cut.m3u8'), ['#EXTM3U', ...[64, 320].flatMap(width => [`#EXT-X-STREAM-INF:BANDWIDTH=${width * 5000},RESOLUTION=${width}x${width}`, `cut${width}.m3u8`])].join('\n'));
+  await session(serving('cut.m3u8', { type: 'application/vnd.apple.mpegurl' }), { position: 29 }, async ({ host, start }) => {
+    for (const name of await readdir(directory)) if (/^cut\d/.test(name)) host.rules[name] = serving(name, { type: name.endsWith('.ts') ? 'video/mp2t' : 'application/vnd.apple.mpegurl' });
+    const { offset, position } = await start();
+    assert.equal(position, 29);
+    assert.ok(offset > 17 && offset <= 29, `began at ${offset}`);
+  });
+});
+
 test('a notice clip is looked at again once the video replaces it', { timeout: 30000 }, async () => {
   await make('notice.mkv', ...clip(6), '-c:v', 'libx264', '-c:a', 'aac');
   await session(serving('notice.mkv'), {}, async ({ host, start }) => {
