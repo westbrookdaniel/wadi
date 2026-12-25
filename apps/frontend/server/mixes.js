@@ -87,7 +87,7 @@ export function addMixRoutes(app, { db, titles, userAddons, clock = Date.now, bu
   }
 
   app.post('/api/channels/mix', async (req, res) => {
-    const { mix, keep, day } = z.object({ mix: mixSchema, keep: z.array(titleSchema).max(MIX_TITLES).default([]), day: z.unknown() }).parse(req.body);
+    const { mix, keep, day } = z.object({ mix: mixSchema, keep: z.array(titleSchema).max(MIX_TITLES).default([]), day: z.unknown().optional() }).parse(req.body);
     // Someone is waiting, and may press Try again.
     res.json(await resolve(req.user, mix, keep, viewerDay(day, clock()), { deadline: Date.now() + budgetMs, budget: { lookups: 6 }, retryMs: 10000 }));
   });

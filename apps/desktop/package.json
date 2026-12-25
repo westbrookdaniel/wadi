@@ -14,15 +14,15 @@
   },
   "dependencies": {
     "electron-updater": "6.8.11",
-    "zod": "^4.3.6"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "^6.0.1",
     "electron": "45.8.2",
     "electron-builder": "26.18.1",
-    "react": "^19.2.5",
-    "react-dom": "^19.2.5",
-    "vite": "^8.0.10"
+    "vite": "^8.4.5",
+    "@vitejs/plugin-react": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "build": {
     "appId": "com.wadi.desktop",

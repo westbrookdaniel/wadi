@@ -53,7 +53,7 @@ it.each([['left', -120, 0, 400], ['right', 120, 0, 400], ['down', 0, 120, 400], 
 it.each([['a short slow drag', 30, 0, 'pointerUp'], ['up', 0, -200, 'pointerUp'], ['an interrupted swipe', 200, 0, 'pointerCancel']] as const)('comes back after %s, then still goes by itself', (_, x, y, last) => {
   show('Saved')
   swipe(box('Saved'), x, y, 2000, last); wait(1000)
-  expect(box('Saved').style.translate).toMatch(/^0(px)? 0(px)?$/)
+  expect(box('Saved').style.translate).toMatch(/^0(px)?( 0(px)?)?$/)
   wait(4100); expect(screen.queryByText('Saved')).toBeNull()
 })
 

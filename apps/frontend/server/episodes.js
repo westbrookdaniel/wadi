@@ -3,7 +3,8 @@ import { ignoreExpected } from './log.js';
 const text = value => typeof value === 'string' && value.trim() ? value.trim() : undefined;
 const integer = value => (typeof value === 'number' || typeof value === 'string' && /^\d+$/.test(value)) && Number.isSafeInteger(Number(value)) && Number(value) >= 0 ? Number(value) : null;
 const dateSchema = z.iso.date();
-const instantSchema = z.iso.datetime({ offset: true });
+// Some addons leave out the seconds.
+const instantSchema = z.union([z.iso.datetime({ offset: true }), z.iso.datetime({ offset: true, precision: -1 })]);
 export function episodeRelease(value) {
   if (dateSchema.safeParse(value).success) return { released: value, releasePrecision: 'date' };
   if (instantSchema.safeParse(value).success) return { released: new Date(value).toISOString(), releasePrecision: 'instant' };

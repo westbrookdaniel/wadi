@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { leaveApp } from '@/test/leave-app'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthPage } from './auth-pages'
@@ -22,7 +23,7 @@ beforeEach(() => {
     return { ok: status < 400, status, text: async () => JSON.stringify(body) }
   }))
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); useAppStore.setState({ token: null, signInEmail: '' }); delete window.wadiDesktop })
+afterEach(() => { leaveApp(); vi.unstubAllGlobals(); useAppStore.setState({ token: null, signInEmail: '' }); delete window.wadiDesktop })
 let client = new QueryClient()
 const show = (props: Partial<Parameters<typeof AuthPage>[0]> = {}) => { client = new QueryClient(); return render(<QueryClientProvider client={client}><AuthPage mode="register" onModeChange={onModeChange} {...props} /></QueryClientProvider>) }
 const button = (name: string) => screen.getByRole('button', { name })

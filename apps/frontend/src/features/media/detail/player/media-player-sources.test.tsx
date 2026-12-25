@@ -229,7 +229,7 @@ it('hides the titles of unwatched episodes in the player, its episodes, the next
   useDeviceStore.setState({ spoilers: 'titles' }); useAutoPlayback.getState().update({ autoplayNext: true }); mocks.time = 1000; idle(0)
   const view = show(true), titles = () => document.body.innerHTML.match(/\b(One|Two)\b/g)
   await waitFor(() => expect(requested('/streams/series/one')).toBe(1))
-  fireEvent.click(screen.getByRole('button', { name: 'Choose episode' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Choose episode' }))
   const sheet = await screen.findByRole('dialog', { name: 'Episodes' })
   expect(within(sheet).getByText('Episode 1')).toBeInTheDocument(); expect(within(sheet).getByText('Episode 2')).toBeInTheDocument(); expect(titles()).toBeNull()
   fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }))

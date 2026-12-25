@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
-import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { leaveApp } from '@/test/leave-app'
 
 import { DialogManagerProvider } from '@/components/dialogs'
 import { ToastProvider } from '@/components/ui/toast'
@@ -61,7 +62,7 @@ beforeEach(() => {
   video = fakeVideo(); request.mockReset().mockImplementation(async (path: string) => answer(path))
   useAppStore.getState().setToken('session'); useAppStore.getState().setActiveProfileId('robin')
 })
-afterEach(() => { vi.restoreAllMocks(); cleanup(); video.restore(); localStorage.clear(); sessionStorage.clear(); useAppStore.getState().setToken(null) })
+afterEach(() => { vi.restoreAllMocks(); leaveApp(); video.restore(); localStorage.clear(); sessionStorage.clear(); useAppStore.getState().setToken(null) })
 
 const openShow = async () => { await start('/discover?type=series'); await press(/^Open Paper Trail/); await settled('/media/series/show') }
 
@@ -94,6 +95,13 @@ it('closes an episode’s sources with Back or the arrow, and leaves the show on
   await press('Back to episodes'); await settled('/media/series/show', { season: '2' }); expect(steps()).toBe(1)
   expect(screen.getByRole('button', { name: /^2\. Part 2/ })).toHaveFocus(); expect(asked('/streams/')).toBe(1)
   back(); await settled('/discover', { type: 'series' }); expect(steps()).toBe(0)
+})
+it('stays where it was scrolled to when Back closes an episode, and not when it leaves the show', async () => {
+  await openShow(); await press(/^2\. Part 2/); await settled('/media/series/show', { season: '1', episode: 's1e2' })
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  back(); await settled('/media/series/show'); await screen.findByRole('button', { name: /^2\. Part 2/ }); expect(scroll).not.toHaveBeenCalled()
+  forward(); await settled('/media/series/show', { season: '1', episode: 's1e2' }); expect(scroll).not.toHaveBeenCalled()
+  back(); await settled('/media/series/show'); back(); await settled('/discover', { type: 'series' }); await waitFor(() => expect(scroll).toHaveBeenCalled())
 })
 it('leaves the show from its own arrow however much is open on it, back to the one entry it came from', async () => {
   await openShow(); await press(/^1\. Part 1/); await settled('/media/series/show', { season: '1', episode: 's1e1' })

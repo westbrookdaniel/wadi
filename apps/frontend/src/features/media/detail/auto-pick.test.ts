@@ -28,6 +28,7 @@ describe('next episode eligibility', () => {
     const next = episode('two', 2, '2026-09-19')
     expect(nextReleasedEpisode([next, current], 'provider:one', now)).toBe(next)
     expect(nextReleasedEpisode([current, episode('two', 2), episode('three', 3, '2026-09-19')], 'one', now)).toBeNull()
+    expect(nextReleasedEpisode([episode('one', 1), episode('two', 2, '2026-09-19T01:00Z')], 'one', now)?.id).toBe('two')
   })
   it('rejects uncertain, conflicting and invalid releases and does not wrap at the finale', () => {
     for (const next of [episode('two', 2, '2026-09-20'), episode('two', 2, '2026-02-30'), { ...episode('two', 2, '2026-09-19'), releaseConflicting: true }]) expect(nextReleasedEpisode([episode('one', 1), next], 'one', now)).toBeNull()

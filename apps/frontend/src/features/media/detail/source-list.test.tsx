@@ -179,6 +179,7 @@ describe('with Wadi picking', () => {
     expect(best()).toMatch(/^1080p WEB-DL/)
   })
   it('leaves the list where it is when the choice comes after it', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
     settings()
     const streams = [source('1080p WEB-DL'), source('720p WEB-DL')]
     const view = list(sourcesOf(streams, {}, { Beacon: 'searching' }))
