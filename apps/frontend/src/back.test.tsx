@@ -96,6 +96,13 @@ it('closes an episode’s sources with Back or the arrow, and leaves the show on
   expect(screen.getByRole('button', { name: /^2\. Part 2/ })).toHaveFocus(); expect(asked('/streams/')).toBe(1)
   back(); await settled('/discover', { type: 'series' }); expect(steps()).toBe(0)
 })
+it('stays where it was scrolled to when Back closes an episode, and not when it leaves the show', async () => {
+  await openShow(); await press(/^2\. Part 2/); await settled('/media/series/show', { season: '1', episode: 's1e2' })
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  back(); await settled('/media/series/show'); await screen.findByRole('button', { name: /^2\. Part 2/ }); expect(scroll).not.toHaveBeenCalled()
+  forward(); await settled('/media/series/show', { season: '1', episode: 's1e2' }); expect(scroll).not.toHaveBeenCalled()
+  back(); await settled('/media/series/show'); back(); await settled('/discover', { type: 'series' }); await waitFor(() => expect(scroll).toHaveBeenCalled())
+})
 it('leaves the show from its own arrow however much is open on it, back to the one entry it came from', async () => {
   await openShow(); await press(/^1\. Part 1/); await settled('/media/series/show', { season: '1', episode: 's1e1' })
   await press('Back'); await settled('/discover', { type: 'series' }); expect(steps()).toBe(0)
