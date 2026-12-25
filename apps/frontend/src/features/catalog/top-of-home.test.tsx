@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryKeys } from '@/api/queries'
@@ -104,13 +104,13 @@ describe('the banner', () => {
     home(layout)
     await waitFor(() => expect(dots()).toEqual(['one1', 'three1', 'four1', 'five1', 'six1', 'seven1']))
     expect(asked()).not.toContain('eight'); expect(asked()).toContain('seven')
-    expect(screen.queryByText(/unavailable/)).toBeNull()
+    expect(screen.queryByText('Couldn’t load suggestions')).toBeNull()
   })
   it('shows what failed as soon as it answers, unless something else is there by then', async () => {
     catalogs.one = 'fail'; const again = () => act(() => client.refetchQueries({ queryKey: ['catalog'] }))
     home(layoutOf([key('one')]))
-    expect(await screen.findByText(/unavailable/)).toBeInTheDocument()
-    catalogs.one = ['A1', 'A2']; await again()
+    expect(await screen.findByText('Couldn’t load suggestions')).toBeInTheDocument()
+    catalogs.one = ['A1', 'A2']; await userEvent.click(within(screen.getByRole('region', { name: 'Suggestions' })).getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(shown()).toBe('A1'))
     cleanup(); client.clear(); catalogs.one = 'fail'
     home(layoutOf([key('one'), key('two')]))

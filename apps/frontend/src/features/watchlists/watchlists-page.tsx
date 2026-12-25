@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Settings, Search, Bookmark, X } from 'lucide-react'
 import { useRef } from 'react'
 
-import { createList, deleteList, listItemsQuery, listsQuery, queryKeys, updateList } from '@/api/queries'
+import { createList, deleteList, isMissing, listItemsQuery, listsQuery, queryKeys, updateList } from '@/api/queries'
 import type { ListItem, MediaPreview } from '@/api/types'
 import { useDialogManager } from '@/components/dialogs'
 import { EmptyState, ErrorState, PosterSkeletonGrid } from '@/components/status'
@@ -119,8 +119,8 @@ export function WatchlistsPage({ onOpenMedia }: { onOpenMedia: (media: MediaPrev
       </div>
       {mutationError ? <ErrorState error={mutationError} /> : null}
       <section className={contentSection}>
-        {lists.error ? <ErrorState error={lists.error} onRetry={() => void lists.refetch()} /> : null}
-        {items.error ? <ErrorState error={items.error} onRetry={() => void items.refetch()} /> : null}
+        {isMissing(lists) ? <ErrorState title="Couldn’t load your lists" onRetry={() => void lists.refetch()} /> : null}
+        {isMissing(items) ? <ErrorState title="Couldn’t load this list" onRetry={() => void items.refetch()} /> : null}
         {lists.isLoading || items.isLoading ? <PosterSkeletonGrid label={lists.isLoading ? 'Loading lists' : 'Loading titles'} /> : null}
         {visibleItems.length ? (
           <div className={mediaGrid}>
@@ -132,7 +132,7 @@ export function WatchlistsPage({ onOpenMedia }: { onOpenMedia: (media: MediaPrev
               />
             ))}
           </div>
-        ) : activeListId && !items.isLoading && !items.error ? (
+        ) : items.data ? (
           <EmptyState title={filter ? "No matching titles" : "This list is empty"} body={filter ? "Try a different title." : "Save a film or series to keep it here for later."} />
         ) : null}
       </section>

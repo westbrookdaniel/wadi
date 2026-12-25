@@ -30,13 +30,14 @@ export function EmptyState({
   );
 }
 
-export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+/** With a `title`, for one part of a page: it names what is missing and leaves the rest alone. */
+export function ErrorState({ title, error, onRetry }: { title?: string; error?: unknown; onRetry?: () => void }) {
   return (
     <Alert variant="destructive">
-      <AlertTitle>Unable to continue</AlertTitle>
-      <AlertDescription>
+      <AlertTitle>{title ?? "Unable to continue"}</AlertTitle>
+      {title ? null : <AlertDescription>
         {error instanceof Error ? error.message : "Something went wrong"}
-      </AlertDescription>
+      </AlertDescription>}
       {onRetry ? <Button variant="secondary" size="sm" className="mt-3 w-fit" onClick={onRetry}>Try again</Button> : null}
     </Alert>
   );

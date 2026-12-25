@@ -118,3 +118,12 @@ it('keeps the page open, without mounting it again, when only the account cannot
   expect(screen.getByText('Library of alice')).toBeInTheDocument()
   expect(mounts).toHaveBeenCalledTimes(1)
 })
+it('keeps a known profile open when only the profiles cannot be loaded', async () => {
+  useAppStore.getState().setActiveProfileId('alice')
+  answer({ me: me('alice'), profiles: new ApiError(503, null) })
+  render(<App />)
+  await waitFor(() => expect(api.mock.calls.filter(([path]) => path === '/api/profiles')).toHaveLength(2), { timeout: 4000 })
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+  expect(screen.getByText('Library of alice')).toBeInTheDocument()
+  expect(mounts).toHaveBeenCalledTimes(1)
+})

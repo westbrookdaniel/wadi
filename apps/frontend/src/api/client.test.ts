@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { apiRequest } from './client'
 import { useAppStore } from '@/store/app-store'
 afterEach(() => { vi.unstubAllGlobals(); useAppStore.getState().setToken(null) })
@@ -62,4 +62,34 @@ it('cancels a desktop request and rejects promptly when its query is aborted', a
 it('says the same as the browser when the desktop app gets no answer, without what Electron says about it', async () => {
   vi.stubGlobal('window', { wadiDesktop: { request: async () => { throw new Error("Error invoking remote method 'api': TypeError: fetch failed") } } })
   await expect(apiRequest('/api/test')).rejects.toMatchObject({ name: 'ApiError', status: 503, message: expect.not.stringContaining('invoking') })
+})
+
+describe('signed in again in another tab', () => {
+  const expired = () => vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 401 })))
+  /** What the other tab leaves in the storage both share. */
+  const otherTab = (token: string | null, profile = 'new-profile') => {
+    if (token) { localStorage.setItem('wadi.auth.token', token); localStorage.setItem('wadi.auth.profile_id', profile); localStorage.setItem('wadi.last-visit', 'new-visit') }
+    else localStorage.removeItem('wadi.auth.token')
+  }
+  beforeEach(() => { useAppStore.getState().setToken('old-session'); useAppStore.getState().setActiveProfileId('old-profile'); expired() })
+
+  it('goes on with the newer session instead of ending it', async () => {
+    const revision = useAppStore.getState().authRevision
+    otherTab('new-session')
+    await expect(apiRequest('/api/auth/me')).rejects.toMatchObject({ status: 401 })
+    expect(useAppStore.getState()).toMatchObject({ token: 'new-session', activeProfileId: 'new-profile', selectedListId: null, authRevision: revision + 1 })
+    expect(['wadi.auth.token', 'wadi.auth.profile_id', 'wadi.last-visit'].map(key => localStorage.getItem(key))).toEqual(['new-session', 'new-profile', 'new-visit'])
+  })
+  it('signs out when that session has ended as well', async () => {
+    otherTab('new-session')
+    await expect(apiRequest('/api/auth/me')).rejects.toThrow()
+    await expect(apiRequest('/api/auth/me')).rejects.toThrow()
+    expect(useAppStore.getState().token).toBeNull()
+    expect(localStorage.getItem('wadi.auth.token')).toBeNull()
+  })
+  it('signs out when the other tab signed out', async () => {
+    otherTab(null)
+    await expect(apiRequest('/api/auth/me')).rejects.toThrow()
+    expect(useAppStore.getState()).toMatchObject({ token: null, activeProfileId: null })
+  })
 })

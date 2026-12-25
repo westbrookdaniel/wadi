@@ -9,7 +9,7 @@ import {
 import { AuthPage } from "@/features/auth/auth-pages";
 import { AuthButton, AuthShell } from "@/features/auth/auth-shell";
 import { apiRequest } from "@/api/client";
-import { profilesQuery } from "@/api/queries";
+import { profilesQuery, scopedKey } from "@/api/queries";
 import { useAppStore } from "@/store/app-store";
 import { SettingsSelect } from "@/components/ui/settings-select";
 
@@ -32,7 +32,7 @@ function Consent() {
   });
   const profiles = useQuery({ ...profilesQuery(), enabled: Boolean(token) });
   const account = useQuery({
-    queryKey: ["oauth-account"],
+    queryKey: scopedKey(["oauth-account"]),
     enabled: Boolean(token),
     queryFn: () => apiRequest<{ email: string }>("/api/auth/me"),
   });

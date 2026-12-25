@@ -38,11 +38,15 @@ export const useAppStore = create<AppStore>((set, get) => ({
   signInEmail: '',
   setSignInEmail: (signInEmail) => set({ signInEmail }),
   setToken: (token) => {
-    persist(TOKEN_KEY, desktopBridge() ? null : token)
-    // The desktop app sets its token on every start, so there only signing out ends the last visit.
-    if (!token || !desktopBridge()) persist(LAST_VISIT_KEY, null)
+    const stored = storedToken()
+    // What another tab has stored since it signed in is not this one's to remove.
+    if (token || !stored || stored === get().token) {
+      persist(TOKEN_KEY, desktopBridge() ? null : token)
+      // The desktop app sets its token on every start, so there only signing out ends the last visit.
+      if (!token || !desktopBridge()) persist(LAST_VISIT_KEY, null)
+      if (!token) persist(PROFILE_KEY, null)
+    }
     if (!token) {
-      persist(PROFILE_KEY, null)
       try { window.sessionStorage.removeItem("wadi.profile.selected_token") } catch { /* Storage may be blocked. */ }
     }
     set({ ...(token ? { token, signInEmail: '' } : { token: null, activeProfileId: null, selectedListId: null }), authRevision: get().authRevision + 1 })
@@ -54,7 +58,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
   setSelectedListId: (selectedListId) => set({ selectedListId }),
 }))
 
-/** Without a session there is nothing to end, and a new scope would empty the form a wrong password was typed in. */
+/**
+ * Ends the session the server no longer accepts. When another tab has signed in since, this one goes on with that session.
+ * Without a session there is nothing to end, and a new scope would empty the form a wrong password was typed in.
+ */
 export function clearStoredToken() {
-  if (useAppStore.getState().token) useAppStore.getState().setToken(null)
+  const { token, authRevision, setToken } = useAppStore.getState(), stored = storedToken()
+  if (!token) return
+  if (stored && stored !== token) useAppStore.setState({ token: stored, activeProfileId: readStored(PROFILE_KEY), selectedListId: null, authRevision: authRevision + 1 })
+  else setToken(null)
 }

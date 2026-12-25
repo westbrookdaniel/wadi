@@ -50,6 +50,41 @@ test('Continue Watching, list names and error messages', async t => {
     assert.deepEqual(await positions(), [5700]);
   });
 
+  await t.test('a late save never undoes watched, however it overlaps', async () => {
+    const save = (id, position_seconds) => call('PUT', '/api/watch-progress', { media_type: 'movie', media_id: id, position_seconds, duration_seconds: 6000 });
+    const mark = (id, watched) => call('PUT', '/api/watch-state', { media_type: 'movie', media_id: id, watched });
+    const state = async id => { const { body } = await call('GET', `/api/watch-state/movie/${id}`); return [body.watched, body.position_seconds]; };
+
+    // Every save that starts while watched is being written has to wait for it.
+    for (const id of ['held', 'held-new']) {
+      if (id === 'held') await save(id, 1200);
+      let late;
+      await db.transaction(async tx => {
+        await tx.run("INSERT INTO watch_states(id,user_id,profile_id,media_type,media_id,watched,position_seconds) VALUES(?,'u','p','movie',?,1,1200) ON CONFLICT(user_id,profile_id,media_type,media_id,COALESCE(video_id,'')) DO UPDATE SET watched=1", id, id);
+        const { pid } = await tx.get('SELECT pg_backend_pid() AS pid');
+        late = save(id, 1300);
+        for (const until = Date.now() + 5000; !(await db.get('SELECT 1 FROM pg_stat_activity WHERE ?::int=ANY(pg_blocking_pids(pid))', pid));) {
+          assert.ok(Date.now() < until, 'the save should be waiting');
+          await new Promise(done => setTimeout(done, 10));
+        }
+      });
+      await late;
+      assert.deepEqual(await state(id), [true, 1300], id);
+    }
+
+    // The same with nothing but requests, on titles with and without a saved place.
+    const ids = Array.from({ length: 24 }, (_, index) => `overlap-${index}`);
+    await Promise.all(ids.filter((_, index) => index % 2).map(id => save(id, 60)));
+    for (const id of ids) await Promise.all([save(id, 90), mark(id, true), save(id, 90)]);
+    for (const id of ids) assert.deepEqual(await state(id), [true, 90], id);
+
+    // Unwatched on purpose, then played from the beginning.
+    await save('held', 5900); await mark('held', false);
+    assert.deepEqual(await state('held'), [false, 0]);
+    await save('held', 45);
+    assert.deepEqual(await state('held'), [false, 45]);
+  });
+
   await t.test('names clash with readable messages', async () => {
     await call('GET', '/api/lists');
     await call('POST', '/api/lists', { name: 'Horror' });

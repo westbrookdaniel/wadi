@@ -4,7 +4,7 @@ import type { DiscoverSearch } from './discover'
 import { useEffect, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 
-import { catalogQuery } from "@/api/queries";
+import { catalogQuery, isMissing } from "@/api/queries";
 import type { CatalogEntry, MediaPreview } from "@/api/types";
 import { EmptyState, ErrorState, PosterSkeletonRow } from "@/components/status";
 
@@ -49,7 +49,7 @@ export function CatalogSection({
       seen.add(`${media.type}:${media.id}`);
       return [media];
     }));
-  const catalog = { data, isLoading: catalogs.some(result => result.isLoading), error: catalogs.find(result => result.error)?.error };
+  const catalog = { data, isLoading: catalogs.some(result => result.isLoading), missing: catalogs.filter(isMissing) };
   const title = entry.catalog.name ?? entry.catalog.id;
 
   return (
@@ -65,7 +65,7 @@ export function CatalogSection({
       </div>
 
       {!catalog.data.length && (!nearViewport || catalog.isLoading) ? <PosterSkeletonRow /> : null}
-      {catalog.error ? <ErrorState error={catalog.error} /> : null}
+      {catalog.missing.length ? <ErrorState title="Couldn’t load" onRetry={() => catalog.missing.forEach(result => void result.refetch())} /> : null}
       {catalog.data?.length ? (
         <MediaRow>
           {catalog.data.slice(0, 12).map((media) => (
@@ -76,7 +76,7 @@ export function CatalogSection({
             />
           ))}
         </MediaRow>
-      ) : nearViewport && !catalog.isLoading && !catalog.error ? (
+      ) : nearViewport && !catalog.isLoading && !catalog.missing.length ? (
         <EmptyState title="No items returned" />
       ) : null}
     </section>

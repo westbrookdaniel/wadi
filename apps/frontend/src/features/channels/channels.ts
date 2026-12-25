@@ -2,7 +2,7 @@ import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanst
 import { useEffect, useSyncExternalStore } from 'react'
 
 import { apiRequest } from '@/api/client'
-import { localDay, scopedKey } from '@/api/queries'
+import { isMissing, localDay, scopedKey } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 import type { PlaybackTarget } from '@/features/media/detail/types'
 import type { Sources } from '@/features/media/detail/use-streams'
@@ -52,7 +52,7 @@ export const previewQuery = (config: ChannelConfig, seed: string, id?: string) =
   queryFn: ({ signal }) => apiRequest<Preview>('/api/channels/preview', { method: 'POST', body: { ...config, seed, id }, signal }),
   enabled: config.sources.length > 0,
   // Long lists learn their episodes a few at a time.
-  refetchInterval: query => query.state.data?.pending && query.state.dataUpdateCount < 10 ? 400 : false,
+  refetchInterval: ({ state }) => state.data?.pending && state.dataUpdateCount < 10 && !state.error ? 400 : false,
   staleTime: 60_000,
 })
 
@@ -64,7 +64,7 @@ export const mixQuery = (ask: MixAsk | null) => queryOptions({
   queryFn: ({ signal }) => apiRequest<Found>('/api/channels/mix', { method: 'POST', body: { ...ask, day: localDay() }, signal }),
   enabled: Boolean(ask),
   // Enough for the most a mix may read, from addons that take their time.
-  refetchInterval: query => query.state.data?.pending && query.state.dataUpdateCount < 20 ? 300 : false,
+  refetchInterval: ({ state }) => state.data?.pending && state.dataUpdateCount < 20 && !state.error ? 300 : false,
   staleTime: Infinity, gcTime: 60_000, retry: false,
 })
 
@@ -110,15 +110,19 @@ export function useGuide() {
       return { pending: fresh.pending, at: Date.now(), steps: fresh.pending ? steps + 1 : 0 }
     },
     enabled: guide.isFetched,
-    refetchInterval: query => query.state.data?.pending && query.state.data.steps < 12 ? 500 : 20 * 60_000,
+    refetchInterval: ({ state }) => state.data?.pending && state.data.steps < 12 && !state.error ? 500 : 20 * 60_000,
     staleTime: 30_000,
     retry: false,
   })
   return {
-    guide: guide.data, error: guide.error ?? (guide.data?.channels.length ? null : refresh.error),
+    guide: guide.data,
+    /** There is no guide to show. */
+    failed: isMissing(guide) || Boolean(guide.data && !guide.data.channels.length && refresh.isError),
+    /** The guide shown is the saved one, and could not be brought up to date. */
+    isOld: refresh.isError,
     isLoading: guide.isLoading || Boolean(guide.data && !guide.data.channels.length && refresh.isPending && refresh.fetchStatus !== 'idle'),
-    isFilling: Boolean(refresh.data?.pending),
-    refresh: () => (guide.error ? guide.refetch() : client.invalidateQueries({ queryKey: refreshKey() })),
+    isFilling: Boolean(refresh.data?.pending) && !refresh.isError,
+    refresh: () => { if (!guide.data) void guide.refetch(); void client.invalidateQueries({ queryKey: refreshKey() }) },
   }
 }
 

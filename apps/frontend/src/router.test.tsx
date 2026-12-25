@@ -12,6 +12,10 @@ import { useDeviceStore } from '@/store/device-store'
 import { bootScript } from './features/app-shell/boot-shell'
 import { router } from './router'
 
+const broken = vi.hoisted(() => ({ page: false, frame: false }))
+vi.mock('@/features/catalog/discover-page', async original => { const { DiscoverPage: Page, ...rest } = await original<typeof import('@/features/catalog/discover-page')>(); return { ...rest, DiscoverPage: (props: Parameters<typeof Page>[0]) => { if (broken.page) throw new TypeError('secret of undefined'); return <Page {...props} /> } } })
+vi.mock('@/features/catalog/release-provider', async original => { const { ReleaseProvider: Provider } = await original<typeof import('@/features/catalog/release-provider')>(); return { ReleaseProvider: (props: Parameters<typeof Provider>[0]) => { if (broken.frame) throw new TypeError('secret of undefined'); return <Provider {...props} /> } } })
+
 const request = vi.fn()
 vi.mock('@/api/client', () => ({ apiRequest: (...args: unknown[]) => request(...args), ApiError: class extends Error {} }))
 
@@ -85,6 +89,38 @@ it('leaves the page over a channel being made the way it came, so Back goes on t
   fireEvent.click(await screen.findByRole('button', { name: 'Done' })); await waitFor(() => expect(router.state.location.search).toEqual({}))
   expect(router.state.location.pathname).toBe('/channels/new')
   act(() => router.history.back()); await waitFor(() => expect(router.state.location.pathname).toBe('/channels'))
+})
+
+describe('a page that crashes', () => {
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(console, 'warn').mockImplementation(() => {}) })
+  afterEach(() => { broken.page = broken.frame = false; vi.restoreAllMocks() })
+  const crashed = async () => { expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong'); expect(document.body.textContent).not.toContain('secret'); expect(screen.getByRole('button', { name: 'Go to Home' })).toBeInTheDocument() }
+
+  it('keeps the navigation, and opens when tried again', async () => {
+    broken.page = true; await act(() => router.navigate({ to: '/discover' })); show(); await crashed()
+    expect(screen.getByRole('complementary', { name: 'Primary navigation' })).toBeInTheDocument()
+    broken.page = false; fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('button', { name: /Synthetic film/ })).toBeInTheDocument()
+  })
+  it('asks for the data again when that is what it crashed on', async () => {
+    const answer = request.getMockImplementation()!
+    request.mockImplementation((path: string) => path === '/api/catalogs' ? Promise.resolve({ items: [{}] }) : answer(path))
+    await act(() => router.navigate({ to: '/discover' })); show(); await crashed()
+    request.mockImplementation(answer); fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('button', { name: /Synthetic film/ })).toBeInTheDocument()
+  })
+  it('can be left with the navigation, and by going Home', async () => {
+    broken.page = true; await act(() => router.navigate({ to: '/discover' })); show(); await crashed()
+    fireEvent.click(screen.getByRole('button', { name: 'Search' })); expect(await screen.findByRole('searchbox')).toBeInTheDocument()
+    await act(() => router.navigate({ to: '/discover' })); await crashed()
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Home' })); await waitFor(() => expect(router.state.location.pathname).toBe('/home'))
+    expect(await screen.findByLabelText('Loading home page')).toBeInTheDocument(); expect(screen.queryByText('Something went wrong')).toBeNull()
+  })
+  it('has a way on even when the frame around it crashed', async () => {
+    broken.frame = true; await act(() => router.navigate({ to: '/discover' })); show(); await crashed()
+    broken.frame = false; fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('button', { name: /Synthetic film/ })).toBeInTheDocument()
+  })
 })
 
 describe('a cold start', () => {

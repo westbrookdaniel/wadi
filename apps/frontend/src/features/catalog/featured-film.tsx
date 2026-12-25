@@ -1,6 +1,7 @@
 import { EyeOff, Pause, Play } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { MediaPreview } from '@/api/types'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Artwork } from '@/components/artwork'
 import { useDismissals } from '@/features/for-you/use-dismissals'
@@ -24,7 +25,7 @@ const nextAt = (keys: string[], from: number) => { const after = keys.findIndex(
  * Titles at the top of Home. Picks can be turned down. A null is a title still on its way: it keeps its place, and the
  * one on screen stays there when it arrives. `preview` only shows them, for Settings.
  */
-export function FeaturedTitles({ films: all, loading = false, failed = false, onOpen, rotate = true, preview = false }: { films: (TopFilm | null)[]; loading?: boolean; failed?: boolean; onOpen?: (media: MediaPreview) => void; rotate?: boolean; preview?: boolean }) {
+export function FeaturedTitles({ films: all, loading = false, failed = false, onRetry, onOpen, rotate = true, preview = false }: { films: (TopFilm | null)[]; loading?: boolean; failed?: boolean; onRetry?: () => void; onOpen?: (media: MediaPreview) => void; rotate?: boolean; preview?: boolean }) {
   const [current, setCurrent] = useState({ key: '', at: 0 })
   const [paused, setPaused] = useState(false)
   const [interacting, setInteracting] = useState(false)
@@ -45,7 +46,7 @@ export function FeaturedTitles({ films: all, loading = false, failed = false, on
   }, [order, paused, interacting, notice, rotate])
   // The button that was pressed is gone with its title, so focus moves to the way back.
   useEffect(() => { if (notice && !notice.failed) undoButton.current?.focus({ preventScroll: true }) }, [notice])
-  if (!film && !notice) return <section className={cn('featured-film !bg-muted', preview && previewSize)} aria-label={loading ? 'Loading suggestions' : 'No suggestions available'}>{loading ? <Skeleton className="absolute inset-0 rounded-[14px]" /> : <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">{failed ? 'Suggestions are temporarily unavailable.' : 'No suggestions available.'}</p>}</section>
+  if (!film && !notice) return <section className={cn('featured-film !bg-muted', preview && previewSize)} aria-label={loading ? 'Loading suggestions' : failed ? 'Suggestions' : 'No suggestions available'}>{loading ? <Skeleton className="absolute inset-0 rounded-[14px]" /> : <div role={failed ? 'alert' : undefined} className="absolute inset-0 grid place-content-center justify-items-center gap-3 text-sm text-muted-foreground">{failed ? <>Couldn’t load suggestions{onRetry ? <Button variant="outline" size="sm" onClick={onRetry}>Try again</Button> : null}</> : 'No suggestions available.'}</div>}</section>
   const count = films.filter(Boolean).length
   return (
     <section ref={buttons(() => ({ save: preview || !film ? undefined : film }))} className={cn('featured-film', preview && previewSize)} aria-label={preview ? 'Preview' : 'Suggestions'} onMouseEnter={() => setInteracting(true)} onMouseLeave={() => setInteracting(false)} onFocus={() => setInteracting(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setInteracting(false) }}>

@@ -1,7 +1,7 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { Component, Suspense, type ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { lazyPage } from './lazy-page'
+import { lazyPage, retryPages } from './lazy-page'
 
 const reload = vi.fn()
 beforeEach(() => { sessionStorage.clear(); reload.mockClear(); vi.spyOn(console, 'error').mockImplementation(() => {}) })
@@ -34,6 +34,16 @@ it('reloads once when a release has removed the file, after a failed preload', a
   render(<Suspense fallback="Loading"><Page /></Suspense>)
   await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
   expect(load).toHaveBeenCalledTimes(2)
+})
+it('loads again when it is tried again, but not by itself', async () => {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  const load = vi.fn().mockRejectedValue(new Error('Loading chunk 7 failed')), Page = lazyPage(load)
+  class Retry extends Component<object> { state = { failed: false }; static getDerivedStateFromError() { return { failed: true } } render() { return this.state.failed ? <button onClick={() => { retryPages(); this.setState({ failed: false }) }}>Try again</button> : <Suspense fallback="Loading"><Page /></Suspense> } }
+  render(<Retry />)
+  fireEvent.click(await screen.findByRole('button')); expect(await screen.findByRole('button')).toBeInTheDocument()
+  expect(load).toHaveBeenCalledTimes(2)
+  load.mockResolvedValue(() => <p>Page</p>); fireEvent.click(screen.getByRole('button'))
+  expect(await screen.findByText('Page')).toBeInTheDocument(); expect(load).toHaveBeenCalledTimes(3)
 })
 it('never reloads twice for the same build, however long the tab stays open', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })

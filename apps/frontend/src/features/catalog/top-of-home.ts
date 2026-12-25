@@ -84,8 +84,9 @@ export function useTopOfHome(layout: BrowseLayout | null, candidates: BrowseRowC
   })
   if (fresh.length) setHeld({ ...held, ...Object.fromEntries(fresh) })
   return {
-    films, loading: films.some(film => !film),
+    films, loading: films.some(film => !film) || !films.length && answers.some(answer => answer.isLoading),
     failed: Boolean(first) && answers.some(answer => answer.isError),
+    retry: () => answers.forEach(answer => { if (answer.isError) void answer.refetch() }),
     // Without any catalog there is nothing to wait for or say.
     shown: films.length > 0 || Boolean(first && !first.missing),
   }

@@ -4,7 +4,7 @@ import { ReleaseProvider } from '../catalog/release-provider'
 import { WebFullscreen } from '@/components/web-fullscreen'
 import { DesktopDownload } from '@/components/desktop-download'
 import { Suspense, type ReactNode } from "react";
-import { useLocation } from "@tanstack/react-router";
+import { CatchBoundary, useLocation } from "@tanstack/react-router";
 
 import { LoadingState } from "@/components/status";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { useDynamicBackdropColor } from "@/hooks/use-dynamic-backdrop-color";
 import { useIsPhone } from "@/hooks/use-media-query";
 
+import { CrashedPage } from "./crashed-page";
 import { navItems, PHONE_MIDDLE, phoneNavItems, type NavPath } from "./nav-items";
 import { Shortcuts } from "./shortcuts";
 import { ProfileMenu } from "../settings/profile-menu";
@@ -112,7 +113,7 @@ export function AppShell({
         )}
         aria-label={label}
       >
-        <div key={inSettings ? "/settings" : location.pathname} className={hideNavigation ? undefined : "route-arrival"}><Suspense fallback={<LoadingState />}>{children}</Suspense></div>
+        <div key={inSettings ? "/settings" : location.pathname} className={hideNavigation ? undefined : "route-arrival"}><CatchBoundary getResetKey={() => location.href} errorComponent={CrashedPage}><Suspense fallback={<LoadingState />}>{children}</Suspense></CatchBoundary></div>
       </main>
     </div></ReleaseProvider>
   );

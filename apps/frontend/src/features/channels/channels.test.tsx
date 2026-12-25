@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useContext, useState } from 'react'
@@ -14,7 +14,7 @@ import { useDeviceStore } from '@/store/device-store'
 import { toggleAppFullscreen } from '@/lib/keyboard'
 import { fakeFullscreen } from '@/test/fullscreen'
 
-import type { Channel, Programme } from './channels'
+import { channelKeys, mixQuery, previewQuery, type Channel, type Programme } from './channels'
 import { ChannelsArea } from './channels-area'
 import { ChannelEditor, type EditorView } from './editor'
 import { GuidePage } from './guide'
@@ -90,6 +90,69 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); serve()
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); api.mockReset(); seek.mockReset(); openSources.mockReset(); openMedia.mockReset(); useDeviceStore.setState({ spoilers: 'off' }) })
+
+describe('a guide that fails', () => {
+  const down = new Set<string>()
+  const fail = (...paths: string[]) => paths.forEach(path => down.add(path))
+  beforeEach(() => { const answers = api.getMockImplementation()!; api.mockImplementation(async (path: string, options?: object) => { if (down.has(path)) throw new Error('Down'); return answers(path, options) }) })
+  afterEach(() => { down.clear(); onlineManager.setOnline(true) })
+  const lantern = () => screen.findByRole('heading', { name: 'Lantern' })
+  const alert = async () => (await screen.findByRole('alert')).textContent
+  const again = async () => { down.clear(); await userEvent.click(screen.getByRole('button', { name: 'Try again' })) }
+
+  it('stays on screen when it could not be loaded again', async () => {
+    mount(<GuidePage {...handlers()} />); await lantern()
+    fail('/api/channels'); await act(() => client.invalidateQueries({ queryKey: channelKeys.guide }))
+    expect(client.getQueryState(channelKeys.guide)?.status).toBe('error')
+    expect(await lantern()).toBeInTheDocument(); expect(screen.queryByRole('alert')).toBeNull()
+  })
+  it.each([[false], [true]])('stays, with a way to try again, when only bringing it up to date failed (phone: %s)', async isPhone => {
+    phone = isPhone; fail('/api/channels/refresh'); mount(<GuidePage {...handlers()} />)
+    expect(await alert()).toBe('Couldn’t update channelsTry again')
+    expect(screen.getAllByText('Lantern').length).toBeGreaterThan(0)
+    await again(); await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(screen.getAllByText('Lantern').length).toBeGreaterThan(0)
+  })
+  it('does not blame the addons for a guide that is out of date', async () => {
+    channels = [channel(1, 'Drama', [show('Harbour', -300, 50)])]; fail('/api/channels/refresh'); mount(<GuidePage {...handlers()} />)
+    expect(await alert()).toBe('Couldn’t update channelsTry again')
+    expect(screen.getByRole('heading', { name: 'Nothing on yet' })).toBeInTheDocument()
+    expect(screen.queryByText(/None of your addons/)).toBeNull()
+  })
+  it.each([[false], [true]])('says nothing about channels it knows nothing new about (phone: %s)', async isPhone => {
+    phone = isPhone; channels = [channel(1, 'Drama', []), channel(2, 'Films', [], { pending: 3 })]; fail('/api/channels/refresh'); mount(<GuidePage {...handlers()} />)
+    expect(await alert()).toBe('Couldn’t update channelsTry again'); expect(screen.getAllByText('Films').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Nothing to play yet|Finding episodes/)).toBeNull()
+  })
+  it('says so above the timetable, not below every channel', async () => {
+    fail('/api/channels/refresh'); mount(<GuidePage {...handlers()} />)
+    expect((await screen.findByRole('alert')).compareDocumentPosition(screen.getByRole('group', { name: 'Channel 1, For You' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+  it.each([['a preview', () => previewQuery({ sources: [{ type: 'series', id: 'harbour', name: 'Harbour' }], timeZone: 'UTC', slots: [] } as never, 'seed')], ['a mix', () => mixQuery({ mix: {} as never, keep: [] })]])('stops asking for the rest of %s once that fails', async (_, query) => {
+    let asked = 0
+    api.mockImplementation(async () => { if (++asked > 1) throw new Error('Down'); return { pending: 3 } })
+    const Page = () => <p>{useQuery(query() as never).isError ? 'Failed' : 'Asking'}</p>
+    mount(<Page />); expect(await screen.findByText('Failed', {}, { timeout: 4000 })).toBeInTheDocument()
+    const before = asked; await act(() => new Promise(done => setTimeout(done, 1000))); expect(asked).toBe(before)
+  })
+  it('is not empty because it never loaded', async () => {
+    channels = []; fail('/api/channels', '/api/channels/refresh'); mount(<GuidePage {...handlers()} />)
+    expect(await alert()).toBe('Couldn’t load channelsTry again'); expect(screen.queryByText('No channels yet')).toBeNull()
+    channels = line(); await again(); expect(await lantern()).toBeInTheDocument()
+  })
+  it('offers to try again when it is opened offline', async () => {
+    onlineManager.setOnline(false); mount(<GuidePage {...handlers()} />)
+    expect(await alert()).toBe('Couldn’t load channelsTry again')
+    act(() => onlineManager.setOnline(true)); expect(await lantern()).toBeInTheDocument()
+  })
+  it('stops asking twice a second once finding episodes fails', async () => {
+    const answers = api.getMockImplementation()!
+    api.mockImplementation(async (path: string, options?: object) => { if (path !== '/api/channels/refresh') return answers(path, options); if (sent('/refresh').length > 1) throw new Error('Down'); return { now, ready: true, pending: 3, channels } })
+    mount(<GuidePage {...handlers()} />)
+    expect(await alert()).toBe('Couldn’t update channelsTry again'); expect(screen.queryByText(/Finding episodes for your channels/)).toBeNull()
+    const asked = sent('/refresh').length; await act(() => new Promise(done => setTimeout(done, 1300))); expect(sent('/refresh')).toHaveLength(asked)
+  })
+})
 
 describe('guide', () => {
   it('opens on the first channel and names the two groups', async () => {
