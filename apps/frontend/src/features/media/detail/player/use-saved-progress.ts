@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { queryKeys, refreshWatched, updateWatchProgress } from '@/api/queries'
+import { queryKeys, refreshWatched, updateWatchProgress, watchScope } from '@/api/queries'
 import type { WatchState } from '@/api/types'
 import { useAppStore } from '@/store/app-store'
 import type { AutoPlaybackSettings } from '@/store/auto-playback'
@@ -16,7 +16,7 @@ export function useSavedProgress(target: PlaybackTarget, settings: AutoPlaybackS
   const queryClient = useQueryClient()
   const lastSaved = useRef(0)
   const { mutate } = useMutation({
-    scope: { id: JSON.stringify([profileId, target.mediaType, target.mediaId, target.videoId]) },
+    scope: watchScope(target.mediaType, target.mediaId, target.videoId),
     mutationFn: (place: Place) => {
       // A queued write may outlive navigation or a profile switch. Never send
       // the old profile's progress using the newly selected profile's session.

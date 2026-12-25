@@ -441,6 +441,9 @@ export function setContinueDismissed(payload: Omit<WatchStateRequest, 'watched' 
   return apiRequest<null>('/api/continue-watching/dismissed', { method: 'PUT', body: payload })
 }
 
+/** Changes to one title, or one episode, are sent in the order they were made. */
+export const watchScope = (mediaType: string, mediaId: string, videoId: string | null) => ({ id: JSON.stringify([useAppStore.getState().activeProfileId, mediaType, mediaId, videoId]) })
+
 export function setWatchState(payload: WatchStateRequest) {
   return libraryChanged(apiRequest<WatchState>('/api/watch-state', {
     method: 'PUT',

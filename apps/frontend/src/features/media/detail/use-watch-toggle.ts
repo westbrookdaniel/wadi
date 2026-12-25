@@ -1,12 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
-import { queryKeys, refreshWatched, setWatchState } from '@/api/queries'
+import { queryKeys, refreshWatched, setWatchState, watchScope } from '@/api/queries'
 import type { WatchState } from '@/api/types'
 
 export function useWatchToggle(mediaType: string, mediaId: string, videoId: string | null) {
   const queryClient = useQueryClient()
 
   return useMutation({
+    // The place saved on leaving the player may still be on its way. After this it would mark the title watched again.
+    scope: watchScope(mediaType, mediaId, videoId),
     mutationFn: (watched: boolean) =>
       setWatchState({
         media_type: mediaType,
