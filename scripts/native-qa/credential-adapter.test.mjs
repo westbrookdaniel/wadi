@@ -27,6 +27,8 @@ async function startup(useAdapter = true) {
     }
     async loadURL(value) { calls.push(['loadURL', value]); }
     isDestroyed() { return false; }
+    on() {}
+    once() {}
   }
   const fsPromises = {
     readFile: async filename => {
@@ -37,7 +39,7 @@ async function startup(useAdapter = true) {
     mkdtemp: async () => '/isolated-fixture', mkdir: async () => {},
     writeFile: async () => { throw new Error('Unexpected credential write'); }, rm: async () => {},
   };
-  const context = vm.createContext({ console, URL, Response, Headers, Buffer, process: { platform: 'darwin', arch: 'arm64', argv: [], env: {}, resourcesPath: '/resources' } });
+  const context = vm.createContext({ console, URL, Response, Headers, Buffer, process: { platform: 'darwin', arch: 'arm64', argv: [], env: {}, resourcesPath: '/resources', getSystemVersion: () => '15.0' } });
   const exported = values => new vm.SyntheticModule(Object.keys(values), function () {
     for (const [name, value] of Object.entries(values)) this.setExport(name, value);
   }, { context });
@@ -51,10 +53,10 @@ async function startup(useAdapter = true) {
     './media.mjs': exported({ createMediaService: async () => ({ command: (...args) => { calls.push(['media', ...args]); return 'real-handler-result'; } }) }),
     './api-requests.mjs': exported({ createApiRequests }),
     './desktop-settings.mjs': exported({ lookSchema: { parse: value => value }, openDesktopSettings: async () => ({ values: { startFullscreen: false, size: 100, background: '#0c0e12' }, save: async () => {} }) }),
-    './updates.mjs': exported({ createUpdates: () => ({}) }),
+    './updates.mjs': exported({ createUpdates: () => ({}) }), './installers.mjs': exported({ chooseInstaller: () => ({}) }),
     './credential-adapter.mjs': exported({ installSyntheticCredentials }),
   };
-  for (const name of ['./clipboard.mjs', './player-link.mjs', './single-instance.mjs']) {
+  for (const name of ['./clipboard.mjs', './player-link.mjs', './single-instance.mjs', './closing.mjs']) {
     const module = new vm.SourceTextModule(await readFile(`apps/desktop/src/${name}`, 'utf8'), { context });
     await module.link(() => { throw new Error(`Unexpected import in ${name}`); });
     await module.evaluate();

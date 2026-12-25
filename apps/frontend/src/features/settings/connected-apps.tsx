@@ -62,7 +62,8 @@ function ConnectDialog({ connections, onCreated, onClose }: { connections: Conne
     finally { setBusy(false) }
   }
   const link = (label: string, value: string) => <label className="grid gap-1.5 font-medium">{label}<Input {...notALogin} readOnly value={value} onFocus={event => event.currentTarget.select()} /></label>
-  if (key !== null) return <Dialog open onOpenChange={open => { if (!open) onClose() }}><ReturnFocusDialogContent>
+  // Nothing can show it again, so only its buttons close it.
+  if (key !== null) return <Dialog open onOpenChange={open => { if (!open) onClose() }}><ReturnFocusDialogContent onInteractOutside={event => event.preventDefault()} onEscapeKeyDown={event => event.preventDefault()}>
     <DialogHeader><DialogTitle>Copy your API key</DialogTitle><DialogDescription>This key is shown only once. Store it securely: anyone with it can use the permissions you selected.</DialogDescription></DialogHeader>
     <textarea {...notALogin} aria-label="New API key" readOnly value={key} className="w-full rounded-lg border border-input bg-background p-3 font-mono text-sm" onFocus={event => event.currentTarget.select()} />
     <Button onClick={onClose}>Done</Button>
