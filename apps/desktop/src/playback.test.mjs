@@ -308,6 +308,17 @@ test('a playlist that lists its worst quality first still plays its best', { tim
   });
 });
 
+test('skipping ahead in a playlist lands in the right place, however its qualities are cut up', { timeout: 30000 }, async () => {
+  for (const [width, seconds] of [[64, 12], [320, 9]]) await make(`cut${width}.m3u8`, ...clip(60), '-vf', `scale=${width}:-2`, '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '30', '-sc_threshold', '0', '-c:a', 'aac', '-f', 'hls', '-hls_time', String(seconds), '-hls_list_size', '0');
+  await writeFile(join(directory, 'cut.m3u8'), ['#EXTM3U', ...[64, 320].flatMap(width => [`#EXT-X-STREAM-INF:BANDWIDTH=${width * 5000},RESOLUTION=${width}x${width}`, `cut${width}.m3u8`])].join('\n'));
+  await session(serving('cut.m3u8', { type: 'application/vnd.apple.mpegurl' }), { position: 29 }, async ({ host, start }) => {
+    for (const name of await readdir(directory)) if (/^cut\d/.test(name)) host.rules[name] = serving(name, { type: name.endsWith('.ts') ? 'video/mp2t' : 'application/vnd.apple.mpegurl' });
+    const { offset, position } = await start();
+    assert.equal(position, 29);
+    assert.ok(offset > 17 && offset <= 29, `began at ${offset}`);
+  });
+});
+
 test('a notice clip is looked at again once the video replaces it', { timeout: 30000 }, async () => {
   await make('notice.mkv', ...clip(6), '-c:v', 'libx264', '-c:a', 'aac');
   await session(serving('notice.mkv'), {}, async ({ host, start }) => {

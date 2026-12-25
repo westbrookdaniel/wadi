@@ -1,5 +1,5 @@
 import { ArrowLeft, Captions, Layers, Maximize, Pause, PictureInPicture2, Play, Volume1, Volume2, VolumeX } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { buttons } from '@/features/controller/buttons'
 import { Button } from '@/components/ui/button'
 import { useIsPhone } from '@/hooks/use-media-query'
@@ -21,7 +21,7 @@ const opensPanel = 'h-8 aria-expanded:text-primary'
 /** Everything over the video that goes away by itself. */
 export function PlayerChrome({
   streamLink, skipSegment, mediaName, state, channelLine, episodeContext, hasEpisodeSwapper, forceVisible, onOpenEpisodeSwapper,
-  playbackSpeed, onPlaybackSpeedChange, onPictureInPicture, onBack, onTogglePlay, onSeek, onVolumeChange, onToggleMute,
+  playbackSpeed, onPlaybackSpeedChange, onPictureInPicture, onBack, onTogglePlay, onSeek, onDragging, onVolumeChange, onToggleMute,
   onOpenTracks, tracksOpen, subtitleLabel, onOpenSources, sourceLabel, sourcesOpen,
 }: {
   onOpenSources?: () => void
@@ -45,6 +45,8 @@ export function PlayerChrome({
   onBack: () => void
   onTogglePlay: () => void
   onSeek: (seconds: number) => void
+  /** Whether the timeline is held. */
+  onDragging: (dragging: boolean) => void
   onVolumeChange: (volume: number) => void
   onToggleMute: () => void
   onOpenTracks: () => void
@@ -59,8 +61,13 @@ export function PlayerChrome({
   const VolumeIcon = volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false)
   const [dragged, setDragged] = useState<number | null>(null)
-  const currentTime = dragged ?? state.currentTime
-  const visible = dragged !== null || state.status === 'loading' || state.status === 'idle' || forceVisible || speedMenuOpen
+  const currentTime = dragged ?? state.currentTime, dragging = dragged !== null
+  useEffect(() => {
+    if (!dragging) return
+    onDragging(true)
+    return () => onDragging(false)
+  }, [dragging, onDragging])
+  const visible = dragging || state.status === 'loading' || state.status === 'idle' || forceVisible || speedMenuOpen
   const line = phone && channelLine ? channelLine : episodeContext ? [episodeBadge(episodeContext), episodeContext.title].filter(Boolean).join(' · ') : null
 
   return (

@@ -62,6 +62,12 @@ test('plays the best quality a playlist has, with the sound that belongs to it',
   assert.deepEqual(picked(list, { forceVideo: true }), [2, 3, 1, 'video']);
   assert.equal(made([quality(0, 1280, 'h264'), quality(2, 3840, 'hevc')]).video.index, 2);
   assert.equal(made([quality(0, 1920, 'h264', { tags: { variant_bitrate: '3000000' } }), quality(2, 1920, 'h264', { tags: { variant_bitrate: '8000000' } })]).video.index, 2);
+  // With conversion off, only what plays as it is will do, sound included.
+  assert.deepEqual(picked([quality(0, 640, 'h264'), quality(2, 1920, 'hevc')], { conversionEnabled: false }), [0, 1, 1, 'remux']);
+  const surround = [video('h264', { index: 2, width: 1920 }), audio('eac3', { index: 3 })];
+  assert.deepEqual(picked([quality(0, 1920, 'h264'), surround], { conversionEnabled: false }), [0, 1, 1, 'remux']);
+  // Its own sound could not be opened.
+  assert.deepEqual(picked([quality(0, 640, 'h264'), [video('h264', { index: 2, width: 1920 })]]), [2, 1, 1, 'remux']);
   // Planned again from its own answer, as HDR can be.
   const first = made(list);
   assert.equal(made(list, {}, first).video.index, 2);

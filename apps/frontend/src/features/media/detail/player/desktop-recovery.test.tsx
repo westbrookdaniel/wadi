@@ -146,6 +146,27 @@ it('tells the end of the film from a video that stopped early', async () => {
   expect(onEnded).toHaveBeenCalledOnce()
 })
 
+it('stays finished after a seek to the very end, until it is played or moved again', async () => {
+  const onEnded = vi.fn(), onProgressCommit = vi.fn()
+  const { result, video, starts, at, ready } = play({ onEnded, onProgressCommit, session: { mode: 'direct' } })
+  await act(async () => { await Promise.resolve() })
+  act(() => video.onloadedmetadata?.(new Event('loadedmetadata')))
+  await ready()
+  await at(1200)
+  await act(() => result.current.seek(3600))
+  await at(1200)
+  expect(onEnded).toHaveBeenCalledOnce()
+  expect(onProgressCommit).toHaveBeenLastCalledWith(3600, 3600)
+  expect(result.current.state).toMatchObject({ currentTime: 3600, playing: false })
+  await act(() => result.current.seek(1300))
+  await at(1300)
+  expect(result.current.state.currentTime).toBe(1300)
+  await act(() => result.current.seek(3600))
+  await act(() => result.current.play())
+  await waitFor(() => expect(starts).toHaveLength(2))
+  expect(starts[1].position).toBe(0)
+})
+
 it('switches to the saved audio language when that arrives after the video', async () => {
   const audioTracks = [{ id: '1', label: 'Commentary', language: 'eng' }, { id: '2', label: '', language: 'jpn' }]
   const { starts, rerender, ready } = play({ session: { audioTracks, selectedAudioTrackId: '2' } })

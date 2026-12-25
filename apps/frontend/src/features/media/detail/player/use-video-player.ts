@@ -88,7 +88,8 @@ export function useVideoPlayer({ open, videoRef, source, sourceKey = source, sav
   const thorough = useRef(false)
   const playing = useRef(autoPlay)
   const engine = useRef<Engine | null>(null)
-  const session = useRef<{ offset: number; anywhere: boolean; placed: boolean; picture: boolean } | null>(null)
+  /** `finished` is a seek to the very end. The element stays where it was, since there is nothing there to play. */
+  const session = useRef<{ offset: number; anywhere: boolean; placed: boolean; picture: boolean; finished?: boolean } | null>(null)
   const activeSource = useRef<string | null>(null)
   const [generation, setGeneration] = useState(0)
   const [audioChange, setAudioChange] = useState(0)
@@ -142,6 +143,10 @@ export function useVideoPlayer({ open, videoRef, source, sourceKey = source, sav
     update({ sourceUrl: source, status: 'loading', error: null, hasFrame: false, buffering: false, reconnecting: false, playing: playing.current, currentTime: position.current, ...(sourceChanged ? { duration: 0, hasVideo: false, hasAudio: false, audioTracks: [], selectedAudioTrackId: null, refusedAudioTrackId: undefined, subtitleTracks: [], live: false } : {}) })
     const sync = () => {
       if (!playable) return
+      if (session.current?.finished) {
+        if (video.paused) return
+        session.current.finished = false
+      }
       // Until the start position is reached, the clock belongs to the lead-in before it.
       if (!session.current?.placed) {
         if (video.currentTime < launchPosition - offset - .5) return
@@ -182,7 +187,7 @@ export function useVideoPlayer({ open, videoRef, source, sourceKey = source, sav
       video, position: position.current, audio: audio.current, audioLanguage: language.current, speed: speed.current, thorough: thorough.current,
       cancelled: () => cancelled,
       playing: () => playing.current,
-      currentPosition: () => position.current,
+      currentPosition: () => session.current?.finished ? offset + video.currentTime : position.current,
       opened: media => {
         const placeholder = useDeviceStore.getState().detectPlaceholderClips ? placeholderReason(latest.current.providerStream, media.duration) : null
         if (placeholder) throw new Error(placeholder)
@@ -266,6 +271,7 @@ export function useVideoPlayer({ open, videoRef, source, sourceKey = source, sav
     // An outro can end at the exact runtime. Do not start an empty conversion.
     if (stateRef.current.duration > 0 && target >= stateRef.current.duration) {
       playing.current = false
+      if (current) current.finished = true
       video?.pause()
       position.current = target
       update({ currentTime: target, playing: false })
@@ -277,6 +283,7 @@ export function useVideoPlayer({ open, videoRef, source, sourceKey = source, sav
     update({ currentTime: target })
     commit(target, stateRef.current.duration)
     if (video && current) {
+      current.finished = false
       const local = target - current.offset
       let buffered = current.anywhere
       for (let i = 0; i < video.buffered.length; i++) if (local >= video.buffered.start(i) && local < video.buffered.end(i)) buffered = true

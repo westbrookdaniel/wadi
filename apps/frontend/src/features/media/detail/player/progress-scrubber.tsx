@@ -22,7 +22,8 @@ export function ProgressScrubber({
 }) {
   const progress = max > 0 ? Math.max(0, Math.min(value / max, 1)) : 0
 
-  const held = useRef(false)
+  /** The pointer that is dragging. Others wait until it lets go. */
+  const held = useRef<number | null>(null)
 
   const commitPointer = (event: ReactPointerEvent<HTMLDivElement>, commit: (value: number) => void) => {
     if (disabled || max <= 0) {
@@ -33,7 +34,7 @@ export function ProgressScrubber({
     commit(nextProgress * max)
   }
   const release = () => {
-    held.current = false
+    held.current = null
     onDrag?.(null)
   }
 
@@ -52,20 +53,26 @@ export function ProgressScrubber({
       aria-valuenow={Math.round(value)}
       aria-disabled={disabled}
       onPointerDown={(event) => {
-        if (disabled || event.button !== 0) {
+        if (disabled || event.button !== 0 || held.current !== null) {
           return
         }
         event.currentTarget.setPointerCapture(event.pointerId)
-        held.current = true
+        held.current = event.pointerId
         commitPointer(event, onDrag ?? onChange)
       }}
       onPointerMove={(event) => {
-        if (held.current) {
+        if (event.pointerId !== held.current) {
+          return
+        }
+        // A menu that opens over the window can keep the release to itself.
+        if (event.buttons & 1) {
           commitPointer(event, onDrag ?? onChange)
+        } else {
+          release()
         }
       }}
       onPointerUp={(event) => {
-        if (!held.current) {
+        if (event.pointerId !== held.current) {
           return
         }
         if (onDrag) {
@@ -73,7 +80,11 @@ export function ProgressScrubber({
         }
         release()
       }}
-      onPointerCancel={release}
+      onPointerCancel={(event) => {
+        if (event.pointerId === held.current) {
+          release()
+        }
+      }}
       onKeyDown={(event) => {
         if (disabled) {
           return
