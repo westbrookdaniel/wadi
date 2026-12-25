@@ -36,6 +36,7 @@ import { StreamPlaybackPage } from '@/features/media/detail/stream-playback-page
 import type { PlaybackTarget, PlayableStream } from '@/features/media/detail'
 import { seasonToSearchParam } from '@/features/media/detail/series-url-state'
 import { leave, openHistory } from '@/lib/back'
+import { preloadDialogs } from '@/components/dialogs'
 import { lazyPage } from '@/lib/lazy-page'
 import { stringValue } from '@/lib/utils'
 import { useAppStore } from '@/store/app-store'
@@ -51,7 +52,7 @@ const SettingsArea = lazyPage(() => import('@/features/settings/settings-area').
 const ChannelsArea = lazyPage(() => import('@/features/channels/channels-area').then(module => module.ChannelsArea))
 
 export async function preloadPages() {
-  for (const page of [MediaDetailPage, SearchPage, DiscoverPage, WatchlistsPage, SettingsArea]) {
+  for (const page of [MediaDetailPage, SearchPage, DiscoverPage, WatchlistsPage, SettingsArea, { preload: preloadDialogs }]) {
     // A failed preload is tried again when the page is opened.
     await page.preload().catch(() => {})
   }

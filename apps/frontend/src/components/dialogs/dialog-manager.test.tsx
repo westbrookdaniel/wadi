@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { DialogManagerProvider, useDialogManager } from './dialog-manager'
+import { DialogManagerProvider, preloadDialogs, useDialogManager } from './dialog-manager'
 
 function SingleDialogHarness() {
   const { openDialog } = useDialogManager()
@@ -59,7 +59,7 @@ describe('DialogManagerProvider', () => {
 
     await user.click(screen.getByRole('button', { name: 'Open create' }))
 
-    expect(screen.getByRole('heading', { name: 'Create List' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Create List' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Close' }))
 
@@ -79,7 +79,7 @@ describe('DialogManagerProvider', () => {
 
     await user.click(screen.getByRole('button', { name: 'Open queued' }))
 
-    expect(screen.getByRole('heading', { name: 'First create' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'First create' })).toBeInTheDocument()
 
     const firstInput = screen.getByRole('textbox')
     await user.type(firstInput, 'First list')
@@ -96,5 +96,29 @@ describe('DialogManagerProvider', () => {
         '[{"action":"confirm","name":"First list"},{"action":"cancel"}]',
       )
     })
+  })
+  it('opens at once when the dialogs were fetched ahead', async () => {
+    await preloadDialogs()
+    render(<DialogManagerProvider><SingleDialogHarness /></DialogManagerProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Open create' }))
+    expect(screen.getByRole('heading', { name: 'Create List' })).toBeInTheDocument()
+  })
+  it('cancels, and leaves the page as it was, when the dialog cannot be loaded', async () => {
+    const user = userEvent.setup()
+    vi.resetModules()
+    vi.doMock('./dialogs', () => { throw new Error('Loading chunk 7 failed') })
+    try {
+      const fresh = await import('./dialog-manager')
+      const { useToastStore: toasts } = await import('@/components/ui/toast-context')
+      const Harness = () => {
+        const { openDialog } = fresh.useDialogManager()
+        const [result, setResult] = useState('')
+        return <button type="button" onClick={async () => setResult((await openDialog('watchlistCreate', {})).action)}>Open {result}</button>
+      }
+      render(<fresh.DialogManagerProvider><Harness /></fresh.DialogManagerProvider>)
+      await user.click(screen.getByRole('button', { name: 'Open' }))
+      expect(await screen.findByRole('button', { name: 'Open cancel' })).toBeInTheDocument()
+      expect(JSON.stringify(toasts.getState())).toContain('Couldn’t open this')
+    } finally { vi.doUnmock('./dialogs'); vi.resetModules() }
   })
 })
