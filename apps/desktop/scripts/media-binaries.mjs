@@ -89,7 +89,7 @@ export async function installMediaBinaries({ target, cache, licences, platform =
   if (!stdout.startsWith(`ffmpeg version ${source.version} `)) throw new Error('The bundled FFmpeg is not the pinned version');
   if (/--enable-(nonfree|libfdk-aac)/.test(stdout)) throw new Error('The bundled FFmpeg may not be shared with others');
   await copyFile(join(licences, 'ffmpeg-license.txt'), join(target, 'FFmpeg-LICENSE.txt'));
-  await writeFile(join(target, 'FFmpeg-build-notes.txt'), `Wadi includes the ffmpeg and ffprobe programs from the FFmpeg build below. Only their macOS signature is changed.
+  await writeFile(join(target, 'FFmpeg-build-notes.txt'), `Wadi includes ffmpeg, ffprobe and the libraries they need from the FFmpeg build below. Only their macOS signature is changed.
 They are separate programs under the GNU General Public License, version 3 (see FFmpeg-LICENSE.txt).
 
 Download:    ${source.url}

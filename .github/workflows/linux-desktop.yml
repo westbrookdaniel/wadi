@@ -262,6 +262,8 @@ jobs:
           test -f /tmp/wadi-package/usr/share/icons/hicolor/48x48/apps/wadi.png
           test -f /tmp/wadi-package/usr/share/icons/hicolor/256x256/apps/wadi.png
           test -x /tmp/wadi-package/opt/Wadi/wadi
+          # These find their libraries through links, which packaging could lose.
+          for name in ffmpeg ffprobe; do "/tmp/wadi-package/opt/Wadi/resources/media-bin/$name" -version; done
       - uses: actions/upload-artifact@v4
         with:
           name: linux-desktop
