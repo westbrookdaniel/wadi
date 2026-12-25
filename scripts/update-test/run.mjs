@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, realpathSync } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { releaseFiles } from '../../apps/desktop/src/release-files.mjs';
 
@@ -34,7 +34,8 @@ const systems = {
     version: () => run('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', join(bundle, 'Contents/Info.plist')]).trim(),
     // As from the Finder: macOS then judges the app itself, and not the terminal that this runs in.
     ...(applications ? { open: () => run('open', ['-n', bundle]) } : {}),
-    uninstall: () => run('rm', ['-rf', bundle]),
+    // macOS keeps a preferences file for every app that has run.
+    uninstall: () => { run('rm', ['-rf', bundle]); run('defaults', ['delete', 'com.wadi.update-test']); run('rm', ['-f', join(homedir(), 'Library/Preferences/com.wadi.update-test.plist')]); },
     onQuit: true,
   },
   windows: {
