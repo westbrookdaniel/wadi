@@ -215,7 +215,21 @@ New subtitle settings start at **1.15×** (15% larger); existing saved scales ar
 
 Local playback checkpoints store position and freshness (plus the local action timestamp used to reconcile acknowledgements). Numeric legacy checkpoints are fallback-only when there is no dated server progress. Both decoders wait for a fresh watch-data request on mount, compare timestamps rather than maximum position, and permit a local fallback after a failed fetch. Writes for one profile/title/episode are serialized; late acknowledgements cannot overwrite a later local rewind. A finished fetch does not interrupt an already-running decoder. Back during initial loading cannot save a zero checkpoint. This uses client clocks for unsynced checkpoints; devices with incorrect clocks can still fall back to server progress (checkpoints over one minute in the future are not preferred).
 
-Login and registration share Postgres-backed admission limits **before Argon2**: 10 attempts per normalized email and 60 per IP/IPv6 /64 in a fixed 15-minute window; registration additionally allows one attempt per email per minute. Successes consume admission too, preventing authenticated traffic from bypassing hash-cost bounds. Blocked requests return 429 with a positive `Retry-After` and do not extend the window. The existing email-delivery limiter remains independent. A short transaction/advisory lock coordinates warm instances using `auth:` keys in the existing `integration_rate_limits` table; expired keys are removed and cardinality is capped at 10,000 (capacity exhaustion fails closed with a 60-second retry). No schema/provider/credential changes are required on the reviewed baseline.
+Signing in and up share Postgres-backed limits, checked **before Argon2** (`server/auth-throttle.js`). A network is an IPv4 address or an IPv6 /64.
+
+| Limit | Tries | Window |
+| --- | --- | --- |
+| One email from one network | 10 | 15 minutes |
+| One network, all emails | 60 | 15 minutes |
+| One email from all networks together | 100 | 1 hour |
+
+The last one slows guessing from many networks. Strangers can fill it, but need ten networks, and it does not apply to a network that signed in to that account in the past 30 days. Someone on a new network is then shut out for up to an hour, and can still use **Forgot?**. Known networks also have their own capacity, so filling the table does not shut them out. The other two limits always apply, so someone sharing the owner's network can still use up its ten tries.
+
+Signing in keeps a `network:` row with a hash of the email and network together, for 30 days. No address is stored. An unknown email is checked against a fixed Argon2 hash, so that it takes as long as a wrong password.
+
+Every try counts, right or wrong. Blocked requests return 429 with `Retry-After` and do not extend the window. Rows are in `integration_rate_limits` with a prefix for each use (`auth:`, `known:`, `invite:`, `verify:`, `reset:`, `import:`). Each prefix has a capacity, 50,000 for `auth:` and 10,000 for the others, and refuses new rows for a minute when full. A short transaction with an advisory lock coordinates instances.
+
+Codes for a new or unverified email are limited the way password resets are (`codeLimits`): one a minute and 5 an hour for an email from one network, 10 an hour from one network, and 15 an hour for an email from anywhere. `email_verifications` holds one code per email, so someone with a working invite can still replace another person's sign-up code by asking for the same email. Sending again fixes it.
 
 On Vercel, the limiter uses a valid `x-vercel-forwarded-for` address; elsewhere it uses the socket peer and ignores untrusted forwarded headers. This follows the existing ingress assumption and [Vercel's request-header contract](https://vercel.com/docs/headers/request-headers). A custom reverse proxy may group clients under its own IP until its trust boundary is explicitly configured; no hosting WAF is assumed. NATs share the IP budget. The limiter reduces application hash work, not all possible database/network denial of service.
 
@@ -223,7 +237,7 @@ On Vercel, the limiter uses a valid `x-vercel-forwarded-for` address; elsewhere 
 
 `server/password.js` holds both. **Forgot?** on the login page emails an 8-digit code that lasts 15 minutes and allows five tries. The answer is always the same: the limits, the saved row and the wording do not depend on whether the account exists, and the email is sent after the answer (`waitUntil` on Vercel), so its time and any failure only reach the logs.
 
-A code belongs to the page that asked (its `challenge`). Sending again from that page replaces it. A request from anywhere else makes its own code, so a stranger can neither cancel nor use up the owner's. Limits use the shared limiter with `reset:` keys and their own 10,000 capacity, so reset traffic never counts against signing in. Requests per hour: 5 per email from one network, 15 per email overall and 20 per network, one a minute for the same email and network. Attempts per 15 minutes: 15 per email from one network and 30 per network.
+A code belongs to the page that asked (its `challenge`). Sending again from that page replaces it. A request from anywhere else makes its own code, so a stranger can neither cancel nor use up the owner's. Limits use the shared limiter with `reset:` keys and their own 10,000 capacity, so reset traffic never counts against signing in. Requests per hour: 5 per email from one network, 15 per email overall (not counted for a network that signed in to it lately) and 20 per network, one a minute for the same email and network. Attempts per 15 minutes: 15 per email from one network and 30 per network.
 
 Resetting or changing a password ends every other session (web and desktop), unused desktop sign-in codes, all API keys and OAuth connections with their tokens, unfinished email verification and other reset codes. A change keeps the session that made it. Anything that grants access locks the account row first and checks again, so nothing asked for with the old password can finish after the change.
 

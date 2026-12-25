@@ -16,13 +16,47 @@ export function authClientIp(req, vercel = Boolean(process.env.VERCEL)) {
   return ip;
 }
 export const limitKey = (kind, value, scope = 'auth') => `${scope}:${kind}:${createHash('sha256').update(value).digest('hex')}`;
-export function authThrottle(db, options) {
-  const limit = rateLimiter(db, options);
-  return (req, res, email, registration = false) => limit(res, [
-    [limitKey('ip', authClientIp(req)), 60, 900],
-    [limitKey('account', email.toLowerCase()), 10, 900],
-    ...(registration ? [[limitKey('registration', email.toLowerCase()), 1, 60]] : []),
-  ], 'sign-in attempts');
+const KNOWN_DAYS = 30;
+/**
+ * Networks that signed in to an account lately. Strangers can use up the limits an email has everywhere, so those do not
+ * apply here. Only a hash of the email and network together is kept, and only signing in writes one.
+ */
+export function knownNetworks(db, { clock = Date.now } = {}) {
+  const keyOf = (req, email) => limitKey('known', `${email.toLowerCase()} ${authClientIp(req)}`, 'network');
+  const at = (days = 0) => new Date(clock() + days * 86400000).toISOString();
+  return {
+    has: async (req, email) => Boolean(await db.get('SELECT 1 FROM integration_rate_limits WHERE key=? AND expires_at>?', keyOf(req, email), at())),
+    async remember(req, email) {
+      await db.run("DELETE FROM integration_rate_limits WHERE key LIKE 'network:%' AND expires_at<=?", at());
+      await db.run('INSERT INTO integration_rate_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET expires_at=excluded.expires_at', keyOf(req, email), at(KNOWN_DAYS));
+    },
+  };
+}
+/** For signing in and up, before any password is hashed. */
+export function authThrottle(db, known, options) {
+  // An email's rows stay an hour, so one network can hold about 300 of them.
+  const strangers = rateLimiter(db, { capacity: 50000, ...options });
+  // Room of their own, so strangers who fill theirs shut nobody out here.
+  const regulars = rateLimiter(db, { ...options, scope: 'known' });
+  return async (req, res, email) => {
+    const address = email.toLowerCase(), ip = authClientIp(req), regular = await known.has(req, address), scope = regular ? 'known' : 'auth';
+    await (regular ? regulars : strangers)(res, [
+      [limitKey('ip', ip, scope), 60, 900],
+      [limitKey('from', `${address} ${ip}`, scope), 10, 900],
+      // Slows guessing from many networks. It takes ten of them to fill, and then only shuts out networks that are new.
+      ...(regular ? [] : [[limitKey('email', address, scope), 100, 3600]]),
+    ], 'sign-in attempts');
+  };
+}
+/** How often a code may be sent to an email. The last is above what one network may ask for, so a stranger on another one cannot use it all up. */
+export function codeLimits(scope, email, ip, { perNetwork, regular }) {
+  const key = (kind, ...values) => limitKey(kind, values.join(' '), scope);
+  return [
+    [key('ip', ip), perNetwork, 3600],
+    [key('again', email, ip), 1, 60],
+    [key('from', email, ip), 5, 3600],
+    ...(regular ? [] : [[key('email', email), 15, 3600]]),
+  ];
 }
 /**
  * Admits a request only if every [key, count, seconds] limit has room, then counts it against all of them.

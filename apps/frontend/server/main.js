@@ -1,7 +1,7 @@
 import { autoPlaybackSchema } from '../shared/auto-playback.js';
 import { isAvatarKey, profilePictures } from '../shared/avatars.js';
 import { profileScope } from './profile-scope.js';
-import { authThrottle } from './auth-throttle.js';
+import { authThrottle, knownNetworks } from './auth-throttle.js';
 import { addIntegrations } from './integrations.js';
 import { addIntroDbRoutes } from './introdb.js';
 import { addEpisodeRoutes } from './episodes.js';
@@ -38,6 +38,8 @@ const subtitleStyleSchema = z.object({
     subtitle_outline_color: z.string().max(100), subtitle_outline_width: z.number().min(0).max(6),
     subtitle_outline_style: z.string().max(100), subtitle_font_family: z.string().max(100),
 }).strict();
+// Checked when no account has the email, so that takes as long as a wrong password. Nobody knows what it is the hash of.
+const NO_ACCOUNT = '$argon2id$v=19$m=19456,t=2,p=1$3IzHk/mxMVu+D/SbqhUTKw$EMn5MFsccbLq2UjCsOOrPE9Q+nNJ7PqgqguscVBmYLw';
 const digest = value => createHash('sha256').update(value).digest('hex');
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const now = () => new Date().toISOString();
@@ -79,29 +81,36 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         // Waits for a password change under way, then only goes ahead if this is still the password that was checked.
         if (!await get('INSERT INTO sessions(id,user_id,profile_id,token_hash,expires_at) SELECT ?,id,?,?,? FROM users WHERE id=? AND password_hash=? FOR SHARE RETURNING id', randomUUID(), profile.id, digest(token), new Date(Date.now() + sessionDays * 86400000).toISOString(), user.id, user.password_hash))
             fail(401, 'Invalid email or password');
+        await known.remember(res.req, user.email);
         res.status(status).json({ token, user: { id: user.id, email: user.email, created_at: user.created_at }, active_profile_id: profile.id });
     };
+    const known = knownNetworks(db);
     addDesktopAuth(app, { db, sessionDays });
-    const throttleAuth = authThrottle(db);
+    const throttleAuth = authThrottle(db, known);
     const invites = addInvites(app, { db, publicOrigin });
-    const verification = emailVerification({ app, db, session, invites, sendEmail: sendVerificationEmail });
-    passwordReset({ app, db, session, hash: passwordHashers.hash, sendCode: sendResetCode, sendChanged: sendPasswordChanged });
+    const verification = emailVerification({ app, db, session, invites, known, sendEmail: sendVerificationEmail });
+    passwordReset({ app, db, session, known, hash: passwordHashers.hash, sendCode: sendResetCode, sendChanged: sendPasswordChanged });
     app.post('/api/auth/register', async (req, res) => {
         const body = credentials.parse(req.body);
         // Before the sign-in limits, so a mistyped invite can be corrected at once.
         const inviteId = await invites.check(req, res, body.email);
-        await throttleAuth(req, res, body.email, true);
+        await throttleAuth(req, res, body.email);
         if ((await get('SELECT id FROM users WHERE email=?', body.email)))
             fail(409, 'Email is already registered');
-        res.status(202).json(await verification.begin(req, { email: body.email, passwordHash: await passwordHashers.hash(body.password), inviteId }));
+        await verification.admit(req, res, body.email);
+        res.status(202).json(await verification.begin({ email: body.email, passwordHash: await passwordHashers.hash(body.password), inviteId }));
     });
     app.post('/api/auth/login', async (req, res) => {
         const body = credentials.parse(req.body);
         await throttleAuth(req, res, body.email);
         const user = (await get('SELECT * FROM users WHERE email=?', body.email));
-        if (!user || !await passwordHashers.verify(user.password_hash, body.password))
+        const right = await passwordHashers.verify(user?.password_hash ?? NO_ACCOUNT, body.password);
+        if (!user || !right)
             fail(401, 'Invalid email or password');
-        if (!user.email_verified_at) return res.status(202).json(await verification.begin(req, { email: user.email, passwordHash: user.password_hash, userId: user.id }));
+        if (!user.email_verified_at) {
+            await verification.admit(req, res, user.email);
+            return res.status(202).json(await verification.begin({ email: user.email, passwordHash: user.password_hash, userId: user.id }));
+        }
         (await session(user, res));
     });
     const addIntegrationManagement = addIntegrations(app, { db, publicOrigin, searchMedia: (userId, query, type) => searchIntegrationMedia(userId, query, type) });
