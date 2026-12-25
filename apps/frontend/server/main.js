@@ -136,8 +136,11 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     app.get('/api/auth/me', async (req, res) => {
         // Renew active sessions near expiry without writing on every request.
         const renewBefore = new Date(Date.now() + sessionDays * 86400000 / 2).toISOString();
-        if (req.user.session_expires_at < renewBefore)
+        if (req.user.session_expires_at < renewBefore) {
             await run('UPDATE sessions SET expires_at=? WHERE token_hash=? AND expires_at<?', new Date(Date.now() + sessionDays * 86400000).toISOString(), req.tokenHash, renewBefore);
+            // Someone who stays signed in for months can still sign in again here.
+            await known.remember(req, req.user.email);
+        }
         res.json({ id: req.user.id, email: req.user.email, active_profile_id: req.user.profile_id, role: req.user.role });
     });
     app.post('/api/auth/logout', async (req, res) => { (await run('DELETE FROM sessions WHERE token_hash=?', req.tokenHash)); res.sendStatus(204); });

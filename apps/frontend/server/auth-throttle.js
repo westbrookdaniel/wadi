@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
+import { ignoreExpected } from './log.js';
 
 // Only the Vercel ingress may supply this header. Other deployments use the peer
 // address (never arbitrary X-Forwarded-For). IPv6 privacy addresses share a /64.
@@ -18,17 +19,20 @@ export function authClientIp(req, vercel = Boolean(process.env.VERCEL)) {
 export const limitKey = (kind, value, scope = 'auth') => `${scope}:${kind}:${createHash('sha256').update(value).digest('hex')}`;
 const KNOWN_DAYS = 30;
 /**
- * Networks that signed in to an account lately. Strangers can use up the limits an email has everywhere, so those do not
- * apply here. Only a hash of the email and network together is kept, and only signing in writes one.
+ * Networks where an account was signed in lately. Strangers can use up the limits an email has everywhere, so those do not
+ * apply here. Only a hash of the email and network together is kept, and only signing in or renewing a session writes one.
  */
 export function knownNetworks(db, { clock = Date.now } = {}) {
   const keyOf = (req, email) => limitKey('known', `${email.toLowerCase()} ${authClientIp(req)}`, 'network');
   const at = (days = 0) => new Date(clock() + days * 86400000).toISOString();
   return {
     has: async (req, email) => Boolean(await db.get('SELECT 1 FROM integration_rate_limits WHERE key=? AND expires_at>?', keyOf(req, email), at())),
+    /** Whoever asks is signed in by now, so failing here does not fail that. */
     async remember(req, email) {
-      await db.run("DELETE FROM integration_rate_limits WHERE key LIKE 'network:%' AND expires_at<=?", at());
-      await db.run('INSERT INTO integration_rate_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET expires_at=excluded.expires_at', keyOf(req, email), at(KNOWN_DAYS));
+      try {
+        await db.run("DELETE FROM integration_rate_limits WHERE key LIKE 'network:%' AND expires_at<=?", at());
+        await db.run('INSERT INTO integration_rate_limits(key,count,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET expires_at=excluded.expires_at', keyOf(req, email), at(KNOWN_DAYS));
+      } catch (error) { ignoreExpected(error); }
     },
   };
 }

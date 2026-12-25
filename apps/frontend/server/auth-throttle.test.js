@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { hash, verify } from '@node-rs/argon2';
 import { createApp } from './main.js';
 import { createDatabase } from './database.js';
@@ -64,7 +65,9 @@ async function onVercel(t, options) {
   t.after(async () => { server.closeAllConnections(); server.close(); await db.close(); });
   await db.run("INSERT INTO users(id,email,password_hash,email_verified_at) VALUES('owner','owner@example.test','hash','2026')");
   const post = async (path, ip, body) => (await fetch(`http://127.0.0.1:${server.address().port}/api${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-vercel-forwarded-for': ip }, body: JSON.stringify(body) })).status;
-  return { db, post, login: (ip, password = 'wrong-password', email = 'owner@example.test') => post('/auth/login', ip, { email, password }) };
+  const get = async (path, ip, token) => (await fetch(`http://127.0.0.1:${server.address().port}/api${path}`, { headers: { Authorization: `Bearer ${token}`, 'x-vercel-forwarded-for': ip } })).status;
+  const lines = []; t.mock.method(console, 'error', line => lines.push(JSON.parse(line)));
+  return { db, post, get, lines, login: (ip, password = 'wrong-password', email = 'owner@example.test') => post('/auth/login', ip, { email, password }) };
 }
 const HOME = '203.0.113.7';
 
@@ -93,6 +96,21 @@ test('strangers cannot keep an owner out of a network they signed in from', asyn
   assert.equal((await db.all("SELECT 1 FROM integration_rate_limits WHERE key LIKE 'network:%'")).length, 2, 'failing makes no network known');
 });
 
+test('staying signed in keeps a network known, and failing to note it does not fail signing in', async t => {
+  const { db, get, login, lines } = await onVercel(t), known = () => db.all("SELECT key FROM integration_rate_limits WHERE key LIKE 'network:%'");
+  await db.run("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES('s','owner',?,?)", createHash('sha256').update('token').digest('hex'), new Date(Date.now() + 20 * 86400000).toISOString());
+  assert.equal(await get('/auth/me', HOME, 'token'), 200); assert.equal((await known()).length, 0, 'not on every request');
+  await db.run('UPDATE sessions SET expires_at=?', new Date(Date.now() + 86400000).toISOString());
+  assert.equal(await get('/auth/me', HOME, 'token'), 200); const [renewed] = await known();
+  assert.equal(await login(HOME, 'right-password'), 200); assert.deepEqual(await known(), [renewed], 'the same one that signing in keeps');
+
+  await db.run("DELETE FROM integration_rate_limits"); await db.run("ALTER TABLE integration_rate_limits ADD CHECK (key NOT LIKE 'network:%')");
+  assert.equal(await login(HOME, 'right-password'), 200);
+  assert.deepEqual(lines.map(line => [line.event, line.error.code]), [['carried on after a fault', '23514']]);
+  // Without its limits, signing in is refused rather than left open.
+  await db.run('ALTER TABLE integration_rate_limits RENAME TO gone'); assert.equal(await login(HOME, 'right-password'), 500);
+});
+
 test('a network is known for 30 days after signing in', async t => {
   const db = createDatabase(await testDatabase(t)); t.after(() => db.close());
   let time = Date.now(); const known = knownNetworks(db, { clock: () => time });
@@ -106,8 +124,10 @@ test('a network is known for 30 days after signing in', async t => {
 
 test('someone signing up with an email does not make its owner wait', async t => {
   const { db, post } = await onVercel(t), invite = await testInvite(db);
+  await db.run("INSERT INTO email_send_limits VALUES('old',1,'2026')");
   const register = (ip, email = 'new@example.test') => post('/auth/register', ip, { email, password: 'right-password', invite });
   assert.equal(await register('192.0.2.1'), 202); assert.equal(await register('192.0.2.1'), 429);
+  assert.deepEqual(await db.all('SELECT * FROM email_send_limits'), [], 'what the last release left is removed');
   assert.equal(await register(HOME), 202);
   assert.equal(count(await times(11, i => register('192.0.2.3', `n${i}@example.test`)), 202), 10, 'ten emails an hour from one network');
   // IPv6 hands out addresses by the billion, so a whole /64 counts as one.

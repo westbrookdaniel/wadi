@@ -11,6 +11,8 @@ export function emailVerification({ app, db, session, invites, known, sendEmail 
     const id = newChallenge(), code = newCode();
     const now = new Date().toISOString(), expires = codeExpiry();
     await db.run('DELETE FROM email_verifications WHERE expires_at<?', now);
+    // Hashed networks from before these limits moved to integration_rate_limits. Nothing writes here any more.
+    await db.run('DELETE FROM email_send_limits WHERE expires_at<?', now);
     await db.run('INSERT INTO email_verifications(id,email,password_hash,user_id,invite_id,code_hash,expires_at,sent_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET id=excluded.id,password_hash=excluded.password_hash,user_id=excluded.user_id,invite_id=excluded.invite_id,code_hash=excluded.code_hash,attempts=0,expires_at=excluded.expires_at,sent_at=excluded.sent_at', digest(id), email, passwordHash, userId, inviteId, digest(id+code), expires, now);
     try { await sendEmail({ email, code }); }
     catch (error) { await db.run('DELETE FROM email_verifications WHERE id=?', digest(id)); throw error; }

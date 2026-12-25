@@ -223,9 +223,9 @@ Signing in and up share Postgres-backed limits, checked **before Argon2** (`serv
 | One network, all emails | 60 | 15 minutes |
 | One email from all networks together | 100 | 1 hour |
 
-The last one slows guessing from many networks. Strangers can fill it, but need ten networks, and it does not apply to a network that signed in to that account in the past 30 days. Someone on a new network is then shut out for up to an hour, and can still use **Forgot?**. Known networks also have their own capacity, so filling the table does not shut them out. The other two limits always apply, so someone sharing the owner's network can still use up its ten tries.
+The last one slows guessing from many networks. Strangers can fill it, but need ten networks, and it does not apply to a network where that account signed in, or renewed its session (`/api/auth/me`, about every 15 days), in the past 30 days. Someone on a new network is then shut out for up to an hour, and can still use **Forgot?**. Known networks also have their own capacity, so filling the table does not shut them out. The other two limits always apply, so someone sharing the owner's network can still use up its ten tries.
 
-Signing in keeps a `network:` row with a hash of the email and network together, for 30 days. No address is stored. An unknown email is checked against a fixed Argon2 hash, so that it takes as long as a wrong password.
+Both keep a `network:` row with a hash of the email and network together, for 30 days. No address is stored. An unknown email is checked against a fixed Argon2 hash, so that it takes as long as a wrong password.
 
 Every try counts, right or wrong. Blocked requests return 429 with `Retry-After` and do not extend the window. Rows are in `integration_rate_limits` with a prefix for each use (`auth:`, `known:`, `invite:`, `verify:`, `reset:`, `import:`). Each prefix has a capacity, 50,000 for `auth:` and 10,000 for the others, and refuses new rows for a minute when full. A short transaction with an advisory lock coordinates instances.
 
