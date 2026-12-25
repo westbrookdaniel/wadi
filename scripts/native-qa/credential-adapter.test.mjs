@@ -53,7 +53,7 @@ async function startup(useAdapter = true) {
     './media.mjs': exported({ createMediaService: async () => ({ command: (...args) => { calls.push(['media', ...args]); return 'real-handler-result'; } }) }),
     './api-requests.mjs': exported({ createApiRequests }),
     './desktop-settings.mjs': exported({ lookSchema: { parse: value => value }, openDesktopSettings: async () => ({ values: { startFullscreen: false, size: 100, background: '#0c0e12' }, save: async () => {} }) }),
-    './updates.mjs': exported({ createUpdates: () => ({}) }), './installers.mjs': exported({ chooseInstaller: () => ({}) }),
+    './updates.mjs': exported({ createUpdates: () => ({}) }), './installers.mjs': exported({ chooseInstaller: () => ({}), runningImage: () => null }),
     './credential-adapter.mjs': exported({ installSyntheticCredentials }),
   };
   for (const name of ['./clipboard.mjs', './player-link.mjs', './single-instance.mjs', './closing.mjs']) {

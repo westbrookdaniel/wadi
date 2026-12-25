@@ -44,7 +44,7 @@ test('a Mac app is exchanged whole, twice in a row, whatever it is called', mac,
     const installer = chooseInstaller({ platform: 'darwin', arch: 'arm64', execPath: join(bundle, 'Contents/MacOS/Wadi'), folder: join(data, 'update'), currentVersion: '0.4.0', system: '15.1' });
     assert.equal(installer.automatic, true);
     await installer.prepare({ file: zipped(app(place(), version)), version });
-    installer.install({}); assert.equal(versionOf(bundle), version);
+    await installer.install({}); assert.equal(versionOf(bundle), version);
     execFileSync('codesign', ['--verify', '--deep', '--strict', bundle]);
     await installer.tidy(); assert.deepEqual(readdirSync(data), []);
   }
@@ -63,21 +63,23 @@ test('a Mac update that is not exactly the expected app is refused, and nothing 
   ];
   for (const [reason, next, version = '0.5.0'] of cases) {
     await assert.rejects(installer.prepare({ file: zipped(next), version }), reason);
-    assert.equal(versionOf(bundle), '0.4.0'); assert.deepEqual(readdirSync(data), []); assert.throws(() => installer.install({}));
+    assert.equal(versionOf(bundle), '0.4.0'); assert.deepEqual(readdirSync(data), []); await assert.rejects(installer.install({}));
   }
   const cut = zipped(app(place(), '0.5.0')); writeFileSync(cut, readFileSync(cut).subarray(0, 900));
   await assert.rejects(installer.prepare({ file: cut, version: '0.5.0' })); assert.equal(versionOf(bundle), '0.4.0');
 });
-test('an app that was moved or replaced since it opened is left alone', mac, async () => {
-  const { folder, bundle, installer } = installed();
+test('an update that was changed, or whose app was moved or replaced, is not installed', mac, async () => {
+  const { folder, bundle, installer, data } = installed();
   await installer.prepare({ file: zipped(app(place(), '0.5.0')), version: '0.5.0' });
-  renameSync(bundle, join(folder, 'Moved.app')); assert.throws(() => installer.install({}), /replaced or moved/); assert.equal(existsSync(bundle), false);
-  app(folder, '0.9.0'); assert.throws(() => installer.install({}), /replaced or moved/); assert.equal(versionOf(bundle), '0.9.0');
+  writeFileSync(join(data, 'update/Wadi.app/Contents/Resources/version'), 'tampered'); await assert.rejects(installer.install({}), /codesign/); assert.equal(versionOf(bundle), '0.4.0');
+  await installer.prepare({ file: zipped(app(place(), '0.5.0')), version: '0.5.0' });
+  renameSync(bundle, join(folder, 'Moved.app')); await assert.rejects(installer.install({}), /replaced or moved/); assert.equal(existsSync(bundle), false);
+  app(folder, '0.9.0'); await assert.rejects(installer.install({}), /replaced or moved/); assert.equal(versionOf(bundle), '0.9.0');
 });
 test('an app opened through a link is replaced where it really is', mac, async () => {
   const { bundle, data } = installed(), link = join(place(), 'Wadi.app'); symlinkSync(bundle, link);
   const installer = chooseInstaller({ platform: 'darwin', arch: 'arm64', execPath: join(link, 'Contents/MacOS/Wadi'), folder: join(data, 'update'), currentVersion: '0.4.0', system: '15.1' });
-  await installer.prepare({ file: zipped(app(place(), '0.5.0')), version: '0.5.0' }); installer.install({});
+  await installer.prepare({ file: zipped(app(place(), '0.5.0')), version: '0.5.0' }); await installer.install({});
   assert.equal(versionOf(bundle), '0.5.0'); assert.equal(realpathSync(link), bundle);
 });
 test('no file of a zip may land outside its app', () => {

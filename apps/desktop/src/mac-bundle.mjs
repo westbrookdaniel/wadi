@@ -20,6 +20,8 @@ export function bundleName(entries) {
   }
   return name;
 }
+/** Throws unless every file is as it was signed, Info.plist included. */
+export const checkSeal = bundle => run('/usr/bin/codesign', '--verify', '--deep', '--strict', bundle);
 async function noLinksOut(folder, root) {
   for (const entry of await readdir(folder, { withFileTypes: true })) {
     const path = join(folder, entry.name);
@@ -44,8 +46,7 @@ export async function unpackBundle({ zip, folder, running, version, currentVersi
     const next = join(await realpath(folder), name);
     if (!(await lstat(next)).isDirectory()) refuse('no app inside');
     await noLinksOut(next, next);
-    // The seal covers every file, Info.plist included.
-    await run('/usr/bin/codesign', '--verify', '--deep', '--strict', next);
+    await checkSeal(next);
     const [info, now] = await Promise.all([infoOf(next), infoOf(running)]);
     if (info.CFBundleIdentifier !== now.CFBundleIdentifier) refuse('another app');
     if (info.CFBundleShortVersionString !== version || !newerVersion(version, currentVersion)) refuse('another version');

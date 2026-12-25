@@ -4,7 +4,7 @@ import { accessSync, constants, createReadStream, existsSync, readFileSync, real
 import { copyFile, open, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { exchange, removeBundle, unpackBundle } from './mac-bundle.mjs';
+import { checkSeal, exchange, removeBundle, unpackBundle } from './mac-bundle.mjs';
 
 const writable = path => { try { accessSync(path, constants.W_OK); return true; } catch { return false; } };
 // Windows answers the question above from the read-only mark alone.
@@ -51,7 +51,8 @@ export function chooseInstaller({ platform, arch, execPath, resources, image, fo
     return {
       file: 'mac', manual: arch === 'arm64' ? 'dmg' : null, automatic, onQuit: true, reopens: false, place: dirname(running),
       async prepare({ file, version }) { next = null; next = await unpackBundle({ zip: file, folder, running, version, currentVersion, arch, system }); },
-      install: () => { unchanged(); exchange(next, running); },
+      // It may have waited for days.
+      async install() { await checkSeal(next); unchanged(); exchange(next, running); },
       tidy: () => removeBundle(folder),
     };
   }
