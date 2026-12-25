@@ -102,6 +102,13 @@ describe('a page that crashes', () => {
     broken.page = false; fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('button', { name: /Synthetic film/ })).toBeInTheDocument()
   })
+  it('asks for the data again when that is what it crashed on', async () => {
+    const answer = request.getMockImplementation()!
+    request.mockImplementation((path: string) => path === '/api/catalogs' ? Promise.resolve({ items: [{}] }) : answer(path))
+    await act(() => router.navigate({ to: '/discover' })); show(); await crashed()
+    request.mockImplementation(answer); fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('button', { name: /Synthetic film/ })).toBeInTheDocument()
+  })
   it('can be left with the navigation, and by going Home', async () => {
     broken.page = true; await act(() => router.navigate({ to: '/discover' })); show(); await crashed()
     fireEvent.click(screen.getByRole('button', { name: 'Search' })); expect(await screen.findByRole('searchbox')).toBeInTheDocument()
