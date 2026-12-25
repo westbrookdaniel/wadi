@@ -13,6 +13,8 @@ updates:
         update-types: ['version-update:semver-major']
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
+      # Later ones are a new cut of the font, which moves text.
+      - dependency-name: '@fontsource-variable/geist'
     groups:
       minor:
         update-types: [minor, patch]

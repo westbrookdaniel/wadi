@@ -33,7 +33,7 @@ it.each([['a short drag', 0, 40], ['up', 0, -200], ['sideways', 200, 10]])('stay
   drag(dialog, x, y)
   await new Promise(done => setTimeout(done, 20))
   expect(screen.getByRole('dialog')).toBeInTheDocument()
-  expect(dialog.style.translate).toMatch(/^(|0(px)? 0(px)?)$/)
+  expect(dialog.style.translate).toMatch(/^(0(px)?( 0(px)?)?)?$/)
 })
 
 it('starts on the first choice, not on the handle', async () => {
