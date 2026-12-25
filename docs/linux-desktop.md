@@ -10,7 +10,7 @@ Download the Linux amd64 DEB from [Releases](https://github.com/westbrookdaniel/
 sudo apt install ./Wadi-VERSION-linux-amd64.deb
 ```
 
-Launch Wadi from Applications and pin that entry to your dock. The package installs `wadi.desktop`, matching Electron's desktop identity, and icons at standard sizes. Right-click the DEB launcher for **Open Fullscreen**. F11 toggles fullscreen. The View menu's **Start in Fullscreen** setting persists across launches; on Linux, exit fullscreen and press Alt to reveal the menu. AppImage users can launch `./Wadi-VERSION-linux-x86_64.AppImage --fullscreen`.
+Launch Wadi from Applications and pin that entry to your dock. The package installs `wadi.desktop`, matching Electron's desktop identity, and icons at standard sizes. Right-click the DEB launcher for **Open Fullscreen**, which also works while Wadi is open. F11 toggles fullscreen. The View menu's **Start in Fullscreen** setting persists across launches; on Linux, exit fullscreen and press Alt to reveal the menu. AppImage users can launch `./Wadi-VERSION-linux-x86_64.AppImage --fullscreen`.
 
 To build from source, use Node 24 and pnpm 10.33.2 at the repository root:
 
@@ -24,7 +24,7 @@ Use your own hosted HTTPS origin when self-hosting accounts. Packaging includes 
 
 ## Optional GPU conversion
 
-The bundled Linux static FFmpeg provides software conversion. Listing a hardware encoder is not proof it works. For compatible Intel/AMD VA-API hardware, install a distro FFmpeg and the appropriate GPU driver. On Ubuntu with Intel graphics:
+The bundled Linux FFmpeg is used for software conversion. Listing a hardware encoder is not proof it works. For compatible Intel/AMD VA-API hardware, install a distro FFmpeg and the appropriate GPU driver. On Ubuntu with Intel graphics:
 
 ```bash
 sudo apt install ffmpeg vainfo intel-media-va-driver-non-free

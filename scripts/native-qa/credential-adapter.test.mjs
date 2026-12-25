@@ -18,7 +18,7 @@ async function startup(useAdapter = true) {
     getPath: name => paths[name], setPath: (name, value) => { paths[name] = value; },
     setName() {}, dock: { setIcon() {} }, commandLine: { appendSwitch() {} },
     on() {}, whenReady: () => ({ then: callback => { ready = callback(); return ready; } }),
-    getVersion: () => '0.1.12', isPackaged: true, quit() {}, exit: code => calls.push(['exit', code]),
+    getVersion: () => '0.1.12', isPackaged: true, requestSingleInstanceLock: () => { calls.push(['lock', paths.userData]); return true; }, quit() {}, exit: code => calls.push(['exit', code]),
   };
   class BrowserWindow {
     constructor() {
@@ -54,7 +54,7 @@ async function startup(useAdapter = true) {
     './updates.mjs': exported({ createUpdates: () => ({}) }),
     './credential-adapter.mjs': exported({ installSyntheticCredentials }),
   };
-  for (const name of ['./clipboard.mjs', './player-link.mjs']) {
+  for (const name of ['./clipboard.mjs', './player-link.mjs', './single-instance.mjs']) {
     const module = new vm.SourceTextModule(await readFile(`apps/desktop/src/${name}`, 'utf8'), { context });
     await module.link(() => { throw new Error(`Unexpected import in ${name}`); });
     await module.evaluate();
@@ -84,6 +84,10 @@ test('real QA entry installs credentials before real production startup with no 
   assert.equal(fixture.calls.some(call => call[0] === 'readFile' && call[1].endsWith('session.enc')), false);
   assert.deepEqual(fixture.paths, { appData: '/isolated-fixture/appData', userData: '/isolated-fixture/userData' });
   assert.ok(fixture.calls.some(call => call[0] === 'loadURL' && call[1] === 'wadi://app/'));
+  // The lock belongs to the isolated folder, and nothing but the packaged settings is read before it.
+  const locked = fixture.calls.findIndex(call => call[0] === 'lock');
+  assert.equal(fixture.calls[locked][1], '/isolated-fixture/userData');
+  assert.deepEqual(fixture.calls.slice(0, locked).map(([kind, value]) => [kind, path.basename(value)]), [['readFile', 'desktop-config.json']]);
   const event = { sender: fixture.window.webContents, senderFrame: fixture.window.webContents.mainFrame };
   assert.equal(fixture.handlers.get('session')(event), true);
   assert.throws(() => fixture.handlers.get('session')({}), /Untrusted caller/);
