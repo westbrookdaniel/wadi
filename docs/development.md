@@ -201,15 +201,17 @@ Wadi updates itself with [electron-updater](https://www.electron.build/auto-upda
 | Windows, for one person | The new installer runs silently | Yes |
 | Windows, for everyone | The same, after the administrator prompt | No, only from the button |
 | AppImage | The new file takes the place of the old one in one step, under the name it has | Yes |
-| .deb | `dpkg`, after the system's password window | No, only from the button |
+| .deb | `apt-get`, after the system's password window | No, only from the button |
 
-A copy that cannot be replaced shows Download update, which opens its installer in the browser: one that runs from a disk image or a folder that this person may not change, one without `pkexec`, or one where the same version has failed twice.
+A copy that cannot be replaced shows Download update, which opens its installer in the browser: one that runs from a disk image or a folder that this person may not change, a .deb without `pkexec` or that another package manager installed, or one where the same version has failed twice.
 
 An update must be newer, come over HTTPS from `WADI_RELEASE_REPOSITORY`, name only the files a release has, and match their size and SHA-512. On a Mac it must also have an intact seal, the same bundle identifier, the expected version and architecture, a macOS that is not too old, and no path or link that leaves the app. The installers have no paid signature, so all this trusts whoever may publish a release in that repository. Squirrel, Electron's own updater for macOS, refuses apps with ad-hoc signatures, which is why Wadi exchanges the app itself.
 
-If Wadi stops during an update, the old app stays, whole. The one exception is a Windows installer that is stopped while it copies files; running it again repairs that. When an update for a quit finds Wadi open again, it waits for the next quit.
+Just before installing, Wadi checks the downloaded installer's hash again, and that it has not itself been moved or replaced since it opened. A release that is withdrawn after it was downloaded is dropped at the next check.
 
-`scripts/update-test/run.mjs` builds two versions under another name, installs the first and lets it update to the second from a feed on this computer. `desktop-update-test.yml` runs it on all three systems when something that takes part in an update changes. On a Mac, add `--hidden` to keep its window away. `scripts/update-test/applications.sh` does the same in the real Applications folder; run it yourself, because macOS may ask something.
+If Wadi stops during an update, the old app stays, whole. The one exception is a Windows installer that is stopped while it copies files; running it again repairs that. When an update for a quit finds Wadi open again, it waits for the next quit. If someone declines the administrator prompt on Windows, the old Wadi stays but does not open again by itself. Nothing goes back to the old version when a new one installs but cannot start, so try every draft.
+
+`scripts/update-test/run.mjs` builds two versions under another name, installs the first and lets it update to the second from a feed on this computer. The feed belongs to the test's own entry: Wadi itself knows only GitHub's. `desktop-update-test.yml` runs it on all three systems when something that takes part in an update changes. On a Mac, add `--hidden` to keep its window away. `scripts/update-test/applications.sh` does the same in the real Applications folder; run it yourself, because macOS may ask something.
 
 macOS releases use explicit ad-hoc signing (`identity: "-"`) without Apple certificates or notarization. Hardened runtime is disabled because ad-hoc signatures have no Team ID for library validation. CI verifies the finished app and bundled media binaries before uploading installers. Users must approve the first launch in System Settings → Privacy & Security → Open Anyway; updates that Wadi installs do not ask again. Windows and Linux installers remain unsigned.
 
