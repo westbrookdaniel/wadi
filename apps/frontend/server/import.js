@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { hasAddon, MAX_ADDONS } from '../shared/addon-links.js';
 import { limitKey, rateLimiter } from './auth-throttle.js';
 import { gently } from './library.js';
+import { ignoreExpected } from './log.js';
 import { readWatched, watchedEpisodes } from './stremio-watched.js';
 
 /** Episode lists asked for at once, and when to stop starting new ones. Each takes at most ten seconds, and a request has thirty. */
@@ -42,7 +43,10 @@ export function addImportRoutes(app, { db, titles, userAddons, savedList, readMa
     const read = await Promise.all(urls.map(async url => {
       if (hasAddon({ url }, before)) return { url, status: 'already' };
       try { return { url, status: 'added', manifest: await readManifest(url) }; }
-      catch (error) { return { url, status: 'failed', error: error instanceof z.ZodError || !error.status ? 'The addon sent an unexpected answer.' : error.message }; }
+      catch (error) {
+        if (!(error instanceof z.ZodError)) ignoreExpected(error);
+        return { url, status: 'failed', error: error instanceof z.ZodError || !error.status ? 'The addon sent an unexpected answer.' : error.message };
+      }
     }));
     // They may have taken a while to answer. One import at a time from here, so the limit holds.
     const items = await db.transaction(async tx => {

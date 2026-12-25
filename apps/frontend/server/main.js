@@ -1,7 +1,7 @@
 import { autoPlaybackSchema } from '../shared/auto-playback.js';
 import { isAvatarKey, profilePictures } from '../shared/avatars.js';
 import { profileScope } from './profile-scope.js';
-import { authThrottle } from './auth-throttle.js';
+import { authThrottle, knownNetworks } from './auth-throttle.js';
 import { addIntegrations } from './integrations.js';
 import { addIntroDbRoutes } from './introdb.js';
 import { addEpisodeRoutes } from './episodes.js';
@@ -17,6 +17,8 @@ import { passwordReset } from './password.js';
 import { addInvites } from './invites.js';
 import { fetchAddonJson } from './addon-fetch.js';
 import { createDatabase } from './database.js';
+import { databaseCheck } from './health.js';
+import { ignoreExpected, logFault, trackRequests } from './log.js';
 import { addDesktopAuth } from './desktop-auth.js';
 import { requireAdmin } from './admin.js';
 import { addAccountRoutes } from './account.js';
@@ -36,14 +38,17 @@ const subtitleStyleSchema = z.object({
     subtitle_outline_color: z.string().max(100), subtitle_outline_width: z.number().min(0).max(6),
     subtitle_outline_style: z.string().max(100), subtitle_font_family: z.string().max(100),
 }).strict();
+// Checked when no account has the email, so that takes as long as a wrong password. Nobody knows what it is the hash of.
+const NO_ACCOUNT = '$argon2id$v=19$m=19456,t=2,p=1$3IzHk/mxMVu+D/SbqhUTKw$EMn5MFsccbLq2UjCsOOrPE9Q+nNJ7PqgqguscVBmYLw';
 const digest = value => createHash('sha256').update(value).digest('hex');
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const now = () => new Date().toISOString();
-export function createApp({ database = process.env.DATABASE_URL, sessionDays = 30, allowPrivateAddons = false, publicOrigin = process.env.WADI_PUBLIC_ORIGIN || 'https://watchwadi.com', sendVerificationEmail, sendResetCode, sendPasswordChanged, passwordHashers = { hash, verify } } = {}) {
+export function createApp({ database = process.env.DATABASE_URL, sessionDays = 30, allowPrivateAddons = false, publicOrigin = process.env.WADI_PUBLIC_ORIGIN || 'https://watchwadi.com', sendVerificationEmail, sendResetCode, sendPasswordChanged, passwordHashers = { hash, verify }, slowMs } = {}) {
     const db = createDatabase(database);
     const { get, all, run } = db;
     const app = express();
     app.disable('x-powered-by');
+    app.use(trackRequests({ slowMs }));
     app.use((req, res, next) => {
         res.set('Cache-Control', 'private, no-store');
         if (req.path.startsWith('/api/oauth/') || req.path.startsWith('/.well-known/')) res.set('Access-Control-Allow-Origin', '*');
@@ -52,13 +57,14 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         res.set('Vary', 'Origin');
         res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, Range, MCP-Protocol-Version, X-Wadi-Profile');
         res.set('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, DELETE, OPTIONS');
-        res.set('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type, Retry-After');
+        res.set('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type, Retry-After, X-Request-Id');
         if (req.method === 'OPTIONS')
             return res.sendStatus(204);
         next();
     });
     app.use(express.json({ limit: '1mb' }));
-    app.get(['/health', '/api/health'], (_req, res) => res.json({ ok: true }));
+    const databaseAnswers = databaseCheck(db);
+    app.get(['/health', '/api/health'], async (_req, res) => { const ok = await databaseAnswers(); res.status(ok ? 200 : 503).json({ ok }); });
     const ensureList = async (user, profile) => {
         if (!(await get('SELECT id FROM lists WHERE user_id=? AND profile_id=? AND lower(name)=?', user, profile, 'saved')))
             (await run('INSERT INTO lists(id,user_id,profile_id,name) VALUES(?,?,?,?) ON CONFLICT DO NOTHING', randomUUID(), user, profile, 'Saved'));
@@ -75,29 +81,36 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         // Waits for a password change under way, then only goes ahead if this is still the password that was checked.
         if (!await get('INSERT INTO sessions(id,user_id,profile_id,token_hash,expires_at) SELECT ?,id,?,?,? FROM users WHERE id=? AND password_hash=? FOR SHARE RETURNING id', randomUUID(), profile.id, digest(token), new Date(Date.now() + sessionDays * 86400000).toISOString(), user.id, user.password_hash))
             fail(401, 'Invalid email or password');
+        await known.remember(res.req, user.email);
         res.status(status).json({ token, user: { id: user.id, email: user.email, created_at: user.created_at }, active_profile_id: profile.id });
     };
+    const known = knownNetworks(db);
     addDesktopAuth(app, { db, sessionDays });
-    const throttleAuth = authThrottle(db);
+    const throttleAuth = authThrottle(db, known);
     const invites = addInvites(app, { db, publicOrigin });
-    const verification = emailVerification({ app, db, session, invites, sendEmail: sendVerificationEmail });
-    passwordReset({ app, db, session, hash: passwordHashers.hash, sendCode: sendResetCode, sendChanged: sendPasswordChanged });
+    const verification = emailVerification({ app, db, session, invites, known, sendEmail: sendVerificationEmail });
+    passwordReset({ app, db, session, known, hash: passwordHashers.hash, sendCode: sendResetCode, sendChanged: sendPasswordChanged });
     app.post('/api/auth/register', async (req, res) => {
         const body = credentials.parse(req.body);
         // Before the sign-in limits, so a mistyped invite can be corrected at once.
         const inviteId = await invites.check(req, res, body.email);
-        await throttleAuth(req, res, body.email, true);
+        await throttleAuth(req, res, body.email);
         if ((await get('SELECT id FROM users WHERE email=?', body.email)))
             fail(409, 'Email is already registered');
-        res.status(202).json(await verification.begin(req, { email: body.email, passwordHash: await passwordHashers.hash(body.password), inviteId }));
+        await verification.admit(req, res, body.email);
+        res.status(202).json(await verification.begin({ email: body.email, passwordHash: await passwordHashers.hash(body.password), inviteId }));
     });
     app.post('/api/auth/login', async (req, res) => {
         const body = credentials.parse(req.body);
         await throttleAuth(req, res, body.email);
         const user = (await get('SELECT * FROM users WHERE email=?', body.email));
-        if (!user || !await passwordHashers.verify(user.password_hash, body.password))
+        const right = await passwordHashers.verify(user?.password_hash ?? NO_ACCOUNT, body.password);
+        if (!user || !right)
             fail(401, 'Invalid email or password');
-        if (!user.email_verified_at) return res.status(202).json(await verification.begin(req, { email: user.email, passwordHash: user.password_hash, userId: user.id }));
+        if (!user.email_verified_at) {
+            await verification.admit(req, res, user.email);
+            return res.status(202).json(await verification.begin({ email: user.email, passwordHash: user.password_hash, userId: user.id }));
+        }
         (await session(user, res));
     });
     const addIntegrationManagement = addIntegrations(app, { db, publicOrigin, searchMedia: (userId, query, type) => searchIntegrationMedia(userId, query, type) });
@@ -123,8 +136,11 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
     app.get('/api/auth/me', async (req, res) => {
         // Renew active sessions near expiry without writing on every request.
         const renewBefore = new Date(Date.now() + sessionDays * 86400000 / 2).toISOString();
-        if (req.user.session_expires_at < renewBefore)
+        if (req.user.session_expires_at < renewBefore) {
             await run('UPDATE sessions SET expires_at=? WHERE token_hash=? AND expires_at<?', new Date(Date.now() + sessionDays * 86400000).toISOString(), req.tokenHash, renewBefore);
+            // Someone who stays signed in for months can still sign in again here.
+            await known.remember(req, req.user.email);
+        }
         res.json({ id: req.user.id, email: req.user.email, active_profile_id: req.user.profile_id, role: req.user.role });
     });
     app.post('/api/auth/logout', async (req, res) => { (await run('DELETE FROM sessions WHERE token_hash=?', req.tokenHash)); res.sendStatus(204); });
@@ -389,7 +405,10 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         const addon = await ownAddon(req, req.params.id);
         let error = null;
         try { await readManifest(addon.source_url); }
-        catch (caught) { error = caught instanceof z.ZodError ? new Error('The addon sent an unexpected answer.') : caught; }
+        catch (caught) {
+            error = caught instanceof z.ZodError ? new Error('The addon sent an unexpected answer.') : caught;
+            if (error === caught) ignoreExpected(caught);
+        }
         // Asking for the addon itself, so even a 404 means it is not there.
         await recordAddonResults([[addon, error && { message: error.message }]]);
         res.json(await ownAddon(req, addon.id));
@@ -405,8 +424,9 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
             if (addon.transport === 'legacy') url.searchParams.set('search', query);
             if (addon.config) url.searchParams.set('config', JSON.stringify(addon.config));
             const response = await fetchJson(url);
-            return Array.isArray(response.metas) ? response.metas.slice(0, 50).flatMap(meta => typeof meta.id === 'string' && typeof meta.name === 'string' ? [{ media_id: meta.id.slice(0,512), media_type: type, title: meta.name.slice(0,512), ...(typeof meta.poster === 'string' && /^https:\/\//.test(meta.poster) ? { poster: meta.poster.slice(0,2048) } : {}), ...(typeof meta.releaseInfo === 'string' ? { release_info: meta.releaseInfo.slice(0,100) } : {}) }] : []) : [];
+            return Array.isArray(response?.metas) ? response.metas.slice(0, 50).flatMap(meta => typeof meta.id === 'string' && typeof meta.name === 'string' ? [{ media_id: meta.id.slice(0,512), media_type: type, title: meta.name.slice(0,512), ...(typeof meta.poster === 'string' && /^https:\/\//.test(meta.poster) ? { poster: meta.poster.slice(0,2048) } : {}), ...(typeof meta.releaseInfo === 'string' ? { release_info: meta.releaseInfo.slice(0,100) } : {}) }] : []) : [];
         }));
+        for (const { reason } of results) if (reason) ignoreExpected(reason);
         const seen = new Set();
         return { items: results.flatMap(result => result.status === 'fulfilled' ? result.value : []).filter(item => !seen.has(item.media_id) && seen.add(item.media_id)).slice(0,100), unavailable_catalogs: results.filter(r => r.status === 'rejected').length, searched_catalogs: catalogs.length };
     }
@@ -440,19 +460,25 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
                 const extras = Object.entries(req.query).filter(([key, value]) => key !== 'addon_id' && typeof value === 'string').sort(([a], [b]) => a.localeCompare(b));
                 return { addon_id: a.id, response: await addonResource(kind)(a, type, id, undefined, extras) };
             }));
-            await recordAddonResults(results.map((result, index) => [addons[index], result.reason])).catch(() => {});
+            for (const { reason } of results) if (reason) ignoreExpected(reason);
+            await recordAddonResults(results.map((result, index) => [addons[index], result.reason])).catch(ignoreExpected);
             if (Buffer.byteLength(JSON.stringify(results)) > 4 * 1024 * 1024) fail(502, 'Combined addon response is too large. Reduce installed addons or narrow the query.');
             res.json({ responses: results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []), errors: results.flatMap((r, i) => r.status === 'rejected' ? [{ addon_id: addons[i].id, error: r.reason.message }] : []) });
         });
-    app.use((err, _req, res, _next) => {
-        if (res.headersSent)
+    app.use((err, req, res, _next) => {
+        if (res.headersSent) {
+            logFault(err, { event: 'answer cut short', status: res.statusCode });
             return res.destroy(err);
-        const status = err instanceof z.ZodError ? 400 : err.status ?? ((err.code === '23505' || err.code?.includes('CONSTRAINT') || [19, 1555, 2067].includes(err.errcode)) ? 409 : 500);
+        }
+        const status = err instanceof z.ZodError ? 400 : err.status ?? ((err.code === '23505' || String(err.code).includes('CONSTRAINT') || [19, 1555, 2067].includes(err.errcode)) ? 409 : 500);
         const message = status === 500 ? 'Server error'
             : err instanceof z.ZodError ? err.issues.map(issue => [issue.path.join('.'), issue.message].filter(Boolean).join(': ')).join('; ')
             : err.code === '23505' ? ({ lists: 'You already have a list with that name.', profiles: 'You already have a profile with that name.' }[err.table] ?? 'That already exists.')
             : err.message;
-        res.status(status).json({ error: message, ...(err.code === 'ADDON_PROVIDER_ERROR' || err.code?.startsWith?.('INVITE_') ? { code: err.code } : {}) });
+        // 502 is only ever an addon's failure.
+        const fault = status >= 500 && status !== 502;
+        if (fault) logFault(err, { status });
+        res.status(status).json({ error: message, ...(fault ? { request_id: req.id } : {}), ...(err.code === 'ADDON_PROVIDER_ERROR' || err.code?.startsWith?.('INVITE_') ? { code: err.code } : {}) });
     });
     return { app, db };
 }
