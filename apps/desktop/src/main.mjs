@@ -12,6 +12,7 @@ import { lookSchema, openDesktopSettings } from './desktop-settings.mjs';
 import { createUpdates } from './updates.mjs';
 import { assertTrustedMainFrame, registerCopyStreamLink } from './clipboard.mjs';
 import { openPlayerLink } from './player-link.mjs';
+import { askBeforeClosing } from './closing.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const config = JSON.parse(await readFile(join(here, '../desktop-config.json'), 'utf8'));
 const origin = new URL(config.origin).origin;
@@ -170,6 +171,12 @@ window.webContents.on('render-process-gone', (_event, { reason }) => {
   if (crashes.length <= 3) window.webContents.reload();
   else dialog.showErrorBox('Wadi keeps closing unexpectedly', 'Restart Wadi. If it happens again, choose another source for this video.');
 });
+let finishing = false;
+askBeforeClosing({
+  app, window,
+  ask: () => { window.show(); return dialog.showMessageBoxSync(window, { type: 'question', buttons: ['Keep editing', 'Discard'], defaultId: 0, cancelId: 0, noLink: true, message: 'Discard your changes?' }) === 1; },
+  finish: () => { if (finishing) return; finishing = true; updates?.dispose(); authServer?.close(); void Promise.allSettled([apiRequests.dispose(), media.close()]).finally(() => app.exit(0)); },
+});
 await window.loadURL('wadi://app/');
 updates = createUpdates({
   repository: config.releaseRepository || 'westbrookdaniel/wadi', currentVersion: app.getVersion(),
@@ -180,8 +187,6 @@ updates = createUpdates({
 });
 if (process.platform !== 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Wadi', submenu: [{ label: 'Check for Updates…', click: () => void updates.check(true) }, { type: 'separator' }, { role: 'quit' }] }, { role: 'editMenu' }, { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, ...sizeItems(), { type: 'separator' }, { role: 'togglefullscreen' }, fullscreenPreference()] }]));
 app.on('window-all-closed', () => app.quit());
-let quitting = false;
-app.on('before-quit', event => { if (quitting) return; event.preventDefault(); updates?.dispose(); quitting = true; authServer?.close(); void Promise.allSettled([apiRequests.dispose(), media.close()]).finally(() => app.exit(0)); });
 
 }
 void app.whenReady().then(startDesktop).catch(error => { console.error(error); app.exit(1); });

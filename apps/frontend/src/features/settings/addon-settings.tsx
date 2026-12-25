@@ -139,7 +139,7 @@ function InstalledAddons({ addons, importMenu }: { addons: AddonRecord[]; import
 function AddonRow({ addon, ids, reorder, locked, ask }: { addon: AddonRecord; ids: string[]; reorder: (ids: string[]) => void; locked: boolean; ask: (kind: 'remove' | 'details') => void }) {
   const { openDialog } = useDialogManager(), refresh = useRefreshAddons()
   const title = addon.manifest.name ?? addon.source_url
-  const configure = useMutation({ mutationFn: (config: Record<string, unknown>) => configureAddon(addon.id, config), onSuccess: async () => { toast({ title: 'Saved' }); await refresh() }, onError: () => toast({ title: 'Couldn’t save the addon’s set-up. Please try again.', tone: 'error' }) })
+  const configure = useMutation({ mutationFn: (config: Record<string, unknown>) => configureAddon(addon.id, config), onSuccess: async () => { toast({ title: 'Saved' }); await refresh() }, onError: (_, config) => toast({ title: 'Couldn’t save the addon’s set-up.', tone: 'error', action: { label: 'Try again', onClick: () => void setUp(config) } }) })
   const check = useMutation({ mutationFn: () => checkAddon(addon.id), onSuccess: async result => {
     toast(result.last_failed_at ? { title: `${title} still isn’t working.`, tone: 'error' } : { title: `${title} answered` })
     await refresh()
@@ -148,7 +148,7 @@ function AddonRow({ addon, ids, reorder, locked, ask }: { addon: AddonRecord; id
     try { await navigator.clipboard.writeText(addon.source_url); toast({ title: 'Link copied' }) }
     catch { toast({ title: 'Couldn’t copy the link. Check your clipboard permissions.', tone: 'error' }) }
   }
-  const setUp = async () => { const result = await openDialog('addonConfigure', { addon }); if (result.action === 'save') configure.mutate(result.config) }
+  const setUp = async (config = addon.config) => { const result = await openDialog('addonConfigure', { addon: { ...addon, config } }); if (result.action === 'save') configure.mutate(result.config) }
   return <SortableRow id={addon.id} title={title} disabled={locked} className="min-h-[76px] py-3">
     <AddonAvatar manifest={addon.manifest} sourceUrl={addon.source_url} fallback={title} className={avatar} />
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
