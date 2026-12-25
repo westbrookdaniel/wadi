@@ -113,7 +113,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --draft --title "Wadi $RELEASE_TAG" --notes "macOS installers use ad-hoc signing and are not notarized by Apple. After the first blocked launch, open System Settings > Privacy & Security > Open Anyway to approve Wadi. Windows and Linux installers remain unsigned. Wadi checks for updates and opens the installer download in your browser. Install new versions manually."
+            gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --draft --title "Wadi $RELEASE_TAG" --notes "Needs macOS 13, Windows 10 or a supported 64-bit Linux. macOS installers use ad-hoc signing and are not notarized by Apple. After the first blocked launch, open System Settings > Privacy & Security > Open Anyway to approve Wadi. Windows and Linux installers remain unsigned. Wadi checks for updates and opens the installer download in your browser. Install new versions manually."
           fi
           test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true || { echo 'Refusing to replace files in a published release'; exit 1; }
           gh release upload "$RELEASE_TAG" release/* --clobber

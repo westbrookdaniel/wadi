@@ -1,0 +1,65 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { claimSingleInstance } from './single-instance.mjs';
+
+function launch({ locked = true, argv = ['wadi'], env } = {}) {
+  const calls = [];
+  let second;
+  const app = {
+    requestSingleInstanceLock: data => { calls.push(['lock', data]); return locked; },
+    on: (name, listener) => { assert.equal(name, 'second-instance'); second = data => listener({}, [], '/', data); },
+    relaunch: options => calls.push(['relaunch', options]),
+  };
+  const instance = claimSingleInstance({ app, argv, env });
+  return { instance, calls, again: data => second(data), listening: () => Boolean(second) };
+}
+function stubWindow({ minimized = false, destroyed = false } = {}) {
+  const calls = [];
+  return { calls, isMinimized: () => minimized, isDestroyed: () => destroyed, ...Object.fromEntries(['restore', 'show', 'focus', 'setFullScreen'].map(name => [name, (...args) => { calls.push([name, ...args]); }])) };
+}
+
+test('a second copy hands over what it was asked for and does nothing else', () => {
+  const { instance, calls, listening } = launch({ locked: false, argv: ['wadi', '--fullscreen'] });
+  assert.equal(instance, null);
+  assert.deepEqual(calls, [['lock', { fullscreen: true }]]);
+  assert.equal(listening(), false);
+});
+test('another launch brings the open window forward, out of the dock if need be', () => {
+  for (const minimized of [false, true]) {
+    const { instance, again } = launch(), window = stubWindow({ minimized });
+    instance.opened(window);
+    again({ fullscreen: false });
+    assert.deepEqual(window.calls, [...(minimized ? [['restore']] : []), ['show'], ['focus']]);
+  }
+});
+test('Open Fullscreen makes the open window fullscreen, and a plain launch never takes it out', () => {
+  const { instance, again } = launch(), window = stubWindow();
+  instance.opened(window);
+  again({ fullscreen: true });
+  assert.deepEqual(window.calls.at(-1), ['setFullScreen', true]);
+  window.calls.length = 0;
+  again({ fullscreen: false }); again(undefined);
+  assert.ok(window.calls.every(([name]) => name !== 'setFullScreen'));
+});
+test('a launch while the first is still starting decides how its window opens', () => {
+  const { instance, again, calls } = launch();
+  assert.equal(instance.fullscreen(), false);
+  again({ fullscreen: false });
+  assert.equal(instance.fullscreen(), false);
+  again({ fullscreen: true }); again({ fullscreen: false });
+  assert.equal(instance.fullscreen(), true);
+  assert.equal(calls.length, 1, 'nothing is started again');
+  assert.equal(launch({ argv: ['wadi', '--fullscreen'] }).instance.fullscreen(), true);
+});
+test('a launch while the first is quitting opens Wadi once it has gone', () => {
+  const quitting = launch({ argv: ['wadi', '.', '--fullscreen'] }), window = stubWindow();
+  quitting.instance.opened(window); quitting.instance.quitting();
+  quitting.again({ fullscreen: false }); quitting.again({ fullscreen: true });
+  assert.deepEqual(quitting.calls.slice(1), [['relaunch', { args: ['.'] }]], 'once, as it was asked for');
+  assert.deepEqual(window.calls, []);
+
+  const closed = launch({ env: { APPIMAGE: '/home/viewer/Wadi.AppImage' } });
+  closed.instance.opened(stubWindow({ destroyed: true }));
+  closed.again({ fullscreen: true });
+  assert.deepEqual(closed.calls.slice(1), [['relaunch', { args: ['--fullscreen'], execPath: '/home/viewer/Wadi.AppImage' }]]);
+});
