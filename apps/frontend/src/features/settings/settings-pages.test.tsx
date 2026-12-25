@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LookSync } from '@/components/look-sync'
 import { captionStyle } from '@/features/media/detail/player/caption-style'
 import { initialLocalPlaybackState } from '@/features/media/detail/player/state'
+import type { DesktopUpdate } from '@/lib/desktop'
 import { defaultAutoPlayback, useAutoPlayback } from '@/store/auto-playback'
 import { useDeviceStore } from '@/store/device-store'
 import { useSourceHistory } from '@/store/source-history'
@@ -676,16 +677,23 @@ describe('App and player', () => {
     expect(full).not.toBeChecked()
   })
   it('says it is up to date only after checking', async () => {
-    let send: (state: { kind: 'checking' } | { kind: 'idle' } | { kind: 'available'; version: string }) => void = () => {}
-    const download = vi.fn(async () => {})
-    installDesktop({ onUpdate: callback => { send = callback; return () => {} }, checkUpdates: async () => { send({ kind: 'checking' }); send({ kind: 'idle' }); return { kind: 'idle' } }, downloadUpdate: download })
+    let send: (state: DesktopUpdate) => void = () => {}
+    const download = vi.fn(async () => {}), restart = vi.fn(async () => {})
+    installDesktop({ onUpdate: callback => { send = callback; return () => {} }, checkUpdates: async () => { send({ kind: 'checking' }); send({ kind: 'idle', current: true }); return { kind: 'idle', current: true } }, downloadUpdate: download, restartToUpdate: restart })
     await createSettingsApp(request).open('/settings/device')
     expect(await screen.findByText('Wadi 0.1.4')).toBeInTheDocument()
     expect(screen.queryByText('Up to date')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: /Check for updates/ }))
     expect(await screen.findByText('Up to date')).toBeInTheDocument()
+    act(() => send({ kind: 'downloading', version: '0.2.0', percent: 40 }))
+    expect(screen.getByRole('progressbar', { name: 'Downloading update' })).toHaveAttribute('aria-valuenow', '40')
+    expect(screen.queryByRole('button', { name: /update/i })).toBeNull()
+    act(() => send({ kind: 'ready', version: '0.2.0' }))
+    expect(screen.getByText('Version 0.2.0')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Restart to update' }))
+    expect(restart).toHaveBeenCalledOnce()
     act(() => send({ kind: 'available', version: '0.2.0' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Download' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Download update' }))
     expect(download).toHaveBeenCalledOnce()
   })
 })

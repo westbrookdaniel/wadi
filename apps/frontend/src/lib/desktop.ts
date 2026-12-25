@@ -1,4 +1,11 @@
-export type DesktopUpdate = { kind: 'idle' } | { kind: 'checking' } | { kind: 'available'; version: string } | { kind: 'error'; message: string }
+export type DesktopUpdate =
+  | { kind: 'idle'; /** Set once a check found nothing newer. */ current?: boolean }
+  | { kind: 'checking' }
+  | { kind: 'downloading'; version: string; percent: number }
+  | { kind: 'ready'; version: string }
+  /** Out, but this copy of Wadi can only be replaced by hand. */
+  | { kind: 'available'; version: string }
+  | { kind: 'error'; message: string }
 export type DesktopBridge = {
   appVersion: () => Promise<string>
   getStartFullscreen: () => Promise<boolean>
@@ -11,6 +18,7 @@ export type DesktopBridge = {
   updateState: () => Promise<DesktopUpdate>
   checkUpdates: () => Promise<DesktopUpdate>
   downloadUpdate: () => Promise<void>
+  restartToUpdate: () => Promise<void>
   onUpdate: (callback: (state: DesktopUpdate) => void) => () => void
   onOpenSettings: (callback: () => void) => () => void
   openPage: (path: '/terms' | '/privacy') => Promise<void>

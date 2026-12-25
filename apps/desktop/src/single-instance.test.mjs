@@ -1,8 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { claimSingleInstance } from './single-instance.mjs';
 
-function launch({ locked = true, argv = ['wadi'], env } = {}) {
+function launch({ locked = true, argv = ['wadi'], program } = {}) {
   const calls = [];
   let second;
   const app = {
@@ -10,7 +15,7 @@ function launch({ locked = true, argv = ['wadi'], env } = {}) {
     on: (name, listener) => { assert.equal(name, 'second-instance'); second = data => listener({}, [], '/', data); },
     relaunch: options => calls.push(['relaunch', options]),
   };
-  const instance = claimSingleInstance({ app, argv, env });
+  const instance = claimSingleInstance({ app, argv, program, launch: (shell, args) => { calls.push(['launch', shell, ...args.slice(3)]); return { unref() {} }; } });
   return { instance, calls, again: data => second(data), listening: () => Boolean(second) };
 }
 function stubWindow({ minimized = false, destroyed = false } = {}) {
@@ -58,8 +63,25 @@ test('a launch while the first is quitting opens Wadi once it has gone', () => {
   assert.deepEqual(quitting.calls.slice(1), [['relaunch', { args: ['.'] }]], 'once, as it was asked for');
   assert.deepEqual(window.calls, []);
 
-  const closed = launch({ env: { APPIMAGE: '/home/viewer/Wadi.AppImage' } });
+  const closed = launch({ program: '/home/viewer/Wadi.AppImage' });
   closed.instance.opened(stubWindow({ destroyed: true }));
   closed.again({ fullscreen: true });
-  assert.deepEqual(closed.calls.slice(1), [['relaunch', { args: ['--fullscreen'], execPath: '/home/viewer/Wadi.AppImage' }]]);
+  assert.deepEqual(closed.calls.slice(1), [['launch', '/bin/sh', String(process.pid), '/home/viewer/Wadi.AppImage', '--fullscreen']]);
+});
+test('a restart opens Wadi once, also when someone opens it meanwhile', () => {
+  const { instance, again, calls } = launch({ argv: ['wadi', '--fullscreen'] });
+  instance.quitting(); instance.reopen(); again({ fullscreen: false }); instance.reopen();
+  assert.deepEqual(calls.slice(1), [['relaunch', { args: [] }]]);
+});
+test('Wadi opens again on Linux only once the old copy has gone, whatever its name', process.platform === 'win32' ? { skip: 'needs a shell' } : {}, async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'wadi-reopen-test-')), image = join(folder, "It's $HOME.AppImage"), result = join(folder, 'result');
+  try {
+    writeFileSync(image, `#!/bin/sh\nprintf '%s,' "$@" > '${result}.part'; mv '${result}.part' '${result}'\n`, { mode: 0o755 });
+    const old = spawn(process.execPath, ['--input-type=module', '-e', `import { claimSingleInstance } from ${JSON.stringify(new URL('./single-instance.mjs', import.meta.url).href)};
+      claimSingleInstance({ app: { requestSingleInstanceLock: () => true, on() {} }, argv: ['wadi', 'a b'], program: ${JSON.stringify(image)} }).reopen(); setTimeout(() => {}, 700);`], { stdio: 'inherit' });
+    setTimeout(() => assert.equal(existsSync(result), false), 500);
+    await once(old, 'exit');
+    for (let i = 0; i < 50 && !existsSync(result); i++) await new Promise(done => setTimeout(done, 100));
+    assert.equal(readFileSync(result, 'utf8'), 'a b,');
+  } finally { rmSync(folder, { recursive: true, force: true }); }
 });

@@ -52,7 +52,7 @@ export function onPhone() {
 export function installDesktop(overrides: Partial<NonNullable<Window['wadiDesktop']>> = {}) {
   window.wadiDesktop = {
     appVersion: async () => '0.1.4', getStartFullscreen: async () => false, setStartFullscreen: async value => value, onStartFullscreenChanged: () => () => {},
-    updateState: async () => ({ kind: 'idle' }), checkUpdates: async () => ({ kind: 'idle' }), downloadUpdate: async () => {}, onUpdate: () => () => {},
+    updateState: async () => ({ kind: 'idle' }), checkUpdates: async () => ({ kind: 'idle' }), downloadUpdate: async () => {}, restartToUpdate: async () => {}, onUpdate: () => () => {},
     onOpenSettings: () => () => {}, openPage: async () => {}, session: async () => true, signIn: async () => true,
     request: async () => ({ status: 200, body: null }), media: async () => null, openExternal: async () => {}, ...overrides,
   }

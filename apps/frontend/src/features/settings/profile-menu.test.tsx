@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
+import type { DesktopUpdate } from '@/lib/desktop'
 import { router } from '@/router'
 import { useAppStore } from '@/store/app-store'
 import { createSettingsApp, installDesktop, onPhone, resetSettingsApp } from '@/test/settings-app'
@@ -74,12 +75,16 @@ it('signs out after saving what is waiting', async () => {
   expect(app.calls.findIndex(call => call.method === 'PUT')).toBeLessThan(app.calls.findIndex(call => call.path === '/api/auth/logout'))
 })
 
-it('offers a waiting desktop update', async () => {
-  const downloadUpdate = vi.fn(async () => {})
-  installDesktop({ updateState: async () => ({ kind: 'available', version: '0.2.0' }), downloadUpdate })
+it('offers a desktop update once it is ready', async () => {
+  const restartToUpdate = vi.fn(async () => {})
+  const listeners = new Set<(state: DesktopUpdate) => void>()
+  installDesktop({ onUpdate: callback => { listeners.add(callback); return () => { listeners.delete(callback) } }, updateState: async () => ({ kind: 'downloading', version: '0.2.0', percent: 40 }), restartToUpdate })
   await createSettingsApp(request).open('/settings/home')
-  await openMenu(); await userEvent.click(await screen.findByRole('menuitem', { name: 'Update to 0.2.0' }))
-  expect(downloadUpdate).toHaveBeenCalledOnce()
+  await openMenu(); expect(await screen.findByRole('menuitem', { name: 'Settings' })).toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: /update/i })).toBeNull()
+  act(() => listeners.forEach(listener => listener({ kind: 'ready', version: '0.2.0' })))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Restart to update' }))
+  expect(restartToUpdate).toHaveBeenCalledOnce()
 })
 
 it('is a dialog of large buttons on a phone', async () => {

@@ -4,7 +4,9 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { checkRelease } from '../scripts/check-release.mjs';
 import { checkElectron, electronProblem } from '../scripts/electron-support.mjs';
+import { releaseFiles } from './release-files.mjs';
 import { ARCHIVES, verifiedArchive } from '../scripts/media-binaries.mjs';
 
 test('an Electron that no longer gets fixes is a problem, and only then', async () => {
@@ -54,4 +56,24 @@ test('FFmpeg is used only when it is exactly the pinned file', async () => {
     assert.equal(asked, 3);
   } finally { await rm(cache, { recursive: true, force: true }); }
   for (const { url, sha256 } of Object.values(ARCHIVES)) { assert.match(url, /^https:\/\/github\.com\/(jellyfin\/jellyfin-ffmpeg|FFmpeg-Builds\/FFmpeg-Builds)\/releases\/download\/(?!latest)/); assert.match(sha256, /^[0-9a-f]{64}$/); }
+});
+test('a release is whole, and its lists describe exactly its files', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'wadi-release-test-')), names = releaseFiles('0.5.0');
+  const entry = (name, text) => `  - url: ${name}\n    sha512: ${createHash('sha512').update(text).digest('base64')}\n    size: ${text.length}\n`;
+  const list = (version, ...files) => `version: ${version}\nfiles:\n${files.map(name => entry(name, name)).join('')}path: ${files[0]}\nreleaseDate: '2026-01-01T00:00:00.000Z'\n`;
+  const write = async (name, text = name) => writeFile(join(folder, name), text);
+  const good = { 'latest.yml': list('0.5.0', names.windows), 'latest-mac.yml': list('0.5.0', names.mac), 'latest-linux.yml': list('0.5.0', names.appimage, names.deb).replace('size: 23\n', 'size: 23\n    blockMapSize: 5\n') };
+  try {
+    for (const name of [...Object.values(names), `${names.mac}.blockmap`, `${names.windows}.blockmap`]) await write(name);
+    for (const [name, text] of Object.entries(good)) await write(name, text);
+    const sums = await checkRelease(folder, 'v0.5.0');
+    assert.equal(sums.trim().split('\n').length, 10); assert.equal(await readFile(join(folder, 'SHA256SUMS'), 'utf8'), sums);
+    assert.match(sums, new RegExp(`^${createHash('sha256').update(names.deb).digest('hex')}  ${names.deb}$`, 'm'));
+    await assert.rejects(checkRelease(folder, 'v0.5.1'), /exactly these files/);
+    for (const [name, text, reason] of [['latest.yml', list('0.4.0', names.windows), /does not describe/], ['latest-mac.yml', list('0.5.0', names.dmg), /does not describe/], ['latest-linux.yml', list('0.5.0', names.deb), /does not describe/], [names.mac, 'other', /does not match/], [names.dmg, '', /empty/], ['extra', 'x', /exactly these files/]]) {
+      await write(name, text); await assert.rejects(checkRelease(folder, 'v0.5.0'), reason);
+      if (name === 'extra') await rm(join(folder, name)); else await write(name, good[name] ?? name);
+    }
+    await rm(join(folder, 'latest-mac.yml')); await assert.rejects(checkRelease(folder, 'v0.5.0'), /exactly these files/);
+  } finally { await rm(folder, { recursive: true, force: true }); }
 });

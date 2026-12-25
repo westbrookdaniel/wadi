@@ -1,7 +1,7 @@
 import { Suspense, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { Check, Download, LogOut, Plus, Puzzle, Settings, User, UserPlus, type LucideIcon } from 'lucide-react'
+import { Check, Download, LogOut, Plus, Puzzle, RefreshCw, Settings, User, UserPlus, type LucideIcon } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { meQuery, profilesQuery } from '@/api/queries'
 import type { Profile } from '@/api/types'
@@ -36,13 +36,13 @@ export function ProfileMenu({ active }: { active: boolean }) {
   // The server checks the role again.
   const invites = useQuery(meQuery(Boolean(token))).data?.role === 'admin'
   const current = profiles.find(profile => profile.id === activeProfileId)
-  const navigate = useNavigate(), switchProfile = useSwitchProfile(), signOut = useSignOut(), update = useDesktopUpdate(), phone = useIsPhone()
+  const navigate = useNavigate(), switchProfile = useSwitchProfile(), signOut = useSignOut(), { offer } = useDesktopUpdate(), phone = useIsPhone()
   const busy = switchProfile.isPending || signOut.isPending
 
   const choose = (profile: Profile) => { if (profile.id !== activeProfileId && !busy) discardThen(() => switchProfile.mutate(profile.id, { onError: () => toast({ title: `Couldn’t switch to ${profile.name}. Please try again.`, tone: 'error' }) })) }
   const add: Action | null = profiles.length && profiles.length < PROFILE_LIMIT ? { label: 'Add profile', icon: Plus, quiet: true, onSelect: () => setDialog('profile') } : null
   const actions: Action[] = [
-    ...(update.state.kind === 'available' ? [{ label: `Update to ${update.state.version}`, icon: Download, onSelect: () => void update.run('download') }] : []),
+    ...(offer ? [{ label: offer.label, icon: offer.label === 'Restart to update' ? RefreshCw : Download, onSelect: offer.accept }] : []),
     { label: 'Settings', icon: Settings, onSelect: () => void navigate({ to: '/settings' }) },
     { label: 'Addons', icon: Puzzle, onSelect: () => void navigate({ to: '/settings/addons' }) },
     ...(invites ? [{ label: 'Invite someone', icon: UserPlus, onSelect: () => setDialog('invite') }] : []),

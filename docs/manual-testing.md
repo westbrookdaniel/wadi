@@ -59,7 +59,8 @@ The desktop development build and sign-in window were opened, and the web login 
 - Build/install Windows, macOS and Linux packages on their target architectures.
 - Verify browser sign-in callbacks on each OS, native FFmpeg availability, OS keyring behavior and app shutdown.
 - Configure signing/notarization and verify installed trust before publishing.
-- Test an upgrade between two signed GitHub release builds. Confirm background download progress, retry after a network failure, explicit restart, playback interruption confirmation, and retained sign-in and preferences. Publish installers and `latest*.yml` metadata together after reviewing the draft release.
+- Update from the published release to the next one on each system, once with Restart to update and once by quitting. Confirm that nothing downloads while a video plays, that Keep editing calls off the restart, and that the page, sign-in and preferences are still there. On Linux, cancel the password window once: the old version must open again, and the next try must ask again and work.
+- Run `scripts/update-test/applications.sh` on a Mac after changing how the app is exchanged, or for a new macOS.
 
 ## IntroDB skip segments
 
