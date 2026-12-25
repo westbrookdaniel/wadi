@@ -34,8 +34,9 @@ export function createDatabase(connectionString, limits) {
     const lost = error => { broken = error; };
     client.on('error', lost);
     try { await client.query('BEGIN'); const value = await callback(adapter(client)); await client.query('COMMIT'); return value; }
-    // The first error says what went wrong. A connection that can't roll back is thrown away.
-    catch (error) { await client.query('ROLLBACK').catch(lost); throw error; }
+    // The first error says what went wrong. A connection that can't roll back soon is thrown away, which undoes it too:
+    // one that has gone silent has already used up most of the request's time.
+    catch (error) { await client.query({ text: 'ROLLBACK', query_timeout: 1000 }).catch(lost); throw error; }
     finally { client.off('error', lost); client.release(broken); }
   } };
 }

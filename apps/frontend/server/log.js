@@ -17,7 +17,7 @@ function messageOf(error) {
   if (error instanceof SyntaxError) return 'Not shown: it may repeat what was read';
   // A huge one is cut first, between words, so half a secret isn't left over.
   const text = error.message.length > 2000 ? error.message.slice(0, 2000).replace(/\S*$/, '') : error.message;
-  return text.replace(/".*(?:"|$)/s, '"…"').replace(/\bReceived\b.*/s, 'Received …')
+  return text.replace(/".*/s, '"…"').replace(/\bReceived\b.*/s, 'Received …')
     .replace(/\b[a-z][\w+.-]*:\/\/\S+/gi, '[link]').replace(/[^\s@]+@[^\s@]+/g, '[email]')
     .replace(/(?=[\w-]*\d)[\w-]{16,}|[\w-]{40,}|[A-Z-]{16,}/g, '[secret]').replace(/\d{6,}/g, '[number]').slice(0, 300);
 }

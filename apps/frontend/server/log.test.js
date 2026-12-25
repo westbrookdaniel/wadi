@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { connect, createServer as createTcpServer } from 'node:net';
 import pg from 'pg';
 import { createDatabase } from './database.js';
 import { databaseCheck } from './health.js';
@@ -152,6 +153,21 @@ test('statements that never end are stopped, and leave a working pool', async t 
   const { db: silent } = await killable(t, { max: 1, statement_timeout: 0, query_timeout: 100 });
   await assert.rejects(silent.transaction(tx => tx.get('SELECT pg_sleep(1)')), /Query read timeout/);
   assert.equal((await silent.get('SELECT 1 AS one')).one, 1);
+});
+
+test('a transaction on a silent connection fails soon after its first timeout', async t => {
+  const target = new URL(await testDatabase(t)), { port, hostname } = target, sockets = []; let quiet = false;
+  const between = createTcpServer(near => {
+    const far = connect(Number(port || 5432), hostname); sockets.push(near, far);
+    for (const [from, to] of [[near, far], [far, near]]) from.on('data', data => quiet || to.write(data)).on('error', () => {}).on('close', () => to.destroy());
+  }).listen(0, '127.0.0.1'); await once(between, 'listening');
+  t.after(() => { for (const socket of sockets) socket.destroy(); between.close(); });
+  target.host = `127.0.0.1:${between.address().port}`;
+  const db = createDatabase(target.href, { query_timeout: 2500 }); t.after(() => db.close());
+  const from = performance.now();
+  await assert.rejects(db.transaction(async tx => { await tx.get('SELECT 1'); quiet = true; await tx.get('SELECT 1'); }), /Query read timeout/);
+  assert.ok(performance.now() - from < 4500, 'undoing it does not wait as long again');
+  quiet = false; assert.equal((await db.get('SELECT 1 AS one')).one, 1);
 });
 
 test('the health check asks the database, rarely, and gives up soon', async t => {
