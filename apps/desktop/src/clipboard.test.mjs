@@ -9,14 +9,14 @@ function setup() {
   const event = { sender: window.webContents, senderFrame: mainFrame };
   const writes = [], channels = [];
   let invoke;
-  registerCopyStreamLink({ ipcMain: { handle: (channel, handler) => { channels.push(channel); invoke = handler; } }, clipboard: { writeText: text => writes.push(text) }, trusted: caller => assertTrustedMainFrame(caller, window) });
+  registerCopyStreamLink({ ipcMain: { handle: (channel, handler) => { channels.push(channel); invoke = handler; } }, clipboard: { writeText: async text => { writes.push(text); } }, trusted: caller => assertTrustedMainFrame(caller, window) });
   return { window, event, writes, channels, invoke };
 }
-test('writes only the exact HTTP(S) stream URL, preserving signed query encoding', () => {
+test('writes only the exact HTTP(S) stream URL, preserving signed query encoding', async () => {
   const { invoke, event, writes, channels } = setup();
   const link = 'https://example.invalid/movie.webm?token=a%2Fb%2Bz&source=2';
-  assert.equal(invoke(event, link), undefined);
-  invoke(event, 'http://127.0.0.1:4173/multitrack.webm?source=1');
+  assert.equal(await invoke(event, link), undefined);
+  await invoke(event, 'http://127.0.0.1:4173/multitrack.webm?source=1');
   assert.deepEqual(writes, [link, 'http://127.0.0.1:4173/multitrack.webm?source=1']);
   assert.deepEqual(channels, ['copy-stream-link']);
 });
@@ -39,10 +39,10 @@ test('rejects arbitrary text, credential URLs, unsupported protocols and malform
   assert.throws(() => invoke(event, 'https://example.invalid/a', 'extra'), /Invalid stream link/);
   assert.deepEqual(writes, []);
 });
-test('propagates clipboard failure for the manual fallback', () => {
+test('propagates clipboard failure for the manual fallback', async () => {
   let invoke;
-  registerCopyStreamLink({ ipcMain: { handle: (_, handler) => { invoke = handler; } }, clipboard: { writeText: () => { throw new Error('OS denied'); } }, trusted: () => {} });
-  assert.throws(() => invoke({}, 'https://example.invalid/a'), /OS denied/);
+  registerCopyStreamLink({ ipcMain: { handle: (_, handler) => { invoke = handler; } }, clipboard: { writeText: async () => { throw new Error('OS denied'); } }, trusted: () => {} });
+  await assert.rejects(invoke({}, 'https://example.invalid/a'), /OS denied/);
 });
 test('preload exposes a named write-only method guarded by user activation, never generic IPC or reads', async () => {
   const source = await readFile(new URL('./preload.cjs', import.meta.url), 'utf8');

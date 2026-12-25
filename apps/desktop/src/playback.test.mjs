@@ -257,9 +257,18 @@ test('video that refers back past its keyframes is converted, because Chromium c
   await session(serving('open.mkv'), { position: 12, conversionEnabled: false }, async ({ start }) => assert.rejects(start(), /Enable conversion/));
 });
 
-test('HDR converts even when the file leaves out some colour details', { timeout: 30000 }, async () => {
-  await make('hdr.mkv', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=10:duration=2', '-pix_fmt', 'yuv420p10le', '-c:v', 'libx265', '-x265-params', 'log-level=none:transfer=smpte2084');
-  await session(serving('hdr.mkv'), {}, async ({ start }) => assert.equal((await start()).mode, 'video'));
+test('HDR converts to ordinary colours even when the file leaves out some colour details', { timeout: 30000 }, async () => {
+  const colours = async address => JSON.parse((await run(join(binaries, 'ffprobe' + exe), ['-v', 'error', '-select_streams', 'v', '-show_streams', '-of', 'json', address])).stdout).streams[0].color_transfer;
+  // The second one names its HDR only inside the video, and the file around it says just enough to hide that.
+  for (const [name, inside, around] of [['hdr.mkv', 'transfer=smpte2084', []], ['hidden-hdr.mkv', 'transfer=smpte2084:colorprim=bt2020:colormatrix=bt2020nc', ['-colorspace', 'bt2020nc']]]) {
+    await make(name, '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=10:duration=2', '-pix_fmt', 'yuv420p10le', '-c:v', 'libx265', '-x265-params', `log-level=none:${inside}`, ...around);
+    assert.equal(await colours(join(directory, name)), around.length ? undefined : 'smpte2084');
+    await session(serving(name), {}, async ({ start }) => {
+      const opened = await start(), segment = (await (await fetch(opened.url)).text()).match(/segment\d+\.ts/)[0];
+      assert.equal(opened.mode, 'video');
+      assert.equal(await colours(new URL(segment, opened.url).href), 'bt709');
+    });
+  }
 });
 
 test('a host that sends everything for "from the start" can still be skipped through', () => session(serving('small.mkv', { wholeFromStart: true }), { position: 41 }, async ({ start }) => {
@@ -272,6 +281,13 @@ test('playlists and videos are known by what they hold, not what the host calls 
   await session({ answer: async (req, res) => res.writeHead(200, { 'Content-Type': 'text/plain' }).end((await readFile(join(directory, 'list.m3u8'), 'utf8')).replace(/^list/gm, 'part-list')) }, {}, async ({ host, start }) => {
     for (let i = 0; i < 6; i++) host.rules[`part-list${i}.ts`] = serving(`list${i}.ts`, { type: 'video/mp2t' });
     assert.equal(Math.round((await start()).duration), 60);
+  });
+  // Hosts also hide the parts of a playlist behind other names, or none.
+  for (const ending of ['.jpg', '']) await session({ answer: async (req, res) => res.writeHead(200, { 'Content-Type': 'text/plain' }).end((await readFile(join(directory, 'list.m3u8'), 'utf8')).replace(/^list(\d+)\.ts/gm, `part$1${ending}`)) }, {}, async ({ host, service, start }) => {
+    for (let i = 0; i < 6; i++) host.rules[`part${i}${ending}`] = serving(`list${i}.ts`, { type: 'video/mp2t' });
+    const { error, length } = await watch(service, await start());
+    assert.equal(error, undefined);
+    assert.ok(length > 59, `got ${length}s`);
   });
   await session(serving('small.mkv', { type: 'text/html' }), {}, async ({ start }) => assert.equal((await start()).mode, 'remux'));
 });

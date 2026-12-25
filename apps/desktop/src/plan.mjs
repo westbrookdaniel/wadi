@@ -25,6 +25,17 @@ function playsNatively(video, canPlay) {
   return video.codec_name === 'h264' && !depth || canPlay.includes(video.codec_name + depth);
 }
 
+/** How bright the brightest part of an HDR film is, as a multiple of ordinary white, if anything says so. */
+function peakBrightness(video) {
+  const given = name => video?.side_data_list?.map(entry => entry[name]).find(Boolean);
+  const [top, bottom = 1] = String(given('max_luminance') ?? '').split('/').map(Number);
+  return ((given('max_content') || top / bottom) / 100) || null;
+}
+
+/** FFmpeg believes a file that names only some of its colours, though each frame names them all. The brightness is often only there too. */
+export const needsFirstFrame = ({ video, hdr, peak }) => Boolean(video) && !video.firstFrame && /1[02](le|be)$/.test(video.pix_fmt ?? '')
+  && (hdr ? !peak : !video.color_transfer && Boolean(video.color_space || video.color_primaries));
+
 export function createPlan(data, input, { seekable = true, playlist = false } = {}) {
   const streams = data.streams ?? [];
   // Cover art is listed as a video stream.
@@ -49,6 +60,7 @@ export function createPlan(data, input, { seekable = true, playlist = false } = 
     mode: direct ? 'direct' : convertsVideo ? 'video' : convertsAudio ? 'audio' : 'remux',
     needsConversion: !direct && (convertsVideo || convertsAudio && audio.codec_name !== 'aac'),
     hdr: HDR_TRANSFERS.includes(video?.color_transfer),
+    peak: peakBrightness(video),
     startTime,
     // A Matroska file that does not count from zero gives the time it ends at as its length.
     duration: containers.includes('matroska') && length > startTime ? length - startTime : length,
@@ -62,7 +74,8 @@ function videoArgs(plan, encoder) {
   const filters = ["scale=w='trunc(min(1920,iw)/2)*2':h=-2"];
   // Without this, HDR colours look grey and washed out once converted.
   // Files often leave out some of the colour details, and the conversion needs them all.
-  if (plan.hdr) filters.push(`setparams=color_trc=${plan.video.color_transfer}:color_primaries=${plan.video.color_primaries ?? 'bt2020'}:colorspace=${plan.video.color_space ?? 'bt2020nc'}`, 'zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709', 'tonemap=hable:desat=0', 'zscale=t=bt709:m=bt709:r=tv');
+  // Newer FFmpeg forgets the brightness on the way to the tone mapping, so that is passed on by hand.
+  if (plan.hdr) filters.push(`setparams=color_trc=${plan.video.color_transfer}:color_primaries=${plan.video.color_primaries ?? 'bt2020'}:colorspace=${plan.video.color_space ?? 'bt2020nc'}`, 'zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709', `tonemap=hable:desat=0${plan.peak ? `:peak=${plan.peak}` : ''}`, 'zscale=t=bt709:m=bt709:r=tv');
   filters.push(encoder === 'h264_vaapi' ? 'format=nv12,hwupload' : 'format=yuv420p');
   return ['-c:v', encoder, '-vf', filters.join(','),
     ...(encoder === 'libx264' ? ['-preset', 'veryfast', '-crf', '21'] : ['-b:v', (plan.video.height ?? 0) > 720 ? '8000k' : '6000k']),

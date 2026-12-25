@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { converterArgs, createPlan, describeAudio, describeSubtitles } from './plan.mjs';
+import { converterArgs, createPlan, describeAudio, describeSubtitles, needsFirstFrame } from './plan.mjs';
 const video = (codec_name, extra) => ({ index: 0, codec_type: 'video', codec_name, pix_fmt: 'yuv420p', height: 1080, ...extra });
 const audio = (codec_name, extra) => ({ index: 1, codec_type: 'audio', codec_name, channels: 6, ...extra });
 const plan = (format_name, streams, input = {}, source) => createPlan({ format: { format_name, duration: '60' }, streams }, { canPlay: [], ...input }, source);
@@ -12,6 +12,21 @@ test('passes video through whenever this computer can decode it', () => {
   assert.equal(plan('matroska,webm', [hdr, audio('eac3')], { canPlay: ['hevc'] }).mode, 'video');
   assert.equal(plan('matroska,webm', [hdr, audio('eac3')], { canPlay: ['hevc-10'], forceVideo: true }).mode, 'video');
   assert.equal(plan('matroska,webm', [video('h264', { pix_fmt: 'yuv422p' }), audio('aac')]).mode, 'video');
+});
+
+test('tone maps HDR from the brightness its film was made for, and looks for that where it may be', () => {
+  const film = extra => plan('matroska,webm', [video('hevc', { pix_fmt: 'yuv420p10le', color_transfer: 'smpte2084', ...extra })]);
+  const light = { max_content: 4000, max_average: 400 }, master = { max_luminance: '10000000/10000', min_luminance: '1/10000' };
+  assert.match(args(film({ side_data_list: [master, light] })), /tonemap=hable:desat=0:peak=40,/);
+  assert.match(args(film({ side_data_list: [master, { max_content: 0 }] })), /peak=10,/);
+  assert.match(args(film({ side_data_list: [{ side_data_type: 'DOVI configuration record' }] })), /tonemap=hable:desat=0,/);
+  assert.equal(needsFirstFrame(film({ side_data_list: [light] })), false);
+  assert.equal(needsFirstFrame(film()), true);
+  assert.equal(needsFirstFrame(film({ firstFrame: true })), false);
+  // Only some of the colours: the rest may be hidden. None at all: there is nothing to find.
+  assert.equal(needsFirstFrame(film({ color_transfer: undefined, color_space: 'bt2020nc' })), true);
+  assert.equal(needsFirstFrame(film({ color_transfer: undefined })), false);
+  assert.equal(needsFirstFrame(plan('matroska,webm', [video('h264', { color_space: 'bt709' })])), false);
 });
 
 test('plays a file untouched only when nothing in it would be lost', () => {
