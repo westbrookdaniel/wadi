@@ -1,24 +1,33 @@
-// The one place that says which FFmpeg Wadi ships. Every system gets the same version, built in public by
-// the Jellyfin project. To update: change the version, tag commit and hashes together (GitHub lists each
-// file's SHA-256 on the release), then run the desktop tests on all three systems.
+// The one place that says which FFmpeg Wadi ships. Macs use the Jellyfin project's build. Its Windows and Linux
+// builds include FDK AAC, which may not be shared together with GPL code, so those come from FFmpeg-Builds.
+// To update: change a build's name, version, source and hashes together, then run the desktop tests on all three
+// systems. FFmpeg-Builds deletes daily builds after two weeks, and keeps the last one of each month for two years.
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { copyFile, cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-export const FFMPEG_VERSION = '8.1.3-2';
-export const FFMPEG_COMMIT = '7250de8375a4959ac1c25c139ce9789fdac199fb';
-const REPOSITORY = 'https://github.com/jellyfin/jellyfin-ffmpeg';
-const archive = (file, sha256) => ({ url: `${REPOSITORY}/releases/download/v${FFMPEG_VERSION}/jellyfin-ffmpeg_${FFMPEG_VERSION}_portable_${file}`, sha256 });
+const jellyfin = (file, sha256) => ({
+  url: `https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.3-2/jellyfin-ffmpeg_8.1.3-2_portable_${file}`, sha256,
+  version: '8.1.3-Jellyfin',
+  source: 'https://github.com/jellyfin/jellyfin-ffmpeg/tree/7250de8375a4959ac1c25c139ce9789fdac199fb',
+  libraries: 'the "builder" folder there',
+});
+const shared = (file, sha256) => ({
+  url: `https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-${file}`, sha256,
+  version: 'n8.1.3-1018-g945159fc5b-20261130',
+  source: 'https://github.com/FFmpeg/FFmpeg/tree/945159fc5ba05803b630b64bfe62ace6d50b85ad',
+  libraries: 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/tree/c749f2e6531ef8ff4b83c5babe7af739d5243aa6/scripts.d',
+});
 export const ARCHIVES = {
-  'darwin-arm64': archive('macarm64-gpl.tar.xz', 'd898cc819e7c4e9219d6410ddbdaada0838f14bec6ff89e283639915394cb43f'),
-  'darwin-x64': archive('mac64-gpl.tar.xz', 'd394180f1155f84857544a48a99869f5741ccc50c5a1f73d2797429a2b326448'),
-  'linux-arm64': archive('linuxarm64-gpl.tar.xz', '6522585818059cc886363fb1dee86ac9b8579fec3b914337fb92974ef9eb9884'),
-  'linux-x64': archive('linux64-gpl.tar.xz', '1df84d04c4322902dba81c290508cdf3d89524d210b9fe03154bea6c4e3bfbb6'),
-  'win32-x64': archive('win64-clang-gpl.zip', 'b65dd5011a80b5abec08bd559489cf188217238c8e38b5bf553504c974f5694d'),
+  'darwin-arm64': jellyfin('macarm64-gpl.tar.xz', 'd898cc819e7c4e9219d6410ddbdaada0838f14bec6ff89e283639915394cb43f'),
+  'darwin-x64': jellyfin('mac64-gpl.tar.xz', 'd394180f1155f84857544a48a99869f5741ccc50c5a1f73d2797429a2b326448'),
+  'linux-arm64': shared('linuxarm64-gpl-shared-8.1.tar.xz', '3cf9679bd93da40c3c0baa18ad2ecff319e9a2ebca69633aa4b6095340bf1171'),
+  'linux-x64': shared('linux64-gpl-shared-8.1.tar.xz', 'e74164b65c9ea1487ace76af2c1ff7b3b1476bd4d62bd584b0fd986e0a8f3222'),
+  'win32-x64': shared('win64-gpl-shared-8.1.zip', 'c857d67074b27ebbe31f22aaffea840dbf471d199c141b7fa89f1f18c28c4022'),
 };
 
 const matches = (bytes, sha256) => createHash('sha256').update(bytes).digest('hex') === sha256;
@@ -48,42 +57,47 @@ export async function verifiedArchive({ url, sha256 }, cache, { download = fetch
   return path;
 }
 
-/** Puts the pinned ffmpeg and ffprobe, their licences from `licences` and their source notes in `target`. */
+/** Copies ffmpeg and ffprobe out of an unpacked archive, with the libraries they load. */
+async function copyPrograms(unpacked, target, platform) {
+  if (platform === 'darwin') {
+    for (const name of ['ffmpeg', 'ffprobe']) await copyFile(join(unpacked, name), join(target, name));
+    return;
+  }
+  const copy = (from, to, wanted) => cp(join(unpacked, from), to, { recursive: true, verbatimSymlinks: true, filter: path => basename(path) === from || wanted.test(basename(path)) });
+  // Windows looks for libraries beside the program.
+  if (platform === 'win32') { await copy('bin', target, /^(ffmpeg|ffprobe)\.exe$|\.dll$/); return; }
+  // The Linux programs look in ../lib, counted from where they really are and not from a link to them.
+  await copy('bin', join(target, 'bin'), /^(ffmpeg|ffprobe)$/);
+  await copy('lib', join(target, 'lib'), /\.so\.\d+/);
+  for (const name of ['ffmpeg', 'ffprobe']) await symlink(join('bin', name), join(target, name));
+}
+
+/** Puts the pinned ffmpeg and ffprobe, their licence from `licences` and their source notes in `target`, an empty or missing folder. */
 export async function installMediaBinaries({ target, cache, licences, platform = process.platform, arch = process.arch }) {
   const source = ARCHIVES[`${platform}-${arch}`];
   if (!source) throw new Error(`Wadi has no FFmpeg for ${platform}-${arch}`);
   const path = await verifiedArchive(source, cache), unpacked = await mkdtemp(join(tmpdir(), 'wadi-ffmpeg-'));
-  const suffix = platform === 'win32' ? '.exe' : '';
+  await mkdir(target, { recursive: true });
   try {
     // Git's tar comes first in some Windows shells, and cannot open a zip.
-    await run(process.platform === 'win32' ? join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar', ['-xf', path, '-C', unpacked, 'ffmpeg' + suffix, 'ffprobe' + suffix]);
-    await mkdir(target, { recursive: true });
-    for (const name of ['ffmpeg', 'ffprobe']) {
-      const file = join(target, name + suffix);
-      // A new file each time: macOS remembers the signature of the old one.
-      await rm(file, { force: true });
-      await copyFile(join(unpacked, name + suffix), file);
-      await chmod(file, 0o755);
-    }
+    const tar = process.platform === 'win32' ? join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar';
+    // FFmpeg-Builds puts everything in one more folder.
+    await run(tar, ['-xf', path, '-C', unpacked, ...(platform === 'darwin' ? [] : ['--strip-components=1'])]);
+    await copyPrograms(unpacked, target, platform);
   } finally { await rm(unpacked, { recursive: true, force: true }); }
-  const { stdout } = await run(join(target, 'ffmpeg' + suffix), ['-version'], { windowsHide: true });
-  if (!stdout.startsWith(`ffmpeg version ${FFMPEG_VERSION.split('-')[0]}-Jellyfin `)) throw new Error('The bundled FFmpeg is not the pinned version');
+  const { stdout } = await run(join(target, platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'), ['-version'], { windowsHide: true });
+  if (!stdout.startsWith(`ffmpeg version ${source.version} `)) throw new Error('The bundled FFmpeg is not the pinned version');
+  if (/--enable-(nonfree|libfdk-aac)/.test(stdout)) throw new Error('The bundled FFmpeg may not be shared with others');
   await copyFile(join(licences, 'ffmpeg-license.txt'), join(target, 'FFmpeg-LICENSE.txt'));
-  // Its licence asks for the whole text beside every copy. The Mac programs are built without it.
-  const fdk = stdout.includes('--enable-libfdk-aac');
-  if (fdk) await copyFile(join(licences, 'fdk-aac-license.txt'), join(target, 'FDK-AAC-LICENSE.txt'));
-  await writeFile(join(target, 'FFmpeg-build-notes.txt'), `Wadi includes the ffmpeg and ffprobe programs from jellyfin-ffmpeg ${FFMPEG_VERSION}. Only their macOS signature is changed.
+  await writeFile(join(target, 'FFmpeg-build-notes.txt'), `Wadi includes the ffmpeg and ffprobe programs from the FFmpeg build below. Only their macOS signature is changed.
 They are separate programs under the GNU General Public License, version 3 (see FFmpeg-LICENSE.txt).
 
 Download:    ${source.url}
 SHA-256:     ${source.sha256}
-Source code: ${REPOSITORY}/tree/${FFMPEG_COMMIT}
-             The "builder" and "msys2" folders there name the exact source of every library included.
+Source code: ${source.source}
+Libraries:   The exact source of each one is named in ${source.libraries}
 FFmpeg:      https://ffmpeg.org
-${fdk ? `
-They include Fedora's Third-Party Modified Version of the Fraunhofer FDK AAC Codec Library for Android, under its own
-licence (see FDK-AAC-LICENSE.txt). Source code: https://gitlab.freedesktop.org/wtaymans/fdk-aac-stripped
-` : ''}
+
 ${stdout.trim()}
 `);
 }
