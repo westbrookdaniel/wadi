@@ -58,7 +58,7 @@ describe('DialogManagerProvider', () => {
     const user = userEvent.setup()
     render(<DialogManagerProvider><ListHarness titles={titles} /></DialogManagerProvider>)
     await user.click(screen.getByRole('button', { name: 'Manage' }))
-    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await user.click(await screen.findByRole('button', { name: 'Delete' }))
     const question = screen.getByRole('dialog', { name: 'Delete Friday films?' })
     expect(question).toHaveAccessibleDescription(consequence)
     expect(screen.getByTestId('result')).toBeEmptyDOMElement()

@@ -133,6 +133,8 @@ describe('making a mix', () => {
     await makeMix(); await heading('24 titles')
     answer = ({ keep }) => ({ titles: [...keep, ...titles(1, 90)], total: 60 })
     await userEvent.click(screen.getByRole('button', { name: 'Remove Title 5' }))
+    // Focus moves on a frame later. Typing before that would lose it halfway.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove Title 6' })).toHaveFocus())
     let late: (found: Partial<Found>) => void = () => {}
     answer = () => new Promise(resolve => { late = resolve })
     await userEvent.type(include(), 'horror{Enter}'); await heading('Finding titles…')
