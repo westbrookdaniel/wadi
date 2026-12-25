@@ -7,12 +7,12 @@ const settle = () => new Promise(done => setTimeout(done, 5));
 const sha512 = `${'A'.repeat(86)}==`;
 const release = (version, change = {}) => ({ version, files: Object.values(releaseFiles(version)).map(url => ({ url, sha512, size: 100, ...change })) });
 
-function setup({ info = release('0.5.0'), automatic = true, onQuit = true, reopens = false, attempts = 0, enabled = true, free = 1e12, answer = true } = {}) {
+function setup({ info = release('0.5.0'), automatic = true, onQuit = true, reopens = false, attempts = 0, enabled = true, free = 1e12, answer = true, limit = 1000 } = {}) {
   const calls = [], states = [], call = name => (...args) => { calls.push([name, ...args]); };
-  const world = { info, playing: false, checkError: null, downloadError: null, prepareError: null, installError: null, hold: null, calls, states };
+  const world = { info, playing: false, checkError: null, downloadError: null, prepareError: null, installError: null, hold: null, holdCheck: null, token: { cancel() {} }, calls, states };
   const updater = Object.assign(new EventEmitter(), {
-    async checkForUpdates() { calls.push(['check']); if (world.checkError) throw world.checkError; return { updateInfo: world.info }; },
-    async downloadUpdate() { calls.push(['download']); updater.emit('download-progress', { percent: 40.6 }); await world.hold; if (world.downloadError) throw world.downloadError; return ['/cache/update']; },
+    async checkForUpdates() { calls.push(['check']); await world.holdCheck; if (world.checkError) throw world.checkError; return { updateInfo: world.info, cancellationToken: world.token }; },
+    async downloadUpdate(token) { calls.push(['download']); assert.equal(token, world.token); updater.emit('download-progress', { percent: 40.6 }); await world.hold; if (world.downloadError) throw world.downloadError; return ['/cache/update']; },
   });
   const installer = {
     file: 'mac', manual: 'dmg', automatic, onQuit, reopens, place: '/apps',
@@ -23,7 +23,7 @@ function setup({ info = release('0.5.0'), automatic = true, onQuit = true, reope
   const service = createUpdates({
     repository: 'example/wadi', currentVersion: '0.4.0', enabled, installer, loadUpdater: async () => updater, attempts: () => attempts, remember: async (...args) => call('remember')(...args),
     playing: () => world.playing, notify: state => states.push(state), tell: async (...args) => { call('tell')(...args); return answer; }, openDownload: async url => call('open')(url),
-    quit: () => { calls.push(['quit']); service.quitting(); }, reopen: call('reopen'), home: '/home', wait: 1, space: async () => ({ bavail: free, bsize: 1 }),
+    quit: () => { calls.push(['quit']); service.quitting(); }, reopen: call('reopen'), home: '/home', wait: 1, limit, space: async () => ({ bavail: free, bsize: 1 }),
   });
   const did = name => calls.filter(([other]) => other === name);
   const checked = async options => { await service.check(options); await settle(); return service.state(); };
@@ -35,18 +35,37 @@ test('an update is downloaded quietly and then only waits', async t => {
   assert.deepEqual(await checked(), { kind: 'ready', version: '0.5.0' });
   assert.deepEqual(states.map(state => state.kind), ['checking', 'idle', 'downloading', 'downloading', 'ready']);
   assert.equal(states[3].percent, 40);
-  assert.deepEqual(did('prepare'), [['prepare', { file: '/cache/update', version: '0.5.0' }]]);
+  assert.deepEqual(did('prepare'), [['prepare', { file: '/cache/update', version: '0.5.0', sha512 }]]);
   for (const name of ['quit', 'tell', 'open', 'install']) assert.deepEqual(did(name), []);
   assert.deepEqual([updater.autoDownload, updater.autoInstallOnAppQuit, updater.allowPrerelease, updater.allowDowngrade], [false, false, false, false]);
   await checked(); assert.equal(did('download').length, 1, 'the same version is not downloaded again');
 });
 test('nothing is downloaded or installed while something plays', async t => {
   const { service, world, did, checked } = setup(); t.after(service.dispose);
-  world.playing = true; await checked(); await settle();
-  assert.deepEqual(did('download'), []);
+  world.playing = true; for (let i = 0; i < 3; i++) await checked();
+  assert.deepEqual(did('download'), []); assert.equal(did('check').length, 3, 'waiting asks nothing of GitHub');
   world.playing = false; await settle(); await settle();
   assert.equal(service.state().kind, 'ready');
+  assert.equal(did('check').length, 4, 'one wait, however often it was asked for');
   world.playing = true; service.restart(); assert.deepEqual(did('quit'), []);
+  await service.checkFromMenu(); assert.deepEqual(did('tell'), [['tell', 'Wadi 0.5.0 is ready to install when you stop watching.']]);
+});
+test('a release that is withdrawn after it was downloaded is not installed', async t => {
+  const { service, world, did, checked } = setup(); t.after(service.dispose);
+  await checked(); world.checkError = new Error('offline'); assert.equal((await checked()).kind, 'ready', 'no answer withdraws nothing');
+  world.checkError = null; world.info = release('0.4.0');
+  assert.deepEqual(await checked(), { kind: 'idle', current: true });
+  service.restart(); service.quitting(); await service.finish();
+  for (const name of ['quit', 'install']) assert.deepEqual(did(name), []);
+});
+test('a request that hangs does not end all updates', async t => {
+  const { service, world, checked } = setup({ limit: 20 }); t.after(service.dispose);
+  world.holdCheck = new Promise(() => {}); assert.equal((await service.check({ asked: true })).kind, 'error');
+  world.holdCheck = null; let stop; world.hold = new Promise((_, reject) => { stop = reject; });
+  world.token.cancel = () => stop(new Error('cancelled'));
+  await service.check(); assert.equal(service.state().kind, 'downloading');
+  await new Promise(done => setTimeout(done, 40)); assert.deepEqual(service.state(), { kind: 'idle' });
+  world.hold = null; assert.equal((await checked()).kind, 'ready');
 });
 test('an ordinary quit installs and stays closed, and the button opens Wadi again', async t => {
   for (const [reopens, restart] of [[false, false], [false, true], [true, false], [true, true]]) {
@@ -103,8 +122,9 @@ test('failures are quiet, unless someone asked', async t => {
 });
 test('a copy that cannot replace itself, or twice failed to, offers its own installer', async t => {
   for (const options of [{ automatic: false }, { attempts: 2 }]) {
-    const { service, did, checked } = setup(options); t.after(service.dispose);
+    const { service, states, did, checked } = setup(options); t.after(service.dispose);
     assert.deepEqual(await checked(), { kind: 'available', version: '0.5.0' }); assert.deepEqual(did('download'), []); assert.deepEqual(did('open'), []);
+    assert.ok(!(await checked(), states.slice(2)).some(state => state.kind === 'checking'), 'the offer stays while Wadi looks again');
     await service.download();
     assert.deepEqual(did('open'), [['open', 'https://github.com/example/wadi/releases/download/v0.5.0/Wadi-0.5.0-mac-arm64.dmg']]);
   }
