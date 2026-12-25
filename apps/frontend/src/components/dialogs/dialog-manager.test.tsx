@@ -47,7 +47,30 @@ function QueueHarness() {
   )
 }
 
+function ListHarness({ titles }: { titles?: number }) {
+  const { openDialog } = useDialogManager()
+  const [result, setResult] = useState('')
+  return <><button type="button" onClick={async () => setResult((await openDialog('watchlistSettings', { listId: 'l', currentName: 'Friday films', canDelete: true, titles })).action)}>Manage</button><p data-testid="result">{result}</p></>
+}
+
 describe('DialogManagerProvider', () => {
+  it.each([[12, 'The 12 titles on it go too.'], [1, 'The title on it goes too.'], [0, ''], [undefined, '']])('asks before deleting a list of %s titles', async (titles, consequence) => {
+    const user = userEvent.setup()
+    render(<DialogManagerProvider><ListHarness titles={titles} /></DialogManagerProvider>)
+    await user.click(screen.getByRole('button', { name: 'Manage' }))
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    const question = screen.getByRole('dialog', { name: 'Delete Friday films?' })
+    expect(question).toHaveAccessibleDescription(consequence)
+    expect(screen.getByTestId('result')).toBeEmptyDOMElement()
+    // Pressing Enter twice deletes nothing: it goes back.
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('dialog', { name: 'Manage watchlist' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    await user.click(screen.getByRole('button', { name: 'Delete list' }))
+    await waitFor(() => expect(screen.getByTestId('result')).toHaveTextContent('delete'))
+  })
+
   it('renders the requested dialog and resolves cancel payload', async () => {
     const user = userEvent.setup()
 

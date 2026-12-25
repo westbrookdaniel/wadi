@@ -27,6 +27,8 @@ async function startup(useAdapter = true) {
     }
     async loadURL(value) { calls.push(['loadURL', value]); }
     isDestroyed() { return false; }
+    on() {}
+    once() {}
   }
   const fsPromises = {
     readFile: async filename => {
@@ -54,7 +56,7 @@ async function startup(useAdapter = true) {
     './updates.mjs': exported({ createUpdates: () => ({}) }),
     './credential-adapter.mjs': exported({ installSyntheticCredentials }),
   };
-  for (const name of ['./clipboard.mjs', './player-link.mjs', './single-instance.mjs']) {
+  for (const name of ['./clipboard.mjs', './player-link.mjs', './single-instance.mjs', './closing.mjs']) {
     const module = new vm.SourceTextModule(await readFile(`apps/desktop/src/${name}`, 'utf8'), { context });
     await module.link(() => { throw new Error(`Unexpected import in ${name}`); });
     await module.evaluate();

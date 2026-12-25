@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { Invite } from '@/api/types'
+import { DiscardDialog } from '@/components/dialogs/discard-dialog'
 import { InviteDialog } from './invite-dialog'
 import { inviteDetails, inviteTitle, linkSummary, parseEntries } from './invite-text'
 
@@ -23,7 +24,7 @@ beforeEach(() => {
 afterEach(cleanup)
 // The profile menu decides who is offered this; see profile-menu.test.tsx.
 function Opener() { const [open, setOpen] = useState(false); return <><button onClick={() => setOpen(true)}>Invite someone</button>{open ? <InviteDialog onClose={() => setOpen(false)} /> : null}</> }
-const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Opener /></QueryClientProvider>)
+const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Opener /><DiscardDialog /></QueryClientProvider>)
 async function open() {
   const actions = userEvent.setup()
   writeText = vi.spyOn(navigator.clipboard, 'writeText') as never
@@ -97,7 +98,11 @@ it('lists invites, copies one again and turns it off', async () => {
   await actions.click(screen.getByRole('button', { name: 'Copy link: priya@example.com and 1 more' }))
   expect(await screen.findByText(/Couldn’t copy/)).toHaveTextContent('watchwadi.com/invite/K7QF-2M9X-AB3D-H4TN')
   await actions.click(screen.getByRole('button', { name: 'Options: priya@example.com and 1 more' }))
-  await actions.click(await screen.findByRole('menuitem', { name: 'Turn off' }))
+  const turnOff = async () => { await actions.click(await screen.findByRole('menuitem', { name: 'Turn off' })); return within(await screen.findByRole('dialog', { name: 'Turn off this link?' })) }
+  const cancel = (await turnOff()).getByRole('button', { name: 'Cancel' }); expect(cancel).toHaveFocus(); await actions.click(cancel)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Options: priya@example.com and 1 more' })).toHaveFocus())
+  expect(request).not.toHaveBeenCalledWith('/api/admin/invites/one', { method: 'DELETE' })
+  await actions.keyboard('{Enter}'); await actions.click((await turnOff()).getByRole('button', { name: 'Turn off' }))
   expect(await screen.findByText('Link turned off.')).toBeInTheDocument()
   expect(request).toHaveBeenCalledWith('/api/admin/invites/one', { method: 'DELETE' })
   expect(screen.getAllByRole('listitem')).toHaveLength(1)
@@ -144,4 +149,16 @@ it('reads a long pasted list without freezing the page', () => {
   expect(parseEntries(people.join(' ')).found).toHaveLength(5000)
   expect(performance.now() - started).toBeLessThan(2500)
   expect(parseEntries('Priya Shah <priya@example.com> "Lee, Sam" <sam@example.com>')).toEqual({ found: ['priya@example.com', 'sam@example.com'], rest: '' })
+})
+
+it('asks before throwing away the people who were typed in, and not otherwise', async () => {
+  const actions = await open()
+  await actions.click(await screen.findByRole('radio', { name: 'Certain people' }))
+  await actions.type(screen.getByRole('textbox', { name: 'Emails and domains' }), 'priya@example.com{Enter}{Escape}')
+  const keep = await screen.findByRole('button', { name: 'Keep editing' }); expect(keep).toHaveFocus()
+  await actions.click(keep); expect(await screen.findByRole('dialog', { name: 'Invite someone' })).toHaveTextContent('priya@example.com')
+  await actions.keyboard('{Escape}'); await actions.click(await screen.findByRole('button', { name: 'Discard' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  await actions.click(screen.getByRole('button', { name: 'Invite someone' })); await screen.findByRole('dialog', { name: 'Invite someone' })
+  await actions.keyboard('{Escape}'); await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
