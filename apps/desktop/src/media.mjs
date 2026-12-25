@@ -240,7 +240,7 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
   const probe = async (input, source, key, signal) => {
     if(probeCache.has(key)){const {data,...facts}=probeCache.get(key);Object.assign(source,facts);return data;}
     try {
-      const inspect = address => inspectWith(input,source,['-show_streams','-show_format'],address,signal);
+      const inspect = address => inspectWith(input,source,['-show_streams','-show_programs','-show_format'],address,signal);
       let result;
       try { result = await inspect(inputUrl(input.id)); }
       // FFmpeg opens a playlist by its own address, so that its headers go to the provider.

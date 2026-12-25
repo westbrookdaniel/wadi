@@ -58,7 +58,9 @@ export function PlayerChrome({
   const volume = state.muted ? 0 : state.volume
   const VolumeIcon = volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false)
-  const visible = state.status === 'loading' || state.status === 'idle' || forceVisible || speedMenuOpen
+  const [dragged, setDragged] = useState<number | null>(null)
+  const currentTime = dragged ?? state.currentTime
+  const visible = dragged !== null || state.status === 'loading' || state.status === 'idle' || forceVisible || speedMenuOpen
   const line = phone && channelLine ? channelLine : episodeContext ? [episodeBadge(episodeContext), episodeContext.title].filter(Boolean).join(' · ') : null
 
   return (
@@ -97,7 +99,7 @@ export function PlayerChrome({
         </div>
 
         <div ref={reportHeight} className="player-bottom-controls pointer-events-auto grid gap-1 px-4 pb-4 sm:px-6 sm:pb-6">
-          <ProgressScrubber label={`Seek ${mediaName}`} value={state.currentTime} max={state.duration} disabled={disabled || state.duration <= 0} onChange={onSeek} />
+          <ProgressScrubber label={`Seek ${mediaName}`} value={currentTime} max={state.duration} disabled={disabled || state.duration <= 0} onChange={onSeek} onDrag={setDragged} />
 
           <div className="player-toolbar @container grid gap-1 px-1 py-1 max-[340px]:px-0 [@media(max-height:500px)]:px-0">
             <div className="flex min-h-11 items-center gap-2 @max-[760px]:grid @max-[760px]:grid-cols-[auto_1fr_auto]">
@@ -106,7 +108,7 @@ export function PlayerChrome({
               </ControlButton>
 
               <span className="min-w-[104px] whitespace-nowrap text-sm font-medium tabular-nums text-white/86 @max-[760px]:min-w-0">
-                {state.live ? 'Live' : `${formatTimestamp(state.currentTime)}${state.duration > 0 ? ` / ${formatTimestamp(state.duration)}` : ''}`}
+                {state.live ? 'Live' : `${formatTimestamp(currentTime)}${state.duration > 0 ? ` / ${formatTimestamp(state.duration)}` : ''}`}
               </span>
 
               <div className="flex items-center gap-2 @max-[760px]:col-start-3 @max-[760px]:row-start-1">

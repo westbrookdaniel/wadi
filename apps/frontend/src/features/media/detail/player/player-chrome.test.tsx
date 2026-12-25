@@ -5,7 +5,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { PlayerChrome } from './player-chrome'
 import { initialPlayerState } from './state'
 
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 function props(): ComponentProps<typeof PlayerChrome> {
   return {
@@ -37,6 +37,44 @@ it('keeps controls pinned and interactive while rebuilding the stream after a se
   expect(input.onBack).toHaveBeenCalledOnce()
   rerender(<TooltipProvider><PlayerChrome {...input} state={{ ...input.state, status: 'ready' }} /></TooltipProvider>)
   expect(container.querySelector('.player-chrome')).toHaveAttribute('data-visible', 'false')
+})
+
+it('seeks once, where the timeline is let go', () => {
+  vi.spyOn(HTMLElement.prototype, 'setPointerCapture').mockReturnValue()
+  const input = props()
+  const { container } = render(<TooltipProvider><PlayerChrome {...input} state={{ ...input.state, status: 'ready' }} /></TooltipProvider>)
+  const timeline = screen.getByRole('slider', { name: 'Seek Test film' })
+  timeline.getBoundingClientRect = () => ({ left: 0, width: 180 }) as DOMRect
+  fireEvent.pointerDown(timeline, { button: 2, clientX: 20 })
+  fireEvent.pointerUp(timeline, { button: 2, clientX: 20 })
+  fireEvent.pointerDown(timeline, { clientX: 30 })
+  fireEvent.pointerMove(timeline, { clientX: 400 })
+  expect(timeline).toHaveAttribute('aria-valuenow', '180')
+  expect(screen.getByText('3:00 / 3:00')).toBeInTheDocument()
+  expect(container.querySelector('.player-chrome')).toHaveAttribute('data-visible', 'true')
+  expect(input.onSeek).not.toHaveBeenCalled()
+  fireEvent.pointerUp(timeline, { clientX: 60 })
+  expect(input.onSeek).toHaveBeenCalledExactlyOnceWith(60)
+  expect(timeline).toHaveAttribute('aria-valuenow', '90')
+
+  // Such as a phone call, or a swipe the system takes over.
+  fireEvent.pointerDown(timeline, { clientX: 30 })
+  fireEvent.pointerCancel(timeline)
+  fireEvent.pointerMove(timeline, { clientX: 50 })
+  expect(timeline).toHaveAttribute('aria-valuenow', '90')
+  expect(input.onSeek).toHaveBeenCalledOnce()
+})
+
+it('changes the volume while it is dragged', () => {
+  vi.spyOn(HTMLElement.prototype, 'setPointerCapture').mockReturnValue()
+  const input = props()
+  render(<TooltipProvider><PlayerChrome {...input} /></TooltipProvider>)
+  const volume = screen.getByRole('slider', { name: 'Volume' })
+  volume.getBoundingClientRect = () => ({ left: 0, width: 100 }) as DOMRect
+  fireEvent.pointerDown(volume, { clientX: 50 })
+  fireEvent.pointerMove(volume, { clientX: 25 })
+  fireEvent.pointerUp(volume, { clientX: 25 })
+  expect(vi.mocked(input.onVolumeChange).mock.calls).toEqual([[.5], [.25]])
 })
 
 it('keeps navigation visible on initial load but waits for metadata before enabling playback', () => {

@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { cn } from '@/lib/utils'
 
@@ -8,6 +9,7 @@ export function ProgressScrubber({
   disabled,
   compact = false,
   onChange,
+  onDrag,
 }: {
   label: string
   value: number
@@ -15,16 +17,24 @@ export function ProgressScrubber({
   disabled: boolean
   compact?: boolean
   onChange: (value: number) => void
+  /** Gets the value while it is dragged, then null. `onChange` waits for the release. */
+  onDrag?: (value: number | null) => void
 }) {
   const progress = max > 0 ? Math.max(0, Math.min(value / max, 1)) : 0
 
-  const commitPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const held = useRef(false)
+
+  const commitPointer = (event: ReactPointerEvent<HTMLDivElement>, commit: (value: number) => void) => {
     if (disabled || max <= 0) {
       return
     }
     const rect = event.currentTarget.getBoundingClientRect()
     const nextProgress = Math.max(0, Math.min((event.clientX - rect.left) / rect.width, 1))
-    onChange(nextProgress * max)
+    commit(nextProgress * max)
+  }
+  const release = () => {
+    held.current = false
+    onDrag?.(null)
   }
 
   return (
@@ -42,18 +52,28 @@ export function ProgressScrubber({
       aria-valuenow={Math.round(value)}
       aria-disabled={disabled}
       onPointerDown={(event) => {
-        if (disabled) {
+        if (disabled || event.button !== 0) {
           return
         }
         event.currentTarget.setPointerCapture(event.pointerId)
-        commitPointer(event)
+        held.current = true
+        commitPointer(event, onDrag ?? onChange)
       }}
       onPointerMove={(event) => {
-        if (event.buttons !== 1) {
+        if (held.current) {
+          commitPointer(event, onDrag ?? onChange)
+        }
+      }}
+      onPointerUp={(event) => {
+        if (!held.current) {
           return
         }
-        commitPointer(event)
+        if (onDrag) {
+          commitPointer(event, onChange)
+        }
+        release()
       }}
+      onPointerCancel={release}
       onKeyDown={(event) => {
         if (disabled) {
           return

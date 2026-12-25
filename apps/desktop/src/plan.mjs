@@ -25,6 +25,19 @@ function playsNatively(video, canPlay) {
   return video.codec_name === 'h264' && !depth || canPlay.includes(video.codec_name + depth);
 }
 
+/** HLS segments here are MPEG-TS, which carries only these two. */
+const copies = (video, input) => playsNatively(video, input.canPlay) && !input.forceVideo && ['h264', 'hevc'].includes(video.codec_name);
+
+/** A playlist offers one film in several qualities, in any order. Best is what looks sharpest here, where converting stops at 1080p. */
+function pickVideo(videos, input) {
+  const rank = video => {
+    const copied = copies(video, input), width = video.width ?? 0;
+    return [copied ? width : Math.min(width, 1920), Number(copied), -width, Number(video.tags?.variant_bitrate) || 0];
+  };
+  return videos.map(video => ({ video, rank: rank(video) }))
+    .sort((a, b) => b.rank.map((value, at) => value - a.rank[at]).find(Boolean) ?? 0)[0]?.video;
+}
+
 /** How bright the brightest part of an HDR film is, as a multiple of ordinary white, if anything says so. */
 function peakBrightness(video) {
   const given = name => video?.side_data_list?.map(entry => entry[name]).find(Boolean);
@@ -37,9 +50,13 @@ export const needsFirstFrame = ({ video, hdr, peak }) => Boolean(video) && !vide
   && (hdr ? !peak : !video.color_transfer && Boolean(video.color_space || video.color_primaries));
 
 export function createPlan(data, input, { seekable = true, playlist = false } = {}) {
-  const streams = data.streams ?? [];
+  const all = data.streams ?? [];
   // Cover art is listed as a video stream.
-  const video = streams.find(stream => stream.codec_type === 'video' && !stream.disposition?.attached_pic);
+  const videos = all.filter(stream => stream.codec_type === 'video' && !stream.disposition?.attached_pic);
+  const video = playlist ? pickVideo(videos, input) : videos[0];
+  // Each quality can have its own copy of the sound.
+  const together = playlist && video ? (data.programs ?? []).map(program => program.streams.map(stream => stream.index)).filter(indexes => indexes.includes(video.index)).flat() : [];
+  const streams = together.length ? all.filter(stream => together.includes(stream.index)) : all;
   const audioTracks = streams.filter(stream => stream.codec_type === 'audio');
   const subtitles = streams.filter(stream => stream.codec_type === 'subtitle');
   const audio = pickAudio(audioTracks, input);
@@ -49,8 +66,7 @@ export function createPlan(data, input, { seekable = true, playlist = false } = 
   const container = containers.includes('mp4') || containers.includes('webm') && ['vp9', 'av1'].includes(video?.codec_name);
   const direct = native && !input.forceVideo && seekable && !playlist && container && audioTracks.length <= 1 && !textSubtitles.length
     && (!audio || DIRECT_AUDIO.includes(audio.codec_name));
-  // HLS segments here are MPEG-TS, which carries only these two.
-  const copyVideo = Boolean(video) && native && ['h264', 'hevc'].includes(video.codec_name);
+  const copyVideo = Boolean(video) && copies(video, input);
   // Copied audio can only start where copied video does, so converting one converts both.
   const copyAudio = audio?.codec_name === 'aac' && (!video || copyVideo);
   const convertsVideo = Boolean(video) && !copyVideo, convertsAudio = Boolean(audio) && !copyAudio;
@@ -64,7 +80,7 @@ export function createPlan(data, input, { seekable = true, playlist = false } = 
     startTime,
     // A Matroska file that does not count from zero gives the time it ends at as its length.
     duration: containers.includes('matroska') && length > startTime ? length - startTime : length,
-    seekable,
+    seekable, playlist,
   };
 }
 
