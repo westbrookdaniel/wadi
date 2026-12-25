@@ -1,8 +1,13 @@
+import { spawn } from 'node:child_process';
+
+/** Starts a program once this one has gone, or after half a minute, whichever comes first. */
+const AFTER = 'i=0; while kill -0 "$1" 2>/dev/null && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done; shift; exec "$@"';
+
 /**
  * One Wadi for each user-data folder. A second copy would clear the media cache that the first is playing from.
  * Returns null when another copy has the lock, which by then has been asked to show itself.
  */
-export function claimSingleInstance({ app, argv, image }) {
+export function claimSingleInstance({ app, argv, image, launch = spawn }) {
   const wantsFullscreen = argv.includes('--fullscreen');
   if (!app.requestSingleInstanceLock({ fullscreen: wantsFullscreen })) return null;
   let window = null, fullscreen = wantsFullscreen, quitting = false, reopening = false;
@@ -11,8 +16,10 @@ export function claimSingleInstance({ app, argv, image }) {
     if (reopening) return;
     reopening = true;
     const args = argv.slice(1).filter(value => value !== '--fullscreen');
-    // An AppImage runs from a folder that disappears with it.
-    app.relaunch({ args: full ? [...args, '--fullscreen'] : args, ...(image ? { execPath: image } : {}) });
+    if (full) args.push('--fullscreen');
+    if (!image) { app.relaunch({ args }); return; }
+    // An AppImage runs from a folder that disappears with it, and Electron's own helper for this disappears too.
+    launch('/bin/sh', ['-c', AFTER, 'sh', String(process.pid), image, ...args], { cwd: '/', detached: true, stdio: 'ignore' }).unref();
   }
   app.on('second-instance', (_event, _argv, _directory, request) => {
     const full = request?.fullscreen === true;
