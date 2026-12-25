@@ -135,7 +135,7 @@ const parts = {
     assert.equal(await system.version(), OLD, 'nothing changes while Wadi is open');
     await ask('restart').catch(() => {}); await gone(status.pid);
     const next = await running();
-    assert.deepEqual([next.version, next.signedIn, next.exe, next.path], [NEW, true, status.exe, path]);
+    assert.deepEqual([next.version, next.signedIn, next.exe, next.path, next.mayAsk], [NEW, true, status.exe, path, true]);
     assert.equal(await system.version(), NEW);
     await ask('check'); assert.deepEqual((await ask('status')).update, { kind: 'idle', current: true });
     await quit(next); await pause(2000); await whole();

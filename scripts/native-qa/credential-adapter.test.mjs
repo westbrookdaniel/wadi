@@ -50,6 +50,7 @@ async function startup(useAdapter = true) {
     'node:http': exported({ createServer() { throw new Error('Unexpected real sign-in'); } }),
     'node:crypto': exported({ randomBytes() {}, createHash() {} }),
     zod: exported({ z: { enum: () => ({ parse: value => value }) } }),
+    'node:child_process': exported({ spawn() { throw new Error('Unexpected program'); } }),
     './media.mjs': exported({ createMediaService: async () => ({ command: (...args) => { calls.push(['media', ...args]); return 'real-handler-result'; } }) }),
     './api-requests.mjs': exported({ createApiRequests }),
     './desktop-settings.mjs': exported({ lookSchema: { parse: value => value }, openDesktopSettings: async () => ({ values: { startFullscreen: false, size: 100, background: '#0c0e12' }, save: async () => {} }) }),
@@ -58,7 +59,7 @@ async function startup(useAdapter = true) {
   };
   for (const name of ['./clipboard.mjs', './player-link.mjs', './single-instance.mjs', './closing.mjs']) {
     const module = new vm.SourceTextModule(await readFile(`apps/desktop/src/${name}`, 'utf8'), { context });
-    await module.link(() => { throw new Error(`Unexpected import in ${name}`); });
+    await module.link(wanted => { assert.ok(dependencies[wanted], `Unexpected import in ${name}: ${wanted}`); return dependencies[wanted]; });
     await module.evaluate();
     dependencies[name] = module;
   }

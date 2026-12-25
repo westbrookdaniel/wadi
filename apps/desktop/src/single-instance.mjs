@@ -5,9 +5,10 @@ const AFTER = 'i=0; while kill -0 "$1" 2>/dev/null && [ $i -lt 300 ]; do sleep 0
 
 /**
  * One Wadi for each user-data folder. A second copy would clear the media cache that the first is playing from.
+ * `program` is what to open again in an installed copy on Linux.
  * Returns null when another copy has the lock, which by then has been asked to show itself.
  */
-export function claimSingleInstance({ app, argv, image, launch = spawn }) {
+export function claimSingleInstance({ app, argv, program = null, launch = spawn }) {
   const wantsFullscreen = argv.includes('--fullscreen');
   if (!app.requestSingleInstanceLock({ fullscreen: wantsFullscreen })) return null;
   let window = null, fullscreen = wantsFullscreen, quitting = false, reopening = false;
@@ -17,9 +18,10 @@ export function claimSingleInstance({ app, argv, image, launch = spawn }) {
     reopening = true;
     const args = argv.slice(1).filter(value => value !== '--fullscreen');
     if (full) args.push('--fullscreen');
-    if (!image) { app.relaunch({ args }); return; }
-    // An AppImage runs from a folder that disappears with it, and Electron's own helper for this disappears too.
-    launch('/bin/sh', ['-c', AFTER, 'sh', String(process.pid), image, ...args], { cwd: '/', detached: true, stdio: 'ignore' }).unref();
+    if (!program) { app.relaunch({ args }); return; }
+    // Electron's own helper disappears with the folder that an AppImage runs from. It also takes the right to ask
+    // for a password away from whatever it opens, and the next update of a .deb needs that.
+    launch('/bin/sh', ['-c', AFTER, 'sh', String(process.pid), program, ...args], { cwd: '/', detached: true, stdio: 'ignore' }).unref();
   }
   app.on('second-instance', (_event, _argv, _directory, request) => {
     const full = request?.fullscreen === true;

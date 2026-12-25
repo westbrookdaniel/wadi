@@ -30,7 +30,9 @@ app.on('browser-window-created', (_event, window) => {
   // Everything goes through the page's own bridge, as a click would.
   const page = code => window.webContents.executeJavaScript(code), bridge = call => page(`window.wadiDesktop.${call}`);
   const commands = {
-    status: async () => ({ version: app.getVersion(), pid: process.pid, exe: process.env.APPIMAGE ?? process.execPath, userData: app.getPath('userData'), signedIn: await bridge('session()'), path: await page('location.pathname'), update: await bridge('updateState()'), asked }),
+    status: async () => ({ version: app.getVersion(), pid: process.pid, exe: process.env.APPIMAGE ?? process.execPath, userData: app.getPath('userData'), signedIn: await bridge('session()'), path: await page('location.pathname'), update: await bridge('updateState()'), asked,
+      // Without it, no later update could ask for a password.
+      mayAsk: process.platform !== 'linux' || /^NoNewPrivs:\s*0$/m.test(readFileSync('/proc/self/status', 'utf8')) }),
     'sign-in': () => writeFileSync(join(userData, 'session.enc'), safeStorage.encryptString('synthetic-session-of-the-update-test')),
     settings: () => page("location.href = '/settings/device'"),
     check: () => bridge('checkUpdates()'),

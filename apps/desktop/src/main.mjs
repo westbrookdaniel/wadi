@@ -27,7 +27,7 @@ if (process.platform === 'linux') {
 if (existsSync(legacyUserData)) app.setPath('userData', legacyUserData);
 // The lock belongs to the folder chosen above. Nothing before this line may write to it or use the network.
 const image = runningImage(process);
-const instance = claimSingleInstance({ app, argv: process.argv, image });
+const instance = claimSingleInstance({ app, argv: process.argv, program: image ?? (process.platform === 'linux' && app.isPackaged ? process.execPath : null) });
 if (!instance) app.exit(0); // Ends here and now, because Electron is not ready yet.
 protocol.registerSchemesAsPrivileged([{ scheme: 'wadi', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 const desktopSettings = await openDesktopSettings(join(app.getPath('userData'), 'desktop-settings.json'));
