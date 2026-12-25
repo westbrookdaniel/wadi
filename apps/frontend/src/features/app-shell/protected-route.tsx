@@ -13,6 +13,7 @@ import {
 } from "@/api/queries";
 import { LoadingState } from "@/components/status";
 import { appBackground } from "@/lib/styles";
+import { hasUnsaved } from "@/lib/unsaved";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/store/app-store";
 import { ProfileAvatar } from "./profile-avatar";
@@ -89,8 +90,9 @@ export function ProtectedRoute({
     return <ToLogin />;
   }
 
-  // A known profile is enough to stay open: a failed account request alone must not close a page or a film.
-  if (profileId && profileId === activeProfileId && (list || !profiles.isError)) return children(user);
+  // A known profile is enough to stay open: a failed account request alone must not close a page or a film,
+  // and nothing that failed may close one with unsaved work.
+  if (profileId && profileId === activeProfileId && (list || !profiles.isError || hasUnsaved())) return children(user);
 
   if (me.isError && !user) {
     return <main className="grid min-h-screen place-content-center gap-4 p-8"><p>Could not reach your account. Check your connection and try again.</p><button className="underline" onClick={() => { void me.refetch(); void profiles.refetch() }}>Retry</button></main>;

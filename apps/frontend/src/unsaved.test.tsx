@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { currentClient } from '@/api/query-scope'
 import { Controller } from '@/features/controller'
 import { useAppStore } from '@/store/app-store'
+import { discardThen } from '@/lib/unsaved'
 import { fakeController } from '@/test/controller'
 
 import { router } from './router'
@@ -102,6 +103,24 @@ it('asks before another profile, and before signing out', async () => {
 })
 it('does not hold up the login page when the session has ended', async () => {
   await edit(); type('Slow Mondays'); await act(async () => useAppStore.getState().setToken(null)); await at('/login'); await noQuestion()
+})
+it('takes a question about a dialog along when the session has ended', async () => {
+  await edit(); const close = vi.fn(); act(() => discardThen(close, true)); await question()
+  await act(async () => useAppStore.getState().setToken(null)); await at('/login'); await noQuestion(); expect(close).not.toHaveBeenCalled()
+})
+it('keeps the draft when the profiles cannot be loaded', async () => {
+  const failing = async (path: string, options: { method?: string } = {}) => { if (path === '/api/profiles') { await new Promise(resolve => setTimeout(resolve, 1000)); throw new Error('Offline') } return answer(path, options) }
+  request.mockImplementation(failing); await edit(); type('Slow Mondays'); const field = name()
+  await waitFor(() => expect(currentClient()!.getQueryCache().findAll({ queryKey: ['profiles'] })[0]?.state.status).toBe('error'))
+  expect(name()).toBe(field); expect(field).toHaveValue('Slow Mondays')
+})
+it('stays where someone went while a channel was being deleted', async () => {
+  let deleted = () => {}
+  request.mockImplementation((path: string, options: { method?: string } = {}) => options.method === 'DELETE' ? new Promise(resolve => { deleted = () => resolve(null) }) : Promise.resolve(answer(path, options)))
+  await edit(); press('Delete channel'); fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete channel' }))
+  await waitFor(() => expect(request).toHaveBeenCalledWith('/api/channels/c1', expect.objectContaining({ method: 'DELETE' })))
+  await userEvent.keyboard('{Escape}'); press('Home'); await at('/home')
+  await act(async () => deleted()); await act(() => new Promise(resolve => setTimeout(resolve, 600))); await at('/home')
 })
 it('switches profile once told to', async () => {
   await edit(); type('Slow Mondays'); await openMenu('Ash'); await question(); press('Discard')

@@ -84,7 +84,7 @@ function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: 
     onSuccess: channel => { updateGuide(client, channel); client.removeQueries({ queryKey: channelKeys.detail(channel.id) }) },
   })
   const remove = useMutation({ mutationFn: () => deleteChannel(id ?? ''), onSuccess: () => {
-    client.setQueryData<Guide>(channelKeys.guide, guide => guide && { ...guide, channels: guide.channels.filter(item => item.id !== id) }); void refreshGuide(client); onDone()
+    client.setQueryData<Guide>(channelKeys.guide, guide => guide && { ...guide, channels: guide.channels.filter(item => item.id !== id) }); void refreshGuide(client)
   } })
   const begun = ![newMixSource(), removed].some(mix => mix && sameMix(mix, unfinished))
   useUnsaved(!save.isSuccess && !remove.isSuccess && (begun || Boolean(id) && reshuffled || !sameChannel(draft, initial)))
@@ -173,7 +173,7 @@ function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: 
       onSeasons={seasons => change({ sources: draft.sources.map(source => source === detail && !('list' in source) ? { ...source, seasons } : source) })} onRemove={() => { toggle(detail); setOpen(null) }} /> : null}</DialogContent></Dialog>
     <Dialog open={deleting} onOpenChange={setDeleting}><DialogContent><div><DialogTitle>Delete {initial.name}?</DialogTitle><DialogDescription className="mt-2">Its lineup goes too. Your watch history and lists stay as they are.</DialogDescription></div>
       {remove.error ? <p role="alert" className="text-destructive">{remove.error.message}</p> : null}
-      <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={() => setDeleting(false)}>Cancel</Button><Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>Delete channel</Button></div></DialogContent></Dialog>
+      <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={() => setDeleting(false)}>Cancel</Button><Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(undefined, { onSuccess: onDone })}>Delete channel</Button></div></DialogContent></Dialog>
   </form>
 }
 
