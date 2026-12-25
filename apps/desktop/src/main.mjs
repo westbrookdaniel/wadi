@@ -186,7 +186,10 @@ updates = createUpdates({
 if (process.platform !== 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Wadi', submenu: [{ label: 'Check for Updates…', click: () => void updates.check(true) }, { type: 'separator' }, { role: 'quit' }] }, { role: 'editMenu' }, { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, ...sizeItems(), { type: 'separator' }, { role: 'togglefullscreen' }, fullscreenPreference()] }]));
 app.on('window-all-closed', () => app.quit());
 let quitting = false;
-app.on('before-quit', event => { if (quitting) return; event.preventDefault(); updates?.dispose(); quitting = true; instance.quitting(); authServer?.close(); void Promise.allSettled([apiRequests.dispose(), media.close()]).finally(() => app.exit(0)); });
+app.on('before-quit', event => { if (quitting) return; event.preventDefault(); updates?.dispose(); quitting = true; instance.quitting(); authServer?.close(); 
+  // Whatever will not stop in time is left behind: until this copy has gone, no other can open.
+  void Promise.race([Promise.allSettled([apiRequests.dispose(), media.close()]), new Promise(done => setTimeout(done, 5000))]).finally(() => app.exit(0));
+});
 
 }
 void app.whenReady().then(startDesktop).catch(error => { console.error(error); app.exit(1); });
