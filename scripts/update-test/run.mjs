@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, realpathSync } from 'node:fs';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -55,7 +55,7 @@ const systems = {
   },
   deb: {
     exe: `/opt/${NAME}/wadi`,
-    install: () => run('sudo', ['dpkg', '-i', file(OLD)]),
+    install: () => run('sudo', ['apt-get', 'install', '-y', '--allow-downgrades', file(OLD)]),
     version: () => run('dpkg-query', ['-W', '-f=${Version}', 'wadi']).trim(),
     uninstall: () => run('sudo', ['dpkg', '-r', 'wadi']),
     onQuit: false,
@@ -90,10 +90,16 @@ const ready = async () => {
 /** Attempts at the same version are counted, and every part here tries that one again. */
 const forget = () => rm(join(work, 'data/Wadi/desktop-settings.json'), { force: true });
 
+async function installedByQuit() {
+  if (system.onQuit) await until('the new version', async () => await system.version() === NEW);
+  await pause(4000); assert.equal(await system.version(), system.onQuit ? NEW : OLD);
+  await assert.rejects(ask('status'), 'Wadi stays closed');
+}
+
 const parts = {
   async 'the button installs it and opens Wadi where it was, still signed in'() {
     await quit((await start(), await ask('sign-in'), await ask('status')));
-    let status = await start();
+    const status = await start();
     assert.equal(status.version, OLD); assert.equal(status.signedIn, true); assert.equal(status.userData, join(work, 'data', 'Wadi'));
     await ask('settings'); const { path } = await until('the settings', async () => { const next = await ask('status'); return next.path !== '/' && next; });
     assert.equal((await ready()).version, NEW);
@@ -108,14 +114,20 @@ const parts = {
   async 'a quit installs it and leaves Wadi closed'() {
     const status = await start(); await ready();
     const from = Date.now(); await quit(status); console.log(`  closed in ${Date.now() - from} ms`);
-    if (system.onQuit) await until('the new version', async () => await system.version() === NEW);
-    await pause(4000); assert.equal(await system.version(), system.onQuit ? NEW : OLD);
-    await assert.rejects(ask('status'), 'Wadi stays closed');
+    await installedByQuit();
     await quit(await start());
+  },
+  async 'someone who keeps editing calls off the restart, and only that'() {
+    const status = await start(); await ready(); await ask('unsaved'); await ask('restart'); await pause(3000);
+    const still = await ask('status'); assert.deepEqual([still.pid, still.asked, still.update.kind], [status.pid, 1, 'ready']); assert.equal(await system.version(), OLD);
+    await ask('discard'); await quit(status);
+    await installedByQuit();
   },
   async 'opening Wadi at once after quitting leaves one that works'() {
     const status = await start(); await ready(); await quit(status); open();
-    const next = await running(); await pause(15000);
+    const next = await running();
+    // On Windows the installer has to find out, and to give up.
+    await pause(process.platform === 'win32' ? 40000 : 10000);
     assert.equal((await ask('status')).pid, next.pid, 'it was not closed again'); assert.equal(await system.version(), next.version);
     console.log(`  it opened ${next.version}`); await quit(next);
   },
@@ -133,13 +145,12 @@ const parts = {
 
 if (applications && existsSync(bundle)) throw new Error(`${bundle} is already there. Remove it first.`);
 try {
-  await mkdir(join(work, 'entry')); await writeFile(join(work, 'entry/work.json'), JSON.stringify({ work, control: CONTROL, hidden }));
   const pnpm = (args, env) => run('pnpm', args, { cwd: desktop, shell: process.platform === 'win32', env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] });
   // Nothing answers there, so the app is on its own.
   pnpm(['build'], { WADI_WEB_ORIGIN: 'https://127.0.0.1:9', WADI_UPDATE_FEED: `http://127.0.0.1:${FEED}/` });
   const target = { mac: ['--mac', 'zip', '--arm64'], appimage: ['--linux', 'AppImage', '--x64'], deb: ['--linux', 'deb', '--x64'] }[kind] ?? ['--win', 'nsis', '--x64'];
   for (const version of [OLD, NEW]) {
-    pnpm(['exec', 'electron-builder', '--config', '../../scripts/update-test/builder.cjs', ...target, '--publish', 'never'], { WADI_UPDATE_TEST_WORK: work, WADI_UPDATE_TEST_VERSION: version, ...(hidden ? { WADI_UPDATE_TEST_HIDDEN: '1' } : {}) });
+    pnpm(['exec', 'electron-builder', '--config', '../../scripts/update-test/builder.cjs', ...target, '--publish', 'never'], { WADI_UPDATE_TEST: JSON.stringify({ version, work, control: CONTROL, hidden }) });
     console.log(`built ${version}`);
   }
   for (const [name, part] of Object.entries(parts)) {
