@@ -45,7 +45,7 @@ type Props = { id: string; startOver: boolean; onTuned: (id: string) => void; on
 
 /** Plays a channel in Wadi, or gives it a screen of its own when videos play in another app. */
 export function WatchPage({ onHome, ...props }: Props & { onHome: () => void }) {
-  const { guide, error, refresh } = useGuide()
+  const { guide, failed, refresh } = useGuide()
   const saved = useQuery(playbackPreferencesQuery)
   // Settled once, so a change made on another device doesn't stop what is playing. Neither does an answer that comes after a failure.
   const [preferences, setPreferences] = useState(() => { const known = saved.data ?? storedPlayback(); return known && normalizePlaybackPreferences(known) })
@@ -65,7 +65,7 @@ export function WatchPage({ onHome, ...props }: Props & { onHome: () => void }) 
   if (gone === undefined && guide && preferences) setGone(preferences.stream_action === 'internal' || !guide.channels.some(channel => channel.id === props.id))
   useEffect(() => { if (gone) onHome() }, [gone, onHome])
   if (gone) return null
-  if (error && !guide) return <div className="grid min-h-dvh content-center gap-4 p-6"><ErrorState error={error} onRetry={() => void refresh()} /><Button variant="secondary" className="justify-self-start" onClick={props.onBack}>Back to the guide</Button></div>
+  if (failed && !guide) return <div className="grid min-h-dvh content-center gap-4 p-6"><ErrorState title="Couldn’t load channels" onRetry={refresh} /><Button variant="secondary" className="justify-self-start" onClick={props.onBack}>Back to the guide</Button></div>
   if (!preferences) return <Screen><Cover title="Opening the guide…" onBack={props.onBack} /></Screen>
   if (!here && preferences.stream_action !== 'internal') return <ExternalChannel {...props} asked={asked} preferences={preferences} onPlayHere={showing => { forgetRemembered(); setHere(showing) }} />
   return <PlayedHere {...props} first={here} />

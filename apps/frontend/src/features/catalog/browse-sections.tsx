@@ -2,8 +2,12 @@ import { Link } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
 import { discoverSearchForRow } from './discover'
 
+import type { UseQueryResult } from '@tanstack/react-query'
+
+import { isMissing } from '@/api/queries'
 import type { ListItem, MediaPreview } from '@/api/types'
 import { MediaRow } from '@/components/media-row'
+import { ErrorState, PosterSkeletonRow } from '@/components/status'
 import { MediaCard } from '@/features/media/media-card'
 import { contentSection, sectionAction, sectionHeading } from '@/lib/styles'
 
@@ -16,7 +20,7 @@ export function BrowseSections({
   onOpenMedia,
 }: {
   rows: BrowseRowCandidate[]
-  listItemsByListId: Record<string, ListItem[]>
+  listItemsByListId: Record<string, UseQueryResult<ListItem[]>>
   onOpenMedia: (media: MediaPreview, preferredVideoId?: string | null) => void
 }) {
   return (
@@ -35,9 +39,10 @@ export function BrowseSections({
         }
 
         if (row.kind === 'watchlist' && row.list) {
-          const rawItems = listItemsByListId[row.list.id] ?? []
-          const items = rawItems
-          if (!items.length) {
+          const answer = listItemsByListId[row.list.id]
+          const items = answer?.data ?? []
+          const missing = answer && isMissing(answer)
+          if (!items.length && !missing && !answer?.isLoading) {
             return null
           }
 
@@ -49,12 +54,12 @@ export function BrowseSections({
                 </div>
                 <Link to="/discover" search={discoverSearchForRow(row)} aria-label={`See all ${row.list.name}`} className={sectionAction}>See all<ArrowRight className="size-3.5" aria-hidden="true" /></Link>
               </div>
-              <MediaRow>
+              {missing ? <ErrorState title="Couldn’t load" onRetry={() => void answer.refetch()} /> : answer?.isLoading ? <PosterSkeletonRow /> : <MediaRow>
                 {items.map((item) => {
                   const media = mediaFromListItem(item)
                   return <MediaCard key={item.id} media={media} onOpen={() => onOpenMedia(media, null)} />
                 })}
-              </MediaRow>
+              </MediaRow>}
             </section>
           )
         }

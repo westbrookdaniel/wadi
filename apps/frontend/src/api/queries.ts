@@ -3,7 +3,7 @@ import { resetDeviceOverride, devicePlayback, saveDevicePlayback, devicePlayer, 
 import { stringValue } from '@/lib/utils'
 import { useAppStore } from '@/store/app-store'
 import type { PlayerOverride, PlayerPreferences, SubtitleInfo, SubtitleStyle, WatchProgressRequest } from './types'
-import { queryOptions, type QueryClient } from '@tanstack/react-query'
+import { queryOptions, type QueryClient, type UseQueryResult } from '@tanstack/react-query'
 
 import { ApiError, apiRequest } from '@/api/client'
 import type {
@@ -36,6 +36,9 @@ export function scopedKey<const T extends readonly unknown[]>(key: T) {
   const { authRevision, activeProfileId } = useAppStore.getState()
   return [...key, { authRevision, profileId: activeProfileId }] as const
 }
+
+/** Has nothing to show, because it failed or waits for a connection. When only a refresh failed, what was there stays. */
+export const isMissing = (query: Pick<UseQueryResult, 'isLoadingError' | 'isPending' | 'isPaused'>) => query.isLoadingError || query.isPending && query.isPaused
 
 /** For requests that watch, save or dismiss something: the next page asks for picks again. */
 const libraryChanged = <T>(request: Promise<T>, title?: { type: string; id: string }, known = true) => request

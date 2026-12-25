@@ -2,7 +2,7 @@ import { useQueries, useQuery } from '@tanstack/react-query'
 import { Search, X } from 'lucide-react'
 import { useRef } from 'react'
 
-import { browseLayoutQuery, catalogQuery, catalogsQuery } from '@/api/queries'
+import { browseLayoutQuery, catalogQuery, catalogsQuery, isMissing } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 import { EmptyState, ErrorState, PosterSkeleton } from '@/components/status'
 import { Input } from '@/components/ui/input'
@@ -42,7 +42,8 @@ export function SearchPage({ onOpenMedia }: { onOpenMedia: (media: MediaPreview)
   const media = rankMediaByQuery(results.flatMap((result) => result.data ?? []), debouncedQuery).map(entry => entry.item)
   const [filter, setFilter] = usePageState('search-filter', 'all')
   const visibleMedia = media.filter(item => filter === 'all' || item.type === filter)
-  const failed = results.filter(result => result.error)
+  const failed = results.filter(isMissing)
+  const allFailed = failed.length === results.length
   const isSearching = results.some((result) => result.isLoading)
 
   return (
@@ -65,17 +66,17 @@ export function SearchPage({ onOpenMedia }: { onOpenMedia: (media: MediaPreview)
 
       {debouncedQuery.length > 1 ? <div className="flex flex-wrap items-center gap-2">
         {[['all', 'All'], ['movie', 'Films'], ['series', 'Series']].map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value ?? 'all')} className={`rounded-lg border px-4 py-2 text-xs transition focus-visible:outline-2 focus-visible:outline-ring ${filter === value ? 'border-transparent bg-foreground text-background' : 'border-transparent bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground'}`}>{label}</button>)}
-        <p className="ml-2 text-xs text-muted-foreground" role="status">{isSearching ? 'Searching catalogs…' : `${visibleMedia.length} ${visibleMedia.length === 1 ? 'result' : 'results'}`}</p>
+        <p className="ml-2 text-xs text-muted-foreground" role="status">{isSearching ? 'Searching catalogs…' : allFailed ? null : `${visibleMedia.length} ${visibleMedia.length === 1 ? 'result' : 'results'}`}</p>
       </div> : null}
-      {failed.length ? <ErrorState error={failed[0].error} onRetry={() => failed.forEach(result => void result.refetch())} /> : null}
+      {failed.length ? <ErrorState title={allFailed ? 'Couldn’t search' : 'Couldn’t search every catalog'} onRetry={() => failed.forEach(result => void result.refetch())} /> : null}
       {catalogs.isLoading ? <CatalogSearchSkeleton /> : null}
-      {catalogs.error ? <ErrorState error={catalogs.error} onRetry={() => void catalogs.refetch()} /> : null}
-      {!catalogs.isLoading && !catalogs.error && !searchable.length ? (
+      {isMissing(catalogs) ? <ErrorState title="Couldn’t load catalogs" onRetry={() => void catalogs.refetch()} /> : null}
+      {catalogs.data && !searchable.length ? (
         <EmptyState title="No searchable catalogs" body="Install an addon with catalog search support." />
       ) : null}
       {showSuggestions ? <SuggestedRow picks={suggested.picks} isLoading={suggested.isLoading} onOpen={onOpenMedia} /> : null}
       {isSearching && !media.length ? <SearchResultsSkeleton /> : null}
-      {debouncedQuery.length > 1 && !isSearching && !failed.length && !visibleMedia.length ? <EmptyState title="No results found" /> : null}
+      {debouncedQuery.length > 1 && results.length && !isSearching && !failed.length && !visibleMedia.length ? <EmptyState title="No results found" /> : null}
 
       {visibleMedia.length ? (
         <div className={cn(mediaGrid, 'mt-2')}>

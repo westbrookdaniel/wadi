@@ -22,13 +22,13 @@ const left = (seconds: number) => seconds / 60 * MINUTE_WIDTH
 type Handlers = { onWatch: (id: string, startOver?: boolean) => void; onEdit: (id?: string) => void; onOpenMedia: OpenMedia }
 
 export function GuidePage(handlers: Handlers) {
-  const { guide, error, isLoading, isFilling, refresh } = useGuide()
+  const { guide, failed, isOld, isLoading, isFilling, refresh } = useGuide()
   const phone = useIsPhone()
-  if (error) return <div className="p-6"><ErrorState error={error} onRetry={() => void refresh()} /></div>
+  if (failed) return <div className="p-6"><ErrorState title="Couldn’t load channels" onRetry={refresh} /></div>
   if (isLoading || !guide) return <GuideSkeleton phone={phone} />
   if (!guide.channels.length) return <NoChannels ready={guide.ready} onReady={refresh} onNew={() => handlers.onEdit()} />
-  const note = isFilling ? <p role="status" className="text-xs text-muted-foreground">Finding episodes for your channels…</p> : null
-  return phone ? <OnNow channels={guide.channels} note={note} {...handlers} /> : <Timetable channels={guide.channels} ready={guide.ready} note={note} {...handlers} />
+  const note = isOld ? <ErrorState title="Couldn’t update channels" onRetry={refresh} /> : isFilling ? <p role="status" className="text-xs text-muted-foreground">Finding episodes for your channels…</p> : null
+  return phone ? <OnNow channels={guide.channels} note={note} {...handlers} /> : <Timetable channels={guide.channels} ready={guide.ready} isOld={isOld} note={note} {...handlers} />
 }
 
 function useChannelActions() {
@@ -45,7 +45,7 @@ function useChannelActions() {
   return { keep, swap }
 }
 
-function Timetable({ channels, ready, note, onWatch, onEdit, onOpenMedia }: Handlers & { channels: Channel[]; ready: boolean; note: ReactNode }) {
+function Timetable({ channels, ready, isOld, note, onWatch, onEdit, onOpenMedia }: Handlers & { channels: Channel[]; ready: boolean; isOld: boolean; note: ReactNode }) {
   const now = useNow(10)
   const { keep, swap } = useChannelActions(), { safe, picture } = useSafeProgramme()
   const [chosen, setChosen] = useState<{ channel: string; item: number } | null>(null)
@@ -107,7 +107,7 @@ function Timetable({ channels, ready, note, onWatch, onEdit, onOpenMedia }: Hand
         </div>
       </> : <>
         <h1 className="mt-3 text-[clamp(2rem,3.6vw,3.6rem)] leading-[1.06] font-semibold tracking-tight">Nothing on yet</h1>
-        <p className="mt-4 max-w-[520px] text-[15px] leading-6 text-foreground/80">{channel.pending ? 'Wadi is still finding episodes for this channel.' : 'None of your addons has episodes for what is on this channel.'}</p>
+        {isOld ? null : <p className="mt-4 max-w-[520px] text-[15px] leading-6 text-foreground/80">{channel.pending ? 'Wadi is still finding episodes for this channel.' : 'None of your addons has episodes for what is on this channel.'}</p>}
       </>}
     </section>
 

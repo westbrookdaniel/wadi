@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Check, X } from 'lucide-react'
-import { useRef } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { metaQuery } from '@/api/queries'
 import { buttons } from '@/features/controller/buttons'
 import type { ContinueWatchingItem, MediaPreview } from '@/api/types'
@@ -12,10 +12,11 @@ import { useContinueActions } from './use-continue-actions'
 
 type OpenMedia = (media: MediaPreview, videoId?: string | null) => void
 
-export function ContinuePanel({ items, onOpen }: { items: ContinueWatchingItem[]; onOpen: OpenMedia }) {
+/** `children` stand in for titles that could not be loaded. */
+export function ContinuePanel({ items, onOpen, children }: { items: ContinueWatchingItem[]; onOpen: OpenMedia; children?: ReactNode }) {
   const change = useContinueActions()
   const list = useRef<HTMLUListElement>(null)
-  if (!items.length) return null
+  if (!items.length && !children) return null
 
   // The pressed button is about to disappear, so keep keyboard focus in the list.
   const act = (index: number, input: Parameters<typeof change>[0]) => {
@@ -27,9 +28,9 @@ export function ContinuePanel({ items, onOpen }: { items: ContinueWatchingItem[]
 
   return <section className="continue-panel" aria-label="Continue Watching">
     <h2 className="text-sm font-medium text-muted-foreground">Continue Watching</h2>
-    <ul ref={list} className="m-0 mt-3 grid list-none content-start gap-2 overflow-y-auto p-0 pr-1">
+    {children ? <div className="mt-3 [&>[data-slot=alert]]:border-0 [&>[data-slot=alert]]:p-0">{children}</div> : <ul ref={list} className="m-0 mt-3 grid list-none content-start gap-2 overflow-y-auto p-0 pr-1">
       {items.map((item, index) => <ContinueItem key={`${item.media_type}:${item.media_id}:${item.video_id}`} item={item} onOpen={onOpen} onAction={(action, name) => act(index, { item, action, name })} />)}
-    </ul>
+    </ul>}
   </section>
 }
 
