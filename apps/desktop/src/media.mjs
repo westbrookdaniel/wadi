@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { createSource, forwardedHeaders, httpReason } from './source.mjs';
-import { converterArgs, createPlan, describeAudio, describeSubtitles, firstTimestamp, startsCleanly } from './plan.mjs';
+import { converterArgs, createPlan, describeAudio, describeSubtitles, firstTimestamp, needsFirstFrame, startsCleanly } from './plan.mjs';
 const execute = promisify(execFile);
 const sourceSchema = z.object({ url: z.url().refine(value => { const u=new URL(value); return ['http:','https:'].includes(u.protocol) && !u.username && !u.password; }), headers: z.record(z.string().regex(/^[A-Za-z0-9-]+$/), z.string().max(4096).refine(v=>!/[\r\n]/.test(v))).default({}) });
 const inputSchema = sourceSchema.extend({
@@ -29,9 +29,7 @@ function playlistStatus(detail) {
   const status = detail.match(/(?:HTTP(?: error)?|Server returned)\s*([45](?:\d|x){2})/i)?.[1];
   return status && (Number(status) || status);
 }
-// The Linux build carries its own C library, which crashes on the system's character set modules. Every
-// MPEG-TS file and live channel asks for one to read its name, and does without when there are none.
-const TOOLS = { windowsHide: true, ...(process.platform === 'linux' ? { env: { ...process.env, GCONV_PATH: '/nonexistent' } } : {}) };
+const TOOLS = { windowsHide: true };
 const FAILURES = {
   conversionOff: 'This stream needs audio or video conversion. Enable conversion in device settings or choose another stream.',
   disk: 'This computer has run out of disk space for playback.',
@@ -68,6 +66,13 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
   const secret = randomBytes(32).toString('base64url');
   const producerSecret = randomBytes(32).toString('base64url');
   const jobs = new Map(), resources = new Map(), probeCache = new Map(), inputs = new Map();
+  /** Newer FFmpeg refuses parts of a playlist by their names, and hosts call theirs anything. A system FFmpeg may not know the option. */
+  let anyPartName = null;
+  const learnPartNames = async () => {
+    if (anyPartName) return;
+    const { stdout } = await execute(ffprobe, ['-hide_banner', '-h', 'demuxer=hls'], TOOLS).catch(() => ({ stdout: '' }));
+    anyPartName = stdout.includes('-extension_picky') ? ['-extension_picky', '0'] : [];
+  };
   /** Videos that Chromium cannot pick up partway through unless they are converted. */
   const uncopyable = new Set();
   let closed = false, hardwareFailed = false;
@@ -214,19 +219,32 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
   const inputUrl = id => `http://${address}/${producerSecret}/${id}/input`;
   const networkArgs = (input, source) => ['-protocol_whitelist',PROTOCOLS,
     // Newer FFmpeg does not look inside a file for a playlist that its name and type do not mention.
-    ...(source?.playlist === 'hls' ? ['-f','hls'] : []),
+    ...(source?.playlist === 'hls' ? ['-f','hls',...(anyPartName ?? [])] : []),
     // Everything else is read through this service, which has its own shorter limits.
     ...(source?.playlist ? ['-rw_timeout','15000000'] : []),
     ...(source?.playlist && forwardedHeaders(input.headers).length ? ['-headers',forwardedHeaders(input.headers).map(([k,v])=>`${k}: ${v}\r\n`).join('')] : [])];
 
+  const inspectWith = (input, source, wanted, address, signal) => execute(ffprobe,[...networkArgs(input, source),'-v','error',...wanted,'-of','json',address],{...TOOLS,signal,timeout:probeTimeout,maxBuffer:2*1024*1024});
+  /** Plans a conversion again once the first frame has told what the file did not. A copied picture carries its own colours. */
+  const planColours = async (data, plan, input, source, signal) => {
+    if (plan.copyVideo || plan.mode === 'direct' || !needsFirstFrame(plan)) return plan;
+    // It is only a better guess, so playback goes on without it.
+    const { stdout } = await inspectWith(input,source,['-select_streams',String(plan.video.index),'-read_intervals','%+#1','-show_frames'],source.playlist?input.url:inputUrl(input.id),signal).catch(() => ({ stdout: '{}' }));
+    const frame = JSON.parse(stdout).frames?.[0] ?? {};
+    for (const name of ['color_space', 'color_primaries', 'color_transfer']) plan.video[name] ??= frame[name];
+    plan.video.side_data_list = [...plan.video.side_data_list ?? [], ...frame.side_data_list ?? []];
+    plan.video.firstFrame = true;
+    // Reading the frame may have changed what the source says about seeking, so keep what the first plan knew.
+    return createPlan(data, input, plan);
+  };
   const probe = async (input, source, key, signal) => {
     if(probeCache.has(key)){const {data,...facts}=probeCache.get(key);Object.assign(source,facts);return data;}
     try {
-      const inspect = address => execute(ffprobe,[...networkArgs(input, source),'-v','error','-show_streams','-show_format','-of','json',address],{...TOOLS,signal,timeout:probeTimeout,maxBuffer:2*1024*1024});
+      const inspect = address => inspectWith(input,source,['-show_streams','-show_format'],address,signal);
       let result;
       try { result = await inspect(inputUrl(input.id)); }
       // FFmpeg opens a playlist by its own address, so that its headers go to the provider.
-      catch (error) { if (!source.playlist || signal.aborted) throw error; result = await inspect(input.url); }
+      catch (error) { if (!source.playlist || signal.aborted) throw error; await learnPartNames(); result = await inspect(input.url); }
       const data=JSON.parse(result.stdout);
       if (!data.streams?.some(stream => ['video','audio'].includes(stream.codec_type))) throw new Error('No media streams');
       if (!source.playlist) await source.checkRanges(signal);
@@ -280,7 +298,10 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
         // Some files cannot be copied as they are, such as H.264 in an AVI, but still convert.
         if (plan.copyVideo && (!produced || job.begin === null)) {
           if (!input.conversionEnabled) { fail(job, FAILURES.conversionOff); return; }
-          job.plan = createPlan(job.data, { ...input, forceVideo: true }, plan); convert(job, encoder); return;
+          const converted = { ...input, forceVideo: true };
+          const next = await planColours(job.data, createPlan(job.data, converted, plan), converted, job.source, job.abort.signal);
+          if (job.failure || job.process !== child || !jobs.has(job.id)) return;
+          job.plan = next; convert(job, encoder); return;
         }
         fail(job, FAILURES.converter, true); return;
       }
@@ -307,6 +328,7 @@ export async function createMediaService({ directory, binaries, probeTimeout = 3
       if(uncopyable.has(key)&&input.conversionEnabled)input={...input,forceVideo:true};
       plan=createPlan(data,input,source);
       if (!input.conversionEnabled && plan.needsConversion) throw new Error(FAILURES.conversionOff);
+      plan=await planColours(data,plan,input,source,signal); cancelled();
       for(const job of jobs.values())await stop(job);
       await mkdir(path,{recursive:true}).catch(error=>{throw new Error(outOfSpace(error)?FAILURES.disk:FAILURES.start);});
       if(signal.aborted||closed)await rm(path,{recursive:true,force:true});

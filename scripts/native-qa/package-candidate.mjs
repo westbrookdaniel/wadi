@@ -13,7 +13,7 @@ await cp(join(root, 'app/node_modules/zod'), join(root, 'node_modules/zod'), { r
 await writeFile(join(root, 'package.json'), JSON.stringify(manifest, null, 2));
 const production = JSON.parse(await readFile('apps/desktop/package.json'));
 const configuration = {
-  appId: 'com.wadi.nativeqa', productName: 'Wadi', electronVersion: '41.10.7',
+  appId: 'com.wadi.nativeqa', productName: 'Wadi', electronVersion: production.devDependencies.electron,
   // Prevent builder's conventional ./app autodetection from skipping the
   // wrapper entry; ./app here contains the unchanged production modules.
   directories: { app: root, output: resolve('apps/desktop/native-qa-release') },
