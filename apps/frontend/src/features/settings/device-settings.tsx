@@ -72,12 +72,13 @@ function StartFullscreen({ desktop }: { desktop: DesktopBridge }) {
 }
 
 function Updates({ desktop }: { desktop: DesktopBridge }) {
-  const { state, busy, checked, run } = useDesktopUpdate(), [version, setVersion] = useState('')
+  const { state, busy, offer, check } = useDesktopUpdate(), [version, setVersion] = useState('')
   useEffect(() => { let active = true; void desktop.appVersion().then(value => { if (active) setVersion(value) }).catch(() => {}); return () => { active = false } }, [desktop])
-  const available = state.kind === 'available'
-  const action = available ? 'Download' : checked || state.kind === 'error' ? 'Check again' : 'Check for updates'
+  const downloading = state.kind === 'downloading'
+  const text = offer ? `Version ${offer.version}` : state.kind === 'checking' ? 'Checking…' : state.kind === 'idle' && state.current ? 'Up to date' : null
   return <SettingRow id="updates" label={version ? `Wadi ${version}` : undefined} error={state.kind === 'error' ? state.message : null}
-    help={<span role="status">{available ? `Version ${state.version} is out. Install it over your existing app.` : state.kind === 'checking' || busy ? 'Checking…' : checked ? 'Up to date' : 'Wadi also looks by itself every few hours.'}</span>}>
-    <ActionButton aria-label={action} disabled={busy || state.kind === 'checking'} onClick={() => void run(available ? 'download' : 'check')}>{action}</ActionButton>
+    help={downloading ? <div role="progressbar" aria-label="Downloading update" aria-valuemin={0} aria-valuemax={100} aria-valuenow={state.percent} className="mt-2.5 h-1 max-w-60 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-[width] duration-300 motion-reduce:transition-none" style={{ width: `${state.percent}%` }} /></div>
+      : <span role="status">{text}</span>}>
+    {downloading ? null : <ActionButton aria-label={offer?.label ?? 'Check for updates'} disabled={busy || state.kind === 'checking'} onClick={offer?.accept ?? check}>{offer?.label ?? 'Check for updates'}</ActionButton>}
   </SettingRow>
 }

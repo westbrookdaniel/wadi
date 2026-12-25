@@ -10,6 +10,7 @@ import { createApiRequests } from './api-requests.mjs';
 import { createMediaService } from './media.mjs';
 import { lookSchema, openDesktopSettings } from './desktop-settings.mjs';
 import { createUpdates } from './updates.mjs';
+import { chooseInstaller } from './installers.mjs';
 import { assertTrustedMainFrame, registerCopyStreamLink } from './clipboard.mjs';
 import { openPlayerLink } from './player-link.mjs';
 import { claimSingleInstance } from './single-instance.mjs';
@@ -114,7 +115,7 @@ async function signIn() {
 async function startDesktop() {
 if (process.platform === 'darwin') {
   app.dock?.setIcon(join(here, '../resources/icon-mac.png'));
-  Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Wadi', submenu: [{ role: 'about' }, { label: 'Check for Updates…', click: () => void updates?.check(true) }, { label: 'Settings…', accelerator: 'Command+,', click: () => { window?.show(); window?.focus(); window?.webContents.send('open-settings'); } }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }, { role: 'editMenu' }, { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, ...sizeItems(), { type: 'separator' }, { role: 'togglefullscreen' }, fullscreenPreference()] }, { role: 'windowMenu' }]));
+  Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Wadi', submenu: [{ role: 'about' }, { label: 'Check for Updates…', click: () => void updates?.checkFromMenu() }, { label: 'Settings…', accelerator: 'Command+,', click: () => { window?.show(); window?.focus(); window?.webContents.send('open-settings'); } }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }] }, { role: 'editMenu' }, { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, ...sizeItems(), { type: 'separator' }, { role: 'togglefullscreen' }, fullscreenPreference()] }, { role: 'windowMenu' }]));
 }
 
 try { if (safeStorage.isEncryptionAvailable()) token = safeStorage.decryptString(await readFile(tokenFile())); } catch { /* First launch or unavailable keyring. */ }
@@ -148,8 +149,9 @@ for (const [name, handler] of Object.entries({
     return desktopSettings.save(look);
   },
   'update-state': () => updates?.state() ?? { kind: 'idle' },
-  'update-check': () => updates.check(true),
+  'update-check': () => updates.check({ asked: true }),
   'update-download': () => updates.download(),
+  'update-restart': () => updates.restart(),
   session: () => Boolean(token),
   'sign-in': signIn,
   api: (path, options) => {
@@ -160,7 +162,10 @@ for (const [name, handler] of Object.entries({
   media: (action, payload) => media.command(action, payload),
   external: openExternal,
 })) ipcMain.handle(name, (event, ...args) => { trusted(event); return handler(...args); });
-window = new BrowserWindow({ fullscreen: instance.fullscreen() || desktopSettings.values.startFullscreen, icon: join(here, '../resources/icon.png'), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 }, width: 1440, height: 900, minWidth: 760, minHeight: 520, backgroundColor: desktopSettings.values.background, autoHideMenuBar:true, webPreferences: { zoomFactor: desktopSettings.values.size / 100, backgroundThrottling:false, preload: join(here,'preload.cjs'), nodeIntegration:false, contextIsolation:true, sandbox:true } });
+// After an update, once, the page and window that it interrupted.
+const { reopen } = desktopSettings.values;
+if (reopen) await desktopSettings.save({ reopen: undefined }).catch(() => {});
+window = new BrowserWindow({ fullscreen: instance.fullscreen() || reopen?.fullscreen || desktopSettings.values.startFullscreen, icon: join(here, '../resources/icon.png'), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 }, width: 1440, height: 900, minWidth: 760, minHeight: 520, backgroundColor: desktopSettings.values.background, autoHideMenuBar:true, webPreferences: { zoomFactor: desktopSettings.values.size / 100, backgroundThrottling:false, preload: join(here,'preload.cjs'), nodeIntegration:false, contextIsolation:true, sandbox:true } });
 instance.opened(window);
 window.webContents.on('will-navigate', (event, url) => { if (!url.startsWith('wadi://app/')) event.preventDefault(); });
 window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -175,20 +180,37 @@ window.webContents.on('render-process-gone', (_event, { reason }) => {
   if (crashes.length <= 3) window.webContents.reload();
   else dialog.showErrorBox('Wadi keeps closing unexpectedly', 'Restart Wadi. If it happens again, choose another source for this video.');
 });
-await window.loadURL('wadi://app/');
+let playing = false;
+window.webContents.on('media-started-playing', () => { playing = true; });
+for (const name of ['media-paused', 'did-navigate', 'render-process-gone']) window.webContents.on(name, () => { playing = false; });
+await window.loadURL(`wadi://app${reopen?.path ?? '/'}`);
+let place;
+const updateAttempts = version => desktopSettings.values.updateAttempts?.version === version ? desktopSettings.values.updateAttempts.count : 0;
 updates = createUpdates({
-  repository: config.releaseRepository || 'westbrookdaniel/wadi', currentVersion: app.getVersion(),
-  platform: process.platform, arch: process.arch, enabled: app.isPackaged,
-  openDownload: url => shell.openExternal(url),
+  repository: config.releaseRepository, currentVersion: app.getVersion(), enabled: app.isPackaged, home: app.getPath('home'),
+  installer: chooseInstaller({ platform: process.platform, arch: process.arch, execPath: process.execPath, resources: process.resourcesPath, env: process.env, folder: join(app.getPath('userData'), 'update'), currentVersion: app.getVersion(), system: process.getSystemVersion() }),
+  async loadUpdater() {
+    const { autoUpdater } = (await import('electron-updater')).default, [owner, repo] = config.releaseRepository.split('/');
+    // Only the update test has a feed of its own, on this computer.
+    autoUpdater.setFeedURL(config.updateFeed ? { provider: 'generic', url: config.updateFeed } : { provider: 'github', owner, repo });
+    return autoUpdater;
+  },
+  attempts: updateAttempts,
+  remember: (version, reopening) => desktopSettings.save({ updateAttempts: { version, count: updateAttempts(version) + 1 }, ...(reopening ? { reopen: place } : {}) }),
+  playing: () => !window.isDestroyed() && (playing || window.webContents.isCurrentlyAudible()),
   notify: state => { if (!window?.isDestroyed()) window.webContents.send('update-state', state); },
-  feedback: message => dialog.showMessageBox(window, { type: 'info', title: 'Wadi updates', message, buttons: ['OK'] }),
+  tell: async (message, action) => (await dialog.showMessageBox(window, { type: 'info', message, buttons: action ? [action, 'Later'] : ['OK'], cancelId: action ? 1 : 0, noLink: true })).response === 0,
+  openDownload: url => shell.openExternal(url),
+  quit() { place = { path: new URL(window.webContents.getURL()).pathname, fullscreen: window.isFullScreen() }; app.quit(); },
+  reopen: () => instance.reopen(),
 });
-if (process.platform !== 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Wadi', submenu: [{ label: 'Check for Updates…', click: () => void updates.check(true) }, { type: 'separator' }, { role: 'quit' }] }, { role: 'editMenu' }, { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, ...sizeItems(), { type: 'separator' }, { role: 'togglefullscreen' }, fullscreenPreference()] }]));
+app.on('before-quit', () => updates.quitting());
+if (process.platform !== 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Wadi', submenu: [{ label: 'Check for Updates…', click: () => void updates.checkFromMenu() }, { type: 'separator' }, { role: 'quit' }] }, { role: 'editMenu' }, { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, ...sizeItems(), { type: 'separator' }, { role: 'togglefullscreen' }, fullscreenPreference()] }]));
 app.on('window-all-closed', () => app.quit());
 let quitting = false;
 app.on('before-quit', event => { if (quitting) return; event.preventDefault(); updates?.dispose(); quitting = true; instance.quitting(); authServer?.close(); 
   // Whatever will not stop in time is left behind: until this copy has gone, no other can open.
-  void Promise.race([Promise.allSettled([apiRequests.dispose(), media.close()]), new Promise(done => setTimeout(done, 5000))]).finally(() => app.exit(0));
+  void Promise.race([Promise.allSettled([apiRequests.dispose(), media.close()]), new Promise(done => setTimeout(done, 5000))]).then(() => updates?.finish()).finally(() => app.exit(0));
 });
 
 }

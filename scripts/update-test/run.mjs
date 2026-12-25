@@ -1,0 +1,145 @@
+// Installs one version of Wadi, publishes the next on this computer and lets the app update itself.
+// node scripts/update-test/run.mjs mac|windows|windows-everyone|appimage|deb [--hidden] [--keep]
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createReadStream, existsSync } from 'node:fs';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
+import { releaseFiles } from '../../apps/desktop/src/release-files.mjs';
+
+const kind = process.argv[2], hidden = process.argv.includes('--hidden'), FEED = 47811, CONTROL = 47812, OLD = '9.0.0', NEW = '9.0.1', NAME = 'Wadi Update Test';
+const work = await realpath(await mkdtemp(join(tmpdir(), 'wadi-update-test-'))), desktop = resolve('apps/desktop');
+const file = version => join(work, 'release', version, releaseFiles(version)[{ mac: 'mac', windows: 'windows', 'windows-everyone': 'windows', appimage: 'appimage', deb: 'deb' }[kind]]);
+const pause = ms => new Promise(done => setTimeout(done, ms));
+const hash = async path => createHash('sha512').update(await readFile(path)).digest('base64');
+const run = (program, args, options) => execFileSync(program, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...options });
+async function until(what, attempt, seconds = 60) {
+  let last;
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await pause(250)) { try { last = await attempt(); if (last) return last; } catch (error) { last = error; } }
+  throw new Error(`Waited ${seconds} s for ${what}. Last: ${last?.message ?? JSON.stringify(last)}`);
+}
+
+/** How to install, start and inspect Wadi on each system. `folder` is where it goes. */
+const folder = join(work, 'Installed Here');
+const windowsFolder = kind === 'windows-everyone' ? join(process.env.ProgramFiles ?? '', NAME) : folder;
+const systems = {
+  mac: {
+    exe: join(folder, `${NAME}.app/Contents/MacOS/${NAME}`),
+    install: async () => { await rm(folder, { recursive: true, force: true }); await mkdir(folder); run('ditto', ['-x', '-k', file(OLD), folder]); },
+    version: () => run('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', join(folder, `${NAME}.app/Contents/Info.plist`)]).trim(),
+    onQuit: true,
+  },
+  windows: {
+    exe: join(windowsFolder, `${NAME}.exe`),
+    // NSIS wants its folder last and without quotes.
+    install: () => run(file(OLD), ['/S', kind === 'windows-everyone' ? '/allusers' : '/currentuser', `/D=${windowsFolder}`], { windowsVerbatimArguments: true }),
+    version: () => run('powershell', ['-NoProfile', '-Command', `(Get-Item '${join(windowsFolder, `${NAME}.exe`)}').VersionInfo.ProductVersion`]).trim().split('.').slice(0, 3).join('.'),
+    uninstall: () => run(join(windowsFolder, `Uninstall ${NAME}.exe`), ['/S', kind === 'windows-everyone' ? '/allusers' : '/currentuser']),
+    // The runner's user may write anywhere, so a copy for everyone installs on quit there too.
+    onQuit: true,
+  },
+  appimage: {
+    // Not the name of the release file, because people rename it.
+    exe: join(folder, 'My Wadi.AppImage'),
+    install: async () => { await rm(folder, { recursive: true, force: true }); await mkdir(folder); await copyFile(file(OLD), join(folder, 'My Wadi.AppImage')); await chmod(join(folder, 'My Wadi.AppImage'), 0o755); },
+    version: async () => { const now = await hash(join(folder, 'My Wadi.AppImage')); for (const version of [OLD, NEW]) if (await hash(file(version)) === now) return version; return 'neither'; },
+    onQuit: true,
+  },
+  deb: {
+    exe: `/opt/${NAME}/wadi`,
+    install: () => run('sudo', ['dpkg', '-i', file(OLD)]),
+    version: () => run('dpkg-query', ['-W', '-f=${Version}', 'wadi']).trim(),
+    uninstall: () => run('sudo', ['dpkg', '-r', 'wadi']),
+    onQuit: false,
+  },
+};
+const system = systems[kind === 'windows-everyone' ? 'windows' : kind];
+assert.ok(system, 'Say which kind of install to test');
+
+/** The releases. `change` edits the list of files that the app reads. */
+let change = text => text;
+const feed = createServer(async (request, response) => {
+  const path = join(work, 'release', NEW, basename(new URL(request.url, 'http://feed').pathname));
+  if (!existsSync(path)) { response.writeHead(404); response.end(); return; }
+  if (path.endsWith('.yml')) { response.end(change(await readFile(path, 'utf8'))); return; }
+  response.setHeader('Content-Length', (await stat(path)).size); createReadStream(path).pipe(response);
+}).listen(FEED, '127.0.0.1');
+
+const pids = new Set();
+const ask = async command => { const response = await fetch(`http://127.0.0.1:${CONTROL}/${command}`, { signal: AbortSignal.timeout(20000) }); const text = await response.text(); if (!response.ok) throw new Error(text); return JSON.parse(text); };
+const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const open = () => spawn(system.exe, [], { detached: true, stdio: 'ignore' }).unref();
+const running = async () => { const status = await until('Wadi to open', () => ask('status')); pids.add(status.pid); return status; };
+const start = async () => { open(); return running(); };
+const gone = pid => until('Wadi to close', () => !alive(pid));
+const quit = async ({ pid }) => { await ask('quit'); await gone(pid); };
+const ready = async () => { await ask('check'); return until('the update to be ready', async () => { const { update } = await ask('status'); if (update.kind === 'error') throw new Error(update.message); return update.kind === 'ready' && update; }, 120); };
+/** Attempts at the same version are counted, and every part here tries that one again. */
+const forget = () => rm(join(work, 'data/Wadi/desktop-settings.json'), { force: true });
+
+const parts = {
+  async 'the button installs it and opens Wadi where it was, still signed in'() {
+    await quit((await start(), await ask('sign-in'), await ask('status')));
+    let status = await start();
+    assert.equal(status.version, OLD); assert.equal(status.signedIn, true); assert.equal(status.userData, join(work, 'data', 'Wadi'));
+    await ask('settings'); const { path } = await until('the settings', async () => { const next = await ask('status'); return next.path !== '/' && next; });
+    assert.equal((await ready()).version, NEW);
+    assert.equal(await system.version(), OLD, 'nothing changes while Wadi is open');
+    await ask('restart').catch(() => {}); await gone(status.pid);
+    const next = await running();
+    assert.deepEqual([next.version, next.signedIn, next.exe, next.path], [NEW, true, status.exe, path]);
+    assert.equal(await system.version(), NEW);
+    await ask('check'); assert.deepEqual((await ask('status')).update, { kind: 'idle', current: true });
+    await quit(next); await pause(2000); assert.equal(await system.version(), NEW);
+  },
+  async 'a quit installs it and leaves Wadi closed'() {
+    const status = await start(); await ready();
+    const from = Date.now(); await quit(status); console.log(`  closed in ${Date.now() - from} ms`);
+    if (system.onQuit) await until('the new version', async () => await system.version() === NEW);
+    await pause(4000); assert.equal(await system.version(), system.onQuit ? NEW : OLD);
+    await assert.rejects(ask('status'), 'Wadi stays closed');
+    await quit(await start());
+  },
+  async 'opening Wadi at once after quitting leaves one that works'() {
+    const status = await start(); await ready(); await quit(status); open();
+    const next = await running(); await pause(15000);
+    assert.equal((await ask('status')).pid, next.pid, 'it was not closed again'); assert.equal(await system.version(), next.version);
+    console.log(`  it opened ${next.version}`); await quit(next);
+  },
+  async 'a file with another hash is refused'() {
+    change = text => text.replaceAll(/sha512: .{10}/g, 'sha512: AAAAAAAAAA');
+    const status = await start(); await assert.rejects(ready(), /Could not download/); await quit(status);
+    await pause(2000); assert.equal(await system.version(), OLD);
+  },
+  async 'an older version is not an update'() {
+    change = text => text.replaceAll(NEW, '8.9.9');
+    const status = await start(); await ask('check'); assert.deepEqual((await ask('status')).update, { kind: 'idle', current: true }); await quit(status);
+    assert.equal(await system.version(), OLD);
+  },
+};
+
+try {
+  await mkdir(join(work, 'entry')); await writeFile(join(work, 'entry/work.json'), JSON.stringify({ work, control: CONTROL, hidden }));
+  const pnpm = (args, env) => run('pnpm', args, { cwd: desktop, shell: process.platform === 'win32', env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] });
+  // Nothing answers there, so the app is on its own.
+  pnpm(['build'], { WADI_WEB_ORIGIN: 'https://127.0.0.1:9', WADI_UPDATE_FEED: `http://127.0.0.1:${FEED}/` });
+  const target = { mac: ['--mac', 'zip', '--arm64'], appimage: ['--linux', 'AppImage', '--x64'], deb: ['--linux', 'deb', '--x64'] }[kind] ?? ['--win', 'nsis', '--x64'];
+  for (const version of [OLD, NEW]) {
+    pnpm(['exec', 'electron-builder', '--config', '../../scripts/update-test/builder.cjs', ...target, '--publish', 'never'], { WADI_UPDATE_TEST_WORK: work, WADI_UPDATE_TEST_VERSION: version, ...(hidden ? { WADI_UPDATE_TEST_HIDDEN: '1' } : {}) });
+    console.log(`built ${version}`);
+  }
+  for (const [name, part] of Object.entries(parts)) {
+    change = text => text; await forget(); await system.install(); assert.equal(await system.version(), OLD);
+    const from = Date.now(); await part(); console.log(`ok   ${name} (${((Date.now() - from) / 1000).toFixed(1)} s)`);
+  }
+} finally {
+  for (const pid of pids) if (alive(pid)) process.kill(pid);
+  feed.closeAllConnections(); feed.close();
+  try { system.uninstall?.(); } catch { /* It may not have been installed. */ }
+  if (process.argv.includes('--keep')) console.log(work); else await rm(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  // The next build must not carry this test's feed.
+  await rm(join(desktop, 'desktop-config.json'), { force: true });
+}

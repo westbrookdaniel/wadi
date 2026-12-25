@@ -28,7 +28,7 @@ it('applies a restored audio preference before the initial source is ready and r
     return { id: input.id, url: 'http://127.0.0.1/session/index.m3u8', offset: 60, duration: 180, mode: 'audio', hasVideo: true, hasAudio: true, audioTracks: [], selectedAudioTrackId: input.audio }
   })
   window.wadiDesktop = {
-    getStartFullscreen: async () => false, setStartFullscreen: async value => value, onStartFullscreenChanged: () => () => {}, appVersion: async () => '0.1.0', updateState: async () => ({ kind: 'idle' }), checkUpdates: async () => ({ kind: 'idle' }), downloadUpdate: async () => {}, onUpdate: () => () => {},
+    getStartFullscreen: async () => false, setStartFullscreen: async value => value, onStartFullscreenChanged: () => () => {}, appVersion: async () => '0.1.0', updateState: async () => ({ kind: 'idle' }), checkUpdates: async () => ({ kind: 'idle' }), downloadUpdate: async () => {}, restartToUpdate: async () => {}, onUpdate: () => () => {},
     media, onOpenSettings: () => () => {}, openPage: async () => {}, session: async () => true,
     signIn: async () => true, request: async () => ({ status: 200, body: null }), openExternal: async () => {},
   }
@@ -61,7 +61,7 @@ it('keeps the conversion session on pause, resume, buffered seek and speed chang
     return { id: input.id, url: 'http://127.0.0.1/session/index.m3u8', offset: input.position, duration: 180, mode: 'audio', hasVideo: true, hasAudio: true, audioTracks: [], selectedAudioTrackId: input.audio }
   })
   window.wadiDesktop = {
-    getStartFullscreen: async () => false, setStartFullscreen: async value => value, onStartFullscreenChanged: () => () => {}, appVersion: async () => '0.1.0', updateState: async () => ({ kind: 'idle' }), checkUpdates: async () => ({ kind: 'idle' }), downloadUpdate: async () => {}, onUpdate: () => () => {},
+    getStartFullscreen: async () => false, setStartFullscreen: async value => value, onStartFullscreenChanged: () => () => {}, appVersion: async () => '0.1.0', updateState: async () => ({ kind: 'idle' }), checkUpdates: async () => ({ kind: 'idle' }), downloadUpdate: async () => {}, restartToUpdate: async () => {}, onUpdate: () => () => {},
     media, onOpenSettings: () => () => {}, openPage: async () => {}, session: async () => true,
     signIn: async () => true, request: async () => ({ status: 200, body: null }), openExternal: async () => {},
   }
@@ -127,7 +127,7 @@ it('honors pause, resume and a newer seek while an earlier conversion is still l
     request.resolve({ id: request.id, url: 'http://127.0.0.1/session/index.m3u8', offset: request.position, duration: 180, mode: 'audio', hasVideo: true, hasAudio: true, audioTracks: [], selectedAudioTrackId: null })
   }
   window.wadiDesktop = {
-    getStartFullscreen: async () => false, setStartFullscreen: async value => value, onStartFullscreenChanged: () => () => {}, appVersion: async () => '0.1.0', updateState: async () => ({ kind: 'idle' }), checkUpdates: async () => ({ kind: 'idle' }), downloadUpdate: async () => {}, onUpdate: () => () => {},
+    getStartFullscreen: async () => false, setStartFullscreen: async value => value, onStartFullscreenChanged: () => () => {}, appVersion: async () => '0.1.0', updateState: async () => ({ kind: 'idle' }), checkUpdates: async () => ({ kind: 'idle' }), downloadUpdate: async () => {}, restartToUpdate: async () => {}, onUpdate: () => () => {},
     media, onOpenSettings: () => () => {}, openPage: async () => {}, session: async () => true,
     signIn: async () => true, request: async () => ({ status: 200, body: null }), openExternal: async () => {},
   }
@@ -176,7 +176,7 @@ it.each([true, false])('desktop placeholder detection enabled=%s', async enabled
     return { id: input.id, url: 'http://127.0.0.1/session/index.m3u8', offset: 60, duration: 8, mode: 'audio', hasVideo: true, hasAudio: true, audioTracks: [], selectedAudioTrackId: input.audio }
   })
   window.wadiDesktop = {
-    getStartFullscreen: async () => false, setStartFullscreen: async value => value, onStartFullscreenChanged: () => () => {}, appVersion: async () => '0.1.0', updateState: async () => ({ kind: 'idle' }), checkUpdates: async () => ({ kind: 'idle' }), downloadUpdate: async () => {}, onUpdate: () => () => {},
+    getStartFullscreen: async () => false, setStartFullscreen: async value => value, onStartFullscreenChanged: () => () => {}, appVersion: async () => '0.1.0', updateState: async () => ({ kind: 'idle' }), checkUpdates: async () => ({ kind: 'idle' }), downloadUpdate: async () => {}, restartToUpdate: async () => {}, onUpdate: () => () => {},
     media, onOpenSettings: () => () => {}, openPage: async () => {}, session: async () => true,
     signIn: async () => true, request: async () => ({ status: 200, body: null }), openExternal: async () => {},
   }
