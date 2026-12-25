@@ -12,8 +12,8 @@ import { createMediaService } from './media.mjs';
 const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 const binaries = join(dirname(fileURLToPath(import.meta.url)), '../assets');
 // Extract ADTS audio from generated MPEG-TS packets for the independent tone
-// measurement. The pinned static FFmpeg 6.1.1 MPEG-TS input demuxer segfaults
-// even on its own generated TS; the app renders these through Hls.js instead.
+// measurement, without trusting FFmpeg to read back what it wrote. The app
+// renders these through Hls.js.
 function audioPayload(ts) {
   const chunks = [];
   let audioPid = null, remaining = 0;

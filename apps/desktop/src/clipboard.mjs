@@ -12,6 +12,7 @@ export function registerCopyStreamLink({ ipcMain, clipboard, trusted }) {
     try { url = new URL(value); } catch { throw new Error('Invalid stream link'); }
     if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password) throw new Error('Unsupported stream link');
     // Preserve the original signed query and escaping rather than serializing URL.
-    clipboard.writeText(value);
+    // Finishes later, and may only then say that it failed.
+    return clipboard.writeText(value);
   });
 }

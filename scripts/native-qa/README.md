@@ -23,13 +23,13 @@ Record all unsupported checks honestly. Official runtime provenance is not packa
 
 ## Production media dependency correction
 
-Production now pins @derhuerst/ffprobe-static@5.3.0. Its registry-integrity-verified installation metadata downloads ffprobe from eugeneware/ffmpeg-static b6.1.1, matching production ffmpeg-static5.3.0. Darwin arm64 ffprobe SHA256: `bb2db6f5d8cef919da12fbf592119a987202a8c060a886f3cab091f9cab90b64`; ffmpeg SHA256: `a90e3db6a3fd35f6074b013f948b1aa45b31c6375489d39e572bea3f18336584`. Both are arm64 and QA has reported strict signature verification passing on these raw binaries. Delivered `production-media` now contains this exact dependency pair; it is not a media override. Pre-copy Mac architecture checks reject mismatches, and finished app architecture checks precede the existing strict signature gates.
+Production pins ffmpeg and ffprobe 8.1.3 from jellyfin-ffmpeg v8.1.3-2 by archive SHA-256 in `apps/desktop/scripts/media-binaries.mjs`. The Darwin arm64 archive is `d898cc819e7c4e9219d6410ddbdaada0838f14bec6ff89e283639915394cb43f`; its ffprobe is `521743b80d71cbbac90ffe18ce356430478d0dc1393c7cd6e92f35457b51bb92` and its ffmpeg `e953803964c1281b3821aedca2fb0e486c61aef107f950d3ffc24f632d994677`, before packaging signs them. Pre-copy Mac architecture checks reject mismatches, and finished app architecture checks precede the existing strict signature gates.
 
 Prior released v0.1.11 shipped an ad-hoc-signed x86_64 ffprobe inside its arm64 package. Its former ffprobe-static3.1.0 arm64-directory input was x86_64 and unsigned. This evidence is retained in the readiness report; do not use that old input, install Rosetta, or re-sign binaries to work around it.
 
 ## Electron runtime acceptance gate
 
-The official Electron41.10.7 Darwin arm64 archive matches upstream SHASUMS256.txt, but physical QA reports its raw development Electron.app fails deep/strict verification with “code has no resources but signature indicates they must be present,” linker ad-hoc signing and no sealed resources. Archive provenance alone does not close the finished-bundle signature gate. Do not launch the raw runtime under the current hold, remove quarantine, re-sign it manually, or weaken release checks.
+The raw development Electron.app of the official Darwin arm64 archive, 45.8.2 as 41.10.7 before it, fails deep/strict verification with “code has no resources but signature indicates they must be present,” linker ad-hoc signing and no sealed resources. Archive provenance alone does not close the finished-bundle signature gate. Do not launch the raw runtime under the current hold, remove quarantine, re-sign it manually, or weaken release checks.
 
 Prefer an exact-candidate Mac artifact built and signed by Wadi's established packaging workflow, whose finished app and media binaries must pass architecture and signature verification. Production packaging uses identity '-' and seals the finished app. A separate QA owner decision is required if accepting the hash-verified development runtime instead. No new runtime launch permission is implied by this source handoff.
 

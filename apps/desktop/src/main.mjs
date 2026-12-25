@@ -13,6 +13,7 @@ import { createUpdates } from './updates.mjs';
 import { assertTrustedMainFrame, registerCopyStreamLink } from './clipboard.mjs';
 import { openPlayerLink } from './player-link.mjs';
 import { askBeforeClosing } from './closing.mjs';
+import { claimSingleInstance } from './single-instance.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const config = JSON.parse(await readFile(join(here, '../desktop-config.json'), 'utf8'));
 const origin = new URL(config.origin).origin;
@@ -23,6 +24,9 @@ if (process.platform === 'linux') {
   app.commandLine.appendSwitch('class', 'wadi');
 }
 if (existsSync(legacyUserData)) app.setPath('userData', legacyUserData);
+// The lock belongs to the folder chosen above. Nothing before this line may write to it or use the network.
+const instance = claimSingleInstance({ app, argv: process.argv, env: process.env });
+if (!instance) app.exit(0); // Ends here and now, because Electron is not ready yet.
 protocol.registerSchemesAsPrivileged([{ scheme: 'wadi', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 const desktopSettings = await openDesktopSettings(join(app.getPath('userData'), 'desktop-settings.json'));
 async function saveStartFullscreen(value) {
@@ -157,7 +161,8 @@ for (const [name, handler] of Object.entries({
   media: (action, payload) => media.command(action, payload),
   external: openExternal,
 })) ipcMain.handle(name, (event, ...args) => { trusted(event); return handler(...args); });
-window = new BrowserWindow({ fullscreen: process.argv.includes('--fullscreen') || desktopSettings.values.startFullscreen, icon: join(here, '../resources/icon.png'), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 }, width: 1440, height: 900, minWidth: 760, minHeight: 520, backgroundColor: desktopSettings.values.background, autoHideMenuBar:true, webPreferences: { zoomFactor: desktopSettings.values.size / 100, backgroundThrottling:false, preload: join(here,'preload.cjs'), nodeIntegration:false, contextIsolation:true, sandbox:true } });
+window = new BrowserWindow({ fullscreen: instance.fullscreen() || desktopSettings.values.startFullscreen, icon: join(here, '../resources/icon.png'), titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 16 }, width: 1440, height: 900, minWidth: 760, minHeight: 520, backgroundColor: desktopSettings.values.background, autoHideMenuBar:true, webPreferences: { zoomFactor: desktopSettings.values.size / 100, backgroundThrottling:false, preload: join(here,'preload.cjs'), nodeIntegration:false, contextIsolation:true, sandbox:true } });
+instance.opened(window);
 window.webContents.on('will-navigate', (event, url) => { if (!url.startsWith('wadi://app/')) event.preventDefault(); });
 window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 // A page that reloads or crashes cannot stop its own playback session.
@@ -175,7 +180,12 @@ let finishing = false;
 askBeforeClosing({
   app, window,
   ask: () => dialog.showMessageBoxSync(window, { type: 'question', buttons: ['Keep editing', 'Discard'], defaultId: 0, cancelId: 0, noLink: true, message: 'Discard your changes?' }) === 1,
-  finish: () => { if (finishing) return; finishing = true; updates?.dispose(); authServer?.close(); void Promise.allSettled([apiRequests.dispose(), media.close()]).finally(() => app.exit(0)); },
+  finish: () => {
+    if (finishing) return;
+    finishing = true; instance.quitting(); updates?.dispose(); authServer?.close();
+    // Whatever will not stop in time is left behind: until this copy has gone, no other can open.
+    void Promise.race([Promise.allSettled([apiRequests.dispose(), media.close()]), new Promise(done => setTimeout(done, 5000))]).finally(() => app.exit(0));
+  },
 });
 let closing = false;
 window.once('close', () => { closing = true; });

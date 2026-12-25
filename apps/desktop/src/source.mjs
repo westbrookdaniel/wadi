@@ -95,10 +95,10 @@ export function createSource({ url, headers }, { video = true, stallMs = STALL_M
         const type = response.headers.get('content-type') ?? '';
         // Unpacked on arrival, so neither its length nor its byte positions match what is sent on.
         const packed = !['', 'identity'].includes(response.headers.get('content-encoding') ?? '');
+        const named = video && response.ok && (/mpegurl|dash\+xml/i.test(type) || /\.(m3u8|mpd)$/i.test(new URL(response.url).pathname));
         const part = /^bytes (\d+)-\d+\/(\d+)/.exec(response.headers.get('content-range') ?? '');
         if (!sent) {
           if (response.ok) {
-            if (video && (/mpegurl|dash\+xml/i.test(type) || /\.(m3u8|mpd)$/i.test(new URL(response.url).pathname))) { drop(response); foundPlaylist(res, 'named'); return; }
             size = part ? Number(part[2]) : response.status === 200 && !packed && Number(response.headers.get('content-length')) || null;
             source.seekable = response.status === 206;
             promisesRanges ||= source.seekable || !packed && /bytes/i.test(response.headers.get('accept-ranges') ?? '');
@@ -115,13 +115,15 @@ export function createSource({ url, headers }, { video = true, stallMs = STALL_M
           drop(response);
           throw new Failure('The provider replaced the video while it was playing.');
         }
-        if (req.method === 'HEAD' || !response.body) { drop(response); res.end(); return; }
+        if (req.method === 'HEAD' || !response.body) { drop(response); if (named) foundPlaylist(res, 'named'); else res.end(); return; }
         for await (const chunk of response.body) {
           clearTimeout(timer);
           if (video && response.ok && first + sent === 0) {
             // Hosts often send a playlist, or a real video, under the wrong type.
             const text = Buffer.from(chunk.subarray(0, 512)).toString('utf8').replace(/^\uFEFF/, '');
             if (PLAYLIST.test(text)) { foundPlaylist(res, text.includes('#EXTM3U') ? 'hls' : 'dash'); return; }
+            // Named as one, but not one that is known here. FFmpeg may still make sense of it.
+            if (named) { foundPlaylist(res, 'named'); return; }
             if (/^text\/html/i.test(type) && /^\s*</.test(text)) throw new Failure('The provider sent a web page instead of a video.');
           }
           tries = 0; source.reconnecting = false;
