@@ -4,8 +4,12 @@ export default {
   output: 'standalone',
   devIndicators: false,
   logging: { incomingRequests: false },
-  // Keeps function names in the stacks that server/log.js writes.
-  experimental: { serverMinification: false },
+  experimental: {
+    // Keeps function names in the stacks that server/log.js writes.
+    serverMinification: false,
+    // Would add to AGENTS.md on every `next dev`, and stop an agent's build to suggest an upgrade. Dependabot does that.
+    agentUpgrade: false,
+  },
   serverExternalPackages: ['@node-rs/argon2', 'express', 'pg', '@modelcontextprotocol/sdk'],
   async headers() { return [{ source: '/:path*', headers: [{ key: 'X-Frame-Options', value: 'DENY' }, { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" }, { key: 'X-Content-Type-Options', value: 'nosniff' }] },
     // Files in public/ are otherwise asked for again on every visit. A changed picture gets a new name. Named one by one,

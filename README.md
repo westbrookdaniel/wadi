@@ -45,7 +45,7 @@ For Linux installation, fullscreen, optional GPU conversion and AirPlay setup, s
 
 ## Run locally
 
-You’ll need **Node.js 24**, **pnpm 10.33.2**, and **Docker Compose** or a PostgreSQL database.
+You’ll need **Node.js 24**, **pnpm 10.34.10**, and **Docker Compose** or a PostgreSQL database.
 
 ```sh
 pnpm install

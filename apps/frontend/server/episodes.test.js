@@ -5,6 +5,7 @@ test('episode dates preserve precision and reject ambiguous or invalid dates', (
   assert.deepEqual(episodeRelease('2026-02-30'), {releasePrecision:'unknown'});
   assert.deepEqual(episodeRelease('2026-09-19T10:00:00'), {releasePrecision:'unknown'});
   assert.equal(episodeRelease('2026-09-19T10:00:00+08:00').released,'2026-09-19T02:00:00.000Z');
+  assert.equal(episodeRelease('2026-09-19T10:00Z').released,'2026-09-19T10:00:00.000Z');
   assert.equal(episodeRelease('2026-09-19').releasePrecision,'date');
 });
 test('deduplicates provider episodes, retains aliases and separates specials', () => {

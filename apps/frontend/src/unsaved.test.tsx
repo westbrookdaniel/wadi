@@ -1,4 +1,4 @@
-import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 
@@ -7,6 +7,7 @@ import { Controller } from '@/features/controller'
 import { useAppStore } from '@/store/app-store'
 import { discardThen } from '@/lib/unsaved'
 import { fakeController } from '@/test/controller'
+import { leaveApp } from '@/test/leave-app'
 
 import { router } from './router'
 import WadiApp from './wadi-app'
@@ -57,7 +58,7 @@ beforeEach(() => {
   request.mockReset().mockImplementation(async (path: string, options) => answer(path, options))
   useAppStore.getState().setToken('session'); useAppStore.getState().setActiveProfileId('robin')
 })
-afterEach(() => { vi.restoreAllMocks(); cleanup(); localStorage.clear(); sessionStorage.clear(); useAppStore.getState().setToken(null) })
+afterEach(() => { vi.restoreAllMocks(); leaveApp(); localStorage.clear(); sessionStorage.clear(); useAppStore.getState().setToken(null) })
 
 it.each<[string, () => unknown, string]>([
   ['its own arrow', () => press('Back to the guide'), '/channels'],

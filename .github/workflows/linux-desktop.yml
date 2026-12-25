@@ -35,13 +35,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
-          version: 10.33.2
-      - uses: actions/setup-node@v4
+          version: 10.34.10
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -58,7 +58,7 @@ jobs:
           tar -czf "$RUNNER_TEMP/web-player-qa.tar.gz" -C "$RUNNER_TEMP/web-player-qa" .
           (cd "$RUNNER_TEMP" && sha256sum web-player-qa.tar.gz > web-player-qa.SHA256SUMS)
       - run: pnpm test:player-smoke web "$RUNNER_TEMP/web-player-qa"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: synthetic-web-qa-${{ github.event.pull_request.head.sha || github.sha }}
@@ -67,7 +67,7 @@ jobs:
           path: |
             ${{ runner.temp }}/web-player-qa.tar.gz
             ${{ runner.temp }}/web-player-qa.SHA256SUMS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: web-player-diagnostics-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
@@ -77,7 +77,7 @@ jobs:
             player-smoke-results/**/*.json
             player-smoke-results/**/*.log
             player-smoke-results/**/*.png
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: web-player-smoke-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
@@ -99,13 +99,13 @@ jobs:
       CSC_FOR_PULL_REQUEST: 'true'
       WADI_WEB_ORIGIN: https://watchwadi.com
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
-          version: 10.33.2
-      - uses: actions/setup-node@v4
+          version: 10.34.10
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -165,7 +165,7 @@ jobs:
         run: |
           (cd apps/desktop/native-qa-release && shasum -a 256 -c SHA256SUMS)
           pnpm test:player-smoke native "$RUNNER_TEMP/native-qa" apps/desktop/native-qa-release/mac-arm64/Wadi.app/Contents/MacOS/Wadi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && runner.os == 'macOS'
         with:
           name: native-player-diagnostics-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
@@ -175,14 +175,14 @@ jobs:
             player-smoke-results/**/*.json
             player-smoke-results/**/*.log
             player-smoke-results/**/*.png
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && runner.os == 'macOS'
         with:
           name: native-player-smoke-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
           if-no-files-found: warn
           path: player-smoke-results/
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: runner.os == 'macOS'
         with:
           name: synthetic-native-qa-${{ github.event.pull_request.head.sha }}
@@ -192,7 +192,7 @@ jobs:
             apps/desktop/native-qa-release/SHA256SUMS
             apps/desktop/native-qa-release/*.zip
             apps/desktop/native-qa-release/fixtures.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: native-candidate-${{ matrix.os }}-${{ github.event.pull_request.head.sha }}
           if-no-files-found: error
@@ -219,11 +219,11 @@ jobs:
     env:
       TEST_DATABASE_URL: postgresql://postgres:local-ci-only@127.0.0.1:5432/wadi_test
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
-          version: 10.33.2
-      - uses: actions/setup-node@v4
+          version: 10.34.10
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -237,11 +237,11 @@ jobs:
     env:
       WADI_WEB_ORIGIN: https://watchwadi.com
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
-          version: 10.33.2
-      - uses: actions/setup-node@v4
+          version: 10.34.10
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -264,7 +264,7 @@ jobs:
           test -x /tmp/wadi-package/opt/Wadi/wadi
           # These find their libraries through links, which packaging could lose.
           for name in ffmpeg ffprobe; do "/tmp/wadi-package/opt/Wadi/resources/media-bin/$name" -version; done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux-desktop
           path: |

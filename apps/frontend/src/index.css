@@ -1,11 +1,14 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
 @import "./features/settings/settings.css";
 @import "./features/controller/controller.css";
 @source "./";
 
 @custom-variant dark (&:is(.dark *));
+/* The states Radix puts on what it draws. */
+@custom-variant data-open { &:where([data-state="open"]), &:where([data-open]:not([data-open="false"])) { @slot; } }
+@custom-variant data-closed { &:where([data-state="closed"]), &:where([data-closed]:not([data-closed="false"])) { @slot; } }
+@custom-variant data-disabled { &:where([data-disabled="true"]), &:where([data-disabled]:not([data-disabled="false"])) { @slot; } }
 
 :root {
   color-scheme: light;

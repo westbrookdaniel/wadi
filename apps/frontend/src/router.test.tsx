@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { leaveApp } from '@/test/leave-app'
 import { DialogManagerProvider } from '@/components/dialogs'
 import { ToastProvider } from '@/components/ui/toast'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -31,7 +32,7 @@ beforeEach(() => {
     : path.startsWith('/api/catalog/') ? Promise.resolve({ responses: [{ addon_id: 'a', response: { metas: [{ id: 'film', type: 'movie', name: 'Synthetic film' }] } }] })
     : new Promise(() => {}))
 })
-afterEach(() => { cleanup(); useAppStore.getState().setToken(null) })
+afterEach(() => { leaveApp(); useAppStore.getState().setToken(null) })
 
 const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TooltipProvider><ToastProvider><DialogManagerProvider><RouterProvider router={router} /></DialogManagerProvider></ToastProvider></TooltipProvider></QueryClientProvider>)
 
@@ -93,13 +94,15 @@ describe('a cold start', () => {
     : new Promise(() => {})) }
   const last = (more = {}) => { const at = Date.now() / 1000 - 600; localStorage.setItem('wadi.last-channel', JSON.stringify({ profile: 'robin', channel: 'c1', item: 7, live: true, at, until: at + 3600, keep: at + 5400, ...more })) }
   const plays = (stream_action: string) => localStorage.setItem('wadi.device.playback.v1', JSON.stringify({ stream_action, external_player_template: '', external_player_preset: 'vlc' }))
+  /** A new router loads the page it starts on. The one here has been in use, so it has to be told. */
+  const open = () => { show(); act(() => void router.load()) }
   /** Opens Wadi at an address, with what an earlier visit left on this device. */
-  const start = async (to: string, prepare = () => last()) => { await act(() => router.navigate({ to })); prepare(); act(() => { new Function(bootScript)() }); show() }
+  const start = async (to: string, prepare = () => last()) => { await act(() => router.navigate({ to })); prepare(); act(() => { new Function(bootScript)() }); open() }
   const at = () => router.state.location.pathname
   const settled = (path: string) => waitFor(() => { expect(router.state.status).toBe('idle'); expect(at()).toBe(path) })
   const watching = async () => { expect(await screen.findByRole('button', { name: 'Open in VLC' })).toBeInTheDocument(); await settled('/channels/watch') }
   beforeEach(() => { sessionStorage.clear(); vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} })); guide(['c1', 'c2']); plays('external') })
-  afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals() })
+  afterEach(() => { leaveApp(); localStorage.clear(); vi.unstubAllGlobals() })
 
   it('goes back to the channel, looks for nothing, and leaves it for good', async () => {
     await start('/home'); await watching()
@@ -137,7 +140,7 @@ describe('a cold start', () => {
     ['turns out to play in Wadi', () => { localStorage.setItem('wadi.device.playback.v1', JSON.stringify({ stream_action: 'external' })); const one = request.getMockImplementation()!; request.mockImplementation((path: string) => path === '/api/settings/playback' ? Promise.resolve({ stream_action: 'internal' }) : one(path)) }],
   ])('opens Home, and plays nothing, when what was remembered %s', async (_, change) => {
     await act(() => router.navigate({ to: '/home' })); last(); act(() => { new Function(bootScript)() }); expect(location.pathname).toBe('/channels/watch')
-    change(); show(); await settled('/home'); expect(screen.queryByTestId('player')).toBeNull()
+    change(); open(); await settled('/home'); expect(screen.queryByTestId('player')).toBeNull()
   })
   it.each([['Robin', '/channels/watch'], ['Ann', '/home']])('asks who is watching first where that is on, and %s goes to %s', async (name, path) => {
     const { items } = answers['/api/profiles'] as { items: object[] }, one = request.getMockImplementation()!

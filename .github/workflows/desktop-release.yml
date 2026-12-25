@@ -26,11 +26,11 @@ jobs:
       WADI_WEB_ORIGIN: ${{ inputs.web_origin || vars.WADI_WEB_ORIGIN }}
       WADI_RELEASE_TAG: ${{ inputs.release_tag }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
-          version: 10.33.2
-      - uses: actions/setup-node@v4
+          version: 10.34.10
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
@@ -62,7 +62,7 @@ jobs:
             codesign --verify --strict --verbose=2 "$app/Contents/Resources/media-bin/ffmpeg"
             codesign --verify --strict --verbose=2 "$app/Contents/Resources/media-bin/ffprobe"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: wadi-${{ matrix.os }}
           if-no-files-found: error
@@ -79,7 +79,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: wadi-*
           merge-multiple: true

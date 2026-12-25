@@ -362,7 +362,8 @@ describe('Subtitles', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Outline colour' }), { target: { value: '#ff0000' } })
     fireEvent.change(screen.getByRole('textbox', { name: 'Background colour' }), { target: { value: 'nonsense' } })
     const expected = captionStyle({ ...initialLocalPlaybackState, subtitleSize: 0.9, subtitleOutlineWidth: 3, subtitleOutlineColor: '#ff0000', subtitleFontFamily: 'serif' })
-    expect(screen.getByRole('img', { name: 'Subtitle preview' }).querySelector('p')!.style.textShadow).toBe(expected.textShadow)
+    const preview = screen.getByRole('img', { name: 'Subtitle preview' }).querySelector('p')!
+    expect(preview.style.textShadow).toBe(Object.assign(document.createElement('p').style, { textShadow: expected.textShadow }).textShadow); expect(preview.style.textShadow).not.toBe('')
     await waitFor(() => expect(app.api.state.styles).toMatchObject({ 'qa-profile': { subtitle_outline_width: 3, subtitle_outline_color: '#ff0000', subtitle_background_color: '#000000' } }))
     expect(JSON.parse(localStorage.getItem('wadi.device.player.v1')!)).toMatchObject({ playback_speed: 1.5 })
   })

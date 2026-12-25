@@ -1,6 +1,6 @@
 # Development and deployment
 
-Use Node 24 and pnpm 10.33.2. Create a Postgres database and set `DATABASE_URL` in the shell for the schema command. Copy `apps/frontend/.env.example` to `apps/frontend/.env.local` for Next.js development.
+Use Node 24 and pnpm 10.34.10. Create a Postgres database and set `DATABASE_URL` in the shell for the schema command. Copy `apps/frontend/.env.example` to `apps/frontend/.env.local` for Next.js development.
 
 ```sh
 pnpm install
@@ -268,7 +268,7 @@ Settings → Appearance is kept per device, in `wadi.device`.
 
 ## Clean-environment verification
 
-Use **Node 24**, **pnpm 10.33.2** (check `pnpm --version`, since some environments provide a different fallback), and a disposable **Postgres 17+** database owned by a user allowed to create/drop schemas. Tests need no email provider or production credentials:
+Use **Node 24**, **pnpm 10.34.10** (check `pnpm --version`, since some environments provide a different fallback), and a disposable **Postgres 17+** database owned by a user allowed to create/drop schemas. Tests need no email provider or production credentials:
 
 ```sh
 pnpm install --frozen-lockfile

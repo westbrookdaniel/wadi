@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { vi } from 'vitest'
 import { createSettingsApi } from '../../../../scripts/browser-qa/settings-api.mjs'
 import { ApiError } from '@/api/client'
@@ -8,6 +8,7 @@ import { useAutoPlayback } from '@/store/auto-playback'
 import { useDeviceStore } from '@/store/device-store'
 import { router } from '@/router'
 import WadiApp from '@/wadi-app'
+import { leaveApp } from './leave-app'
 
 type Options = { method?: string; body?: unknown; profileId?: string | null; signal?: AbortSignal; keepalive?: boolean }
 type Call = { path: string; method: string; body: unknown; profileId: string | null }
@@ -41,7 +42,7 @@ export function createSettingsApp(request: ReturnType<typeof vi.fn>, scene = 'se
   }
 }
 export function resetSettingsApp() {
-  cleanup(); delete window.wadiDesktop; vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear()
+  leaveApp(); delete window.wadiDesktop; vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear()
   useToastStore.setState({ items: [] }); useAutoPlayback.getState().reset()
   useDeviceStore.setState({ askForProfile: false, theme: 'system', size: 100, spoilers: 'off', conversionEnabled: true })
 }

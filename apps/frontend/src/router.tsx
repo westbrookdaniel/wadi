@@ -36,6 +36,7 @@ import { StreamPlaybackPage } from '@/features/media/detail/stream-playback-page
 import type { PlaybackTarget, PlayableStream } from '@/features/media/detail'
 import { seasonToSearchParam } from '@/features/media/detail/series-url-state'
 import { leave, openHistory } from '@/lib/back'
+import { preloadDialogs } from '@/components/dialogs'
 import { lazyPage } from '@/lib/lazy-page'
 import { stringValue } from '@/lib/utils'
 import { useAppStore } from '@/store/app-store'
@@ -51,7 +52,7 @@ const SettingsArea = lazyPage(() => import('@/features/settings/settings-area').
 const ChannelsArea = lazyPage(() => import('@/features/channels/channels-area').then(module => module.ChannelsArea))
 
 export async function preloadPages() {
-  for (const page of [MediaDetailPage, SearchPage, DiscoverPage, WatchlistsPage, SettingsArea]) {
+  for (const page of [MediaDetailPage, SearchPage, DiscoverPage, WatchlistsPage, SettingsArea, { preload: preloadDialogs }]) {
     // A failed preload is tried again when the page is opened.
     await page.preload().catch(() => {})
   }
@@ -229,9 +230,10 @@ function lastLocation() { return router.state.resolvedLocation }
 // Whoever goes to any other page has left the channel they were watching in another app. Loading a page early doesn't come through here.
 router.subscribe('onBeforeLoad', ({ toLocation }) => { if (toLocation.pathname !== '/channels/watch') forgetRemembered() })
 // A title's page stays put while sources open and close on it, and keeps its own place.
+// The router only has `resetScroll` for moves made in the app, not for the browser's Back, so this sets what that sets.
 router.subscribe('onBeforeLoad', ({ fromLocation, toLocation }) => {
   const played = [fromLocation, toLocation].some(location => (location?.search as MediaSearch | undefined)?.playback)
-  if (fromLocation?.pathname === toLocation.pathname && toLocation.pathname.startsWith('/media/') && !played) router.resetNextScroll = false
+  if (fromLocation?.pathname === toLocation.pathname && toLocation.pathname.startsWith('/media/') && !played) router._scroll.n = false
 })
 
 declare module '@tanstack/react-router' {

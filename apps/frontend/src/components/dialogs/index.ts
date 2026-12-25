@@ -1,1 +1,1 @@
-export { DialogManagerProvider, useDialogManager } from './dialog-manager'
+export { DialogManagerProvider, preloadDialogs, useDialogManager } from './dialog-manager'
