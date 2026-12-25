@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
-import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { leaveApp } from '@/test/leave-app'
 
 import { DialogManagerProvider } from '@/components/dialogs'
 import { ToastProvider } from '@/components/ui/toast'
@@ -61,7 +62,7 @@ beforeEach(() => {
   video = fakeVideo(); request.mockReset().mockImplementation(async (path: string) => answer(path))
   useAppStore.getState().setToken('session'); useAppStore.getState().setActiveProfileId('robin')
 })
-afterEach(() => { vi.restoreAllMocks(); cleanup(); video.restore(); localStorage.clear(); sessionStorage.clear(); useAppStore.getState().setToken(null) })
+afterEach(() => { vi.restoreAllMocks(); leaveApp(); video.restore(); localStorage.clear(); sessionStorage.clear(); useAppStore.getState().setToken(null) })
 
 const openShow = async () => { await start('/discover?type=series'); await press(/^Open Paper Trail/); await settled('/media/series/show') }
 

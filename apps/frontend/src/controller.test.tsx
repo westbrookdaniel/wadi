@@ -1,7 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
-import { act, cleanup, configure, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, configure, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { leaveApp } from '@/test/leave-app'
 
 import { openScope } from '@/api/query-scope'
 import { DialogManagerProvider } from '@/components/dialogs'
@@ -56,7 +57,7 @@ beforeEach(() => {
   video = fakeVideo(); pad = fakeController(); request.mockReset().mockImplementation(async (path: string) => answer(path))
   useAppStore.getState().setToken('session'); useAppStore.getState().setActiveProfileId('robin')
 })
-afterEach(() => { vi.restoreAllMocks(); cleanup(); video.restore(); pad.restore(); localStorage.clear(); sessionStorage.clear(); useAppStore.getState().setToken(null) })
+afterEach(() => { vi.restoreAllMocks(); leaveApp(); video.restore(); pad.restore(); localStorage.clear(); sessionStorage.clear(); useAppStore.getState().setToken(null) })
 
 it('goes from a row of posters to the film and all the way back, to where each step was left', async () => {
   await start('/discover?type=series'); const poster = await screen.findByRole('button', { name: /^Open Second/ })

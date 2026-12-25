@@ -12,7 +12,7 @@ sudo apt install ./Wadi-VERSION-linux-amd64.deb
 
 Launch Wadi from Applications and pin that entry to your dock. The package installs `wadi.desktop`, matching Electron's desktop identity, and icons at standard sizes. Right-click the DEB launcher for **Open Fullscreen**. F11 toggles fullscreen. The View menu's **Start in Fullscreen** setting persists across launches; on Linux, exit fullscreen and press Alt to reveal the menu. AppImage users can launch `./Wadi-VERSION-linux-x86_64.AppImage --fullscreen`.
 
-To build from source, use Node 24 and pnpm 10.33.2 at the repository root:
+To build from source, use Node 24 and pnpm 10.34.10 at the repository root:
 
 ```bash
 pnpm install --frozen-lockfile

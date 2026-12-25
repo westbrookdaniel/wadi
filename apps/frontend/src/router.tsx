@@ -229,9 +229,10 @@ function lastLocation() { return router.state.resolvedLocation }
 // Whoever goes to any other page has left the channel they were watching in another app. Loading a page early doesn't come through here.
 router.subscribe('onBeforeLoad', ({ toLocation }) => { if (toLocation.pathname !== '/channels/watch') forgetRemembered() })
 // A title's page stays put while sources open and close on it, and keeps its own place.
+// The router only has `resetScroll` for moves made in the app, not for the browser's Back, so this sets what that sets.
 router.subscribe('onBeforeLoad', ({ fromLocation, toLocation }) => {
   const played = [fromLocation, toLocation].some(location => (location?.search as MediaSearch | undefined)?.playback)
-  if (fromLocation?.pathname === toLocation.pathname && toLocation.pathname.startsWith('/media/') && !played) router.resetNextScroll = false
+  if (fromLocation?.pathname === toLocation.pathname && toLocation.pathname.startsWith('/media/') && !played) router._scroll.n = false
 })
 
 declare module '@tanstack/react-router' {
