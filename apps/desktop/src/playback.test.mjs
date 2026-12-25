@@ -282,8 +282,8 @@ test('playlists and videos are known by what they hold, not what the host calls 
     for (let i = 0; i < 6; i++) host.rules[`part-list${i}.ts`] = serving(`list${i}.ts`, { type: 'video/mp2t' });
     assert.equal(Math.round((await start()).duration), 60);
   });
-  // Hosts also hide the parts of a playlist behind other names, or none.
-  for (const ending of ['.jpg', '']) await session({ answer: async (req, res) => res.writeHead(200, { 'Content-Type': 'text/plain' }).end((await readFile(join(directory, 'list.m3u8'), 'utf8')).replace(/^list(\d+)\.ts/gm, `part$1${ending}`)) }, {}, async ({ host, service, start }) => {
+  // Hosts also hide the parts of a playlist behind other names, or none, whether or not they say it is a playlist.
+  for (const [ending, type] of [['.jpg', 'text/plain'], ['', 'application/vnd.apple.mpegurl']]) await session({ answer: async (req, res) => res.writeHead(200, { 'Content-Type': type }).end((await readFile(join(directory, 'list.m3u8'), 'utf8')).replace(/^list(\d+)\.ts/gm, `part$1${ending}`)) }, {}, async ({ host, service, start }) => {
     for (let i = 0; i < 6; i++) host.rules[`part${i}${ending}`] = serving(`list${i}.ts`, { type: 'video/mp2t' });
     const { error, length } = await watch(service, await start());
     assert.equal(error, undefined);

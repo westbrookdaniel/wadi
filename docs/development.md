@@ -122,7 +122,7 @@ Only one conversion runs at a time. The rolling playlist retains roughly 96 seco
 
 FFmpeg and ffprobe read files through this service instead of from the provider. That is where interruptions are handled: a dropped or stalled connection resumes at the same byte for about fifteen seconds, which the look-ahead usually hides, and one that never comes back is reported instead of looking like the end of the film. HLS and DASH addresses are the exception; FFmpeg opens those itself. Failure messages are fixed sentences, so a provider link never reaches a log or the interface.
 
-FFmpeg 8 needs help in three places. It refuses playlist segments whose names end in anything but a media extension, so `media.mjs` turns that off where the option exists. It believes a file that names only some of its colours, and it forgets the HDR brightness before tone mapping, so a conversion first reads both from the first frame when the file does not give them.
+FFmpeg 8 needs help in three places. It refuses playlist segments whose names end in anything but a media extension, so `media.mjs` turns that off where the option exists. The protocol whitelist still limits a playlist to HTTP and HTTPS addresses, so it cannot open a file on this computer. It believes a file that names only some of its colours, and it forgets the HDR brightness before tone mapping, so a conversion first reads both from the first frame when the file does not give them.
 
 A `progress` or `status` answer is `{ error, retry?, reconnecting? }`. `retry` means the session was lost but the source may be fine, so the player starts a new one at the same position, at most twice in a minute. A session ends after five missed heartbeats, counted in timer ticks so that sleep does not end it.
 
