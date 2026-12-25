@@ -174,10 +174,14 @@ window.webContents.on('render-process-gone', (_event, { reason }) => {
 let finishing = false;
 askBeforeClosing({
   app, window,
-  ask: () => { window.show(); return dialog.showMessageBoxSync(window, { type: 'question', buttons: ['Keep editing', 'Discard'], defaultId: 0, cancelId: 0, noLink: true, message: 'Discard your changes?' }) === 1; },
+  ask: () => dialog.showMessageBoxSync(window, { type: 'question', buttons: ['Keep editing', 'Discard'], defaultId: 0, cancelId: 0, noLink: true, message: 'Discard your changes?' }) === 1,
   finish: () => { if (finishing) return; finishing = true; updates?.dispose(); authServer?.close(); void Promise.allSettled([apiRequests.dispose(), media.close()]).finally(() => app.exit(0)); },
 });
-await window.loadURL('wadi://app/');
+let closing = false;
+window.once('close', () => { closing = true; });
+// Closing it stops the loading, which is no failure: quitting is under way, and cleans up.
+await window.loadURL('wadi://app/').catch(error => { if (!closing) throw error; });
+if (closing) return;
 updates = createUpdates({
   repository: config.releaseRepository || 'westbrookdaniel/wadi', currentVersion: app.getVersion(),
   platform: process.platform, arch: process.arch, enabled: app.isPackaged,
