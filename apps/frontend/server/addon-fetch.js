@@ -66,8 +66,6 @@ export async function fetchAddonJson(source, options) {
   catch (error) {
     const host = new URL(source).hostname;
     const upstreamStatus = /^Addon returned HTTP (\d+)$/.exec(error.message)?.[1];
-    const code = typeof error.code === 'string' && /^[A-Z0-9_]+$/.test(error.code) ? error.code : undefined;
-    console.warn('Addon request failed', { host, upstreamStatus, code });
     const message = error.providerFailure
       ? `The addon provider (${host}) failed: ${error.message}`
       : upstreamStatus

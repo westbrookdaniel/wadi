@@ -54,6 +54,24 @@ Imported accounts are always members, so [choose an admin](#invites-and-the-admi
 
 The web player remains available. A sidebar link offers the desktop download, and failures expose external playback/copy-link options. Hosting costs exclude video transfer because it bypasses both Vercel and Railway. Railway still bills database traffic crossing to Vercel.
 
+## Server logs
+
+In Vercel, open the project's **Logs** and search for a request ID. Every API answer has one in `X-Request-Id`, and an answer that says something broke repeats it as `request_id`. `server/log.js` writes one JSON line for each of these:
+
+| `event` | Meaning |
+| --- | --- |
+| `request failed` | Answered with a 500 or 503. `answer cut short` is the same after the answer had begun |
+| `slow request` | Took over 3 seconds. At most one line a minute for a route on each server instance |
+| `carried on after a fault` | The answer went out, but something that is allowed to fail did so for an unexpected reason |
+| `tool failed`, `password email not sent` | A connected app's tool, and an email sent after the answer |
+| `idle database connection lost`, `health check failed`, `server did not start` | The database went away, or a setting is wrong |
+
+`route` is the pattern (`/api/lists/:id`), or `null` when it failed before one was found, such as while checking the session. `ms` is how long the request took. Addons that fail are not logged: the reason is kept with the addon (`addons.last_error`). A request that Vercel ends after 30 seconds only has Vercel's own line.
+
+**Nothing private may be logged**: no emails, tokens, codes, request bodies, addresses or addon links. Only the fields picked in `log.js` are written, never the whole error. A Postgres `detail` holds the row, so it is left out, and messages have quoted values, links, emails and anything like a token replaced. Give a new `throw` a fixed message. Use `logFault` rather than `console`, and `.catch(ignoreExpected)` rather than an empty catch.
+
+`/api/health` answers 200, or 503 when the database does not answer within 2 seconds. Each instance asks the database at most once every 5 seconds. The app's connections stop a statement after 15 seconds (`server/database.js`); migrations and other scripts have their own limits. PgBouncer refuses those settings unless `ignore_startup_parameters` lists `statement_timeout` and `idle_in_transaction_session_timeout`.
+
 ## Invites and the admin role
 
 **Sign-up is invite-only.** There is no setting for it: from the first deploy of this version, a new account needs a working invite. Existing accounts, signing in, desktop sign-in and finishing the verification of an existing account do not. Someone who asked for a sign-up code before the deploy and has not finished needs an invite to start again.
@@ -197,7 +215,21 @@ New subtitle settings start at **1.15×** (15% larger); existing saved scales ar
 
 Local playback checkpoints store position and freshness (plus the local action timestamp used to reconcile acknowledgements). Numeric legacy checkpoints are fallback-only when there is no dated server progress. Both decoders wait for a fresh watch-data request on mount, compare timestamps rather than maximum position, and permit a local fallback after a failed fetch. Writes for one profile/title/episode are serialized; late acknowledgements cannot overwrite a later local rewind. A finished fetch does not interrupt an already-running decoder. Back during initial loading cannot save a zero checkpoint. This uses client clocks for unsynced checkpoints; devices with incorrect clocks can still fall back to server progress (checkpoints over one minute in the future are not preferred).
 
-Login and registration share Postgres-backed admission limits **before Argon2**: 10 attempts per normalized email and 60 per IP/IPv6 /64 in a fixed 15-minute window; registration additionally allows one attempt per email per minute. Successes consume admission too, preventing authenticated traffic from bypassing hash-cost bounds. Blocked requests return 429 with a positive `Retry-After` and do not extend the window. The existing email-delivery limiter remains independent. A short transaction/advisory lock coordinates warm instances using `auth:` keys in the existing `integration_rate_limits` table; expired keys are removed and cardinality is capped at 10,000 (capacity exhaustion fails closed with a 60-second retry). No schema/provider/credential changes are required on the reviewed baseline.
+Signing in and up share Postgres-backed limits, checked **before Argon2** (`server/auth-throttle.js`). A network is an IPv4 address or an IPv6 /64.
+
+| Limit | Tries | Window |
+| --- | --- | --- |
+| One email from one network | 10 | 15 minutes |
+| One network, all emails | 60 | 15 minutes |
+| One email from all networks together | 100 | 1 hour |
+
+The last one slows guessing from many networks. Strangers can fill it, but need ten networks, and it does not apply to a network where that account signed in, or renewed its session (`/api/auth/me`, about every 15 days), in the past 30 days. Someone on a new network is then shut out for up to an hour, and can still use **Forgot?**. Known networks also have their own capacity, so filling the table does not shut them out. The other two limits always apply, so someone sharing the owner's network can still use up its ten tries.
+
+Both keep a `network:` row with a hash of the email and network together, for 30 days. No address is stored. An unknown email is checked against a fixed Argon2 hash, so that it takes as long as a wrong password.
+
+Every try counts, right or wrong. Blocked requests return 429 with `Retry-After` and do not extend the window. Rows are in `integration_rate_limits` with a prefix for each use (`auth:`, `known:`, `invite:`, `verify:`, `reset:`, `import:`). Each prefix has a capacity, 50,000 for `auth:` and 10,000 for the others, and refuses new rows for a minute when full. A short transaction with an advisory lock coordinates instances.
+
+Codes for a new or unverified email are limited the way password resets are (`codeLimits`): one a minute and 5 an hour for an email from one network, 10 an hour from one network, and 15 an hour for an email from anywhere. `email_verifications` holds one code per email, so someone with a working invite can still replace another person's sign-up code by asking for the same email. Sending again fixes it.
 
 On Vercel, the limiter uses a valid `x-vercel-forwarded-for` address; elsewhere it uses the socket peer and ignores untrusted forwarded headers. This follows the existing ingress assumption and [Vercel's request-header contract](https://vercel.com/docs/headers/request-headers). A custom reverse proxy may group clients under its own IP until its trust boundary is explicitly configured; no hosting WAF is assumed. NATs share the IP budget. The limiter reduces application hash work, not all possible database/network denial of service.
 
@@ -205,7 +237,7 @@ On Vercel, the limiter uses a valid `x-vercel-forwarded-for` address; elsewhere 
 
 `server/password.js` holds both. **Forgot?** on the login page emails an 8-digit code that lasts 15 minutes and allows five tries. The answer is always the same: the limits, the saved row and the wording do not depend on whether the account exists, and the email is sent after the answer (`waitUntil` on Vercel), so its time and any failure only reach the logs.
 
-A code belongs to the page that asked (its `challenge`). Sending again from that page replaces it. A request from anywhere else makes its own code, so a stranger can neither cancel nor use up the owner's. Limits use the shared limiter with `reset:` keys and their own 10,000 capacity, so reset traffic never counts against signing in. Requests per hour: 5 per email from one network, 15 per email overall and 20 per network, one a minute for the same email and network. Attempts per 15 minutes: 15 per email from one network and 30 per network.
+A code belongs to the page that asked (its `challenge`). Sending again from that page replaces it. A request from anywhere else makes its own code, so a stranger can neither cancel nor use up the owner's. Limits use the shared limiter with `reset:` keys and their own 10,000 capacity, so reset traffic never counts against signing in. Requests per hour: 5 per email from one network, 15 per email overall (not counted for a network that signed in to it lately) and 20 per network, one a minute for the same email and network. Attempts per 15 minutes: 15 per email from one network and 30 per network.
 
 Resetting or changing a password ends every other session (web and desktop), unused desktop sign-in codes, all API keys and OAuth connections with their tokens, unfinished email verification and other reset codes. A change keeps the session that made it. Anything that grants access locks the account row first and checks again, so nothing asked for with the old password can finish after the change.
 

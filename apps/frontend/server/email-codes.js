@@ -25,5 +25,6 @@ export async function sendMail({ to, subject, text }) {
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ from: process.env.EMAIL_FROM || 'Wadi <noreply@watchwadi.com>', to: [to], subject, text }),
   });
-  if (!response.ok) { console.warn('Email delivery failed', { status: response.status }); fail(503, 'Could not send the email. Please try again later.'); }
+  // The code is for the log; only the message is shown.
+  if (!response.ok) throw Object.assign(new Error('Could not send the email. Please try again later.'), { status: 503, code: `RESEND_${response.status}` });
 }

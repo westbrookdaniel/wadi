@@ -1,7 +1,8 @@
 import { waitUntil } from '@vercel/functions';
 import { z } from 'zod';
-import { authClientIp, limitKey, rateLimiter } from './auth-throttle.js';
+import { authClientIp, codeLimits, limitKey, rateLimiter } from './auth-throttle.js';
 import { challengeInput, checkCode, codeExpiry, codeInput, digest, newChallenge, newCode, refuseCode, sendMail } from './email-codes.js';
+import { logFault } from './log.js';
 
 const sendResetCode = ({ email, code }) => sendMail({ to: email, subject: 'Reset your Wadi password', text: `Your Wadi password reset code is ${code}.\n\nEnter it in Wadi to choose a new password. This code expires in 15 minutes.\n\nIf you did not request this, ignore this email. Your password has not changed. Do not share the code with anyone.` });
 const sendPasswordChanged = ({ email }) => sendMail({ to: email, subject: 'Your Wadi password was changed', text: 'Your Wadi password was just changed with a code sent to this email. All your other devices were signed out, and API keys and connected apps no longer have access.\n\nIf this was not you, choose "Forgot?" on the Wadi log in page to set a new one, and check who can read your email.' });
@@ -21,9 +22,9 @@ export async function changePassword(tx, userId, passwordHash, keepTokenHash = '
 }
 
 /** Runs after the answer has gone out, so neither its time nor its failure can show in it. */
-const afterwards = send => waitUntil(Promise.resolve().then(send).catch(error => console.warn('Password email not sent', { reason: error.name })));
+const afterwards = send => waitUntil(Promise.resolve().then(send).catch(error => logFault(error, { event: 'password email not sent' })));
 
-export function passwordReset({ app, db, session, hash, sendCode = sendResetCode, sendChanged = sendPasswordChanged }) {
+export function passwordReset({ app, db, session, known, hash, sendCode = sendResetCode, sendChanged = sendPasswordChanged }) {
   const limit = rateLimiter(db, { scope: 'reset' });
   const key = (kind, ...values) => limitKey(kind, values.join(' '), 'reset');
   const emailInput = z.email().transform(value => value.toLowerCase());
@@ -32,14 +33,7 @@ export function passwordReset({ app, db, session, hash, sendCode = sendResetCode
   app.post('/api/auth/password-reset', async (req, res) => {
     // Sending again from the same page passes its challenge back, which replaces that page's code and nobody else's.
     const { email, challenge = newChallenge() } = z.object({ email: emailInput, challenge: challengeInput.optional() }).parse(req.body);
-    const ip = authClientIp(req);
-    await limit(res, [
-      [key('ip', ip), 20, 3600],
-      [key('again', email, ip), 1, 60],
-      [key('from', email, ip), 5, 3600],
-      // Above what one network may ask for, so a stranger on another one cannot use it all up.
-      [key('email', email), 15, 3600],
-    ], 'password reset requests');
+    await limit(res, codeLimits('reset', email, authClientIp(req), { perNetwork: 20, regular: await known.has(req, email) }), 'password reset requests');
     const user = await db.get('SELECT id,email FROM users WHERE email=?', email);
     const code = newCode();
     await db.run('DELETE FROM password_resets WHERE expires_at<?', new Date().toISOString());

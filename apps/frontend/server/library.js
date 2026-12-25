@@ -1,6 +1,7 @@
 // What this account's addons say about titles, and what this profile did with them.
 // All addon calls made for picks and channels go through here, so they are bounded in one place.
 import { normalizeEpisodes } from './episodes.js';
+import { ignoreExpected } from './log.js';
 import { mixCatalogs, mixRuns, vouched } from './mix-catalogs.js';
 import { titleFacts } from './title-facts.js';
 
@@ -50,11 +51,11 @@ export function library({ db, userAddons, fetchMetadata, fetchCatalog, clock = D
       return { ...catalog, row: current, items: current ? JSON.parse(current.items_json) : [] };
     });
     await gently(entries.filter(({ row }) => age(row?.fetched_at, now) > 20 * HOUR && age(row?.attempted_at, now) > 10 * 60000).map(entry => async () => {
-      const response = await fetchCatalog(entry.addon, entry.type, entry.id).catch(() => null);
+      const response = await fetchCatalog(entry.addon, entry.type, entry.id).catch(ignoreExpected);
       const items = Array.isArray(response?.metas) ? response.metas.slice(0, ITEMS_PER_CATALOG).flatMap(meta => titleFacts(meta, entry.type) ?? []) : null;
       if (items) entry.items = items;
       await db.run('INSERT INTO catalog_snapshots(user_id,addon_id,media_type,catalog_id,source_version,items_json,fetched_at,attempted_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id,addon_id,media_type,catalog_id) DO UPDATE SET source_version=excluded.source_version,items_json=excluded.items_json,fetched_at=excluded.fetched_at,attempted_at=excluded.attempted_at',
-        user.id, entry.addon.id, entry.type, entry.id, entry.addon.updated_at, JSON.stringify(entry.items), items ? stamp() : entry.row?.fetched_at ?? null, stamp()).catch(() => { /* The addon was removed meanwhile. */ });
+        user.id, entry.addon.id, entry.type, entry.id, entry.addon.updated_at, JSON.stringify(entry.items), items ? stamp() : entry.row?.fetched_at ?? null, stamp()).catch(ignoreExpected);
     }), deadline);
     return entries.flatMap(({ items }) => {
       const good = rated(items);
@@ -69,12 +70,12 @@ export function library({ db, userAddons, fetchMetadata, fetchCatalog, clock = D
   function readPage(user, { catalog, extras }) {
     const id = pageId(catalog, extras), key = JSON.stringify([user.id, catalog.addon.id, catalog.type, id]);
     if (!reading.has(key)) reading.set(key, (async () => {
-      const response = await fetchCatalog(catalog.addon, catalog.type, catalog.id, extras).catch(() => null), sure = vouched(catalog, extras.genre);
+      const response = await fetchCatalog(catalog.addon, catalog.type, catalog.id, extras).catch(ignoreExpected), sure = vouched(catalog, extras.genre);
       const items = Array.isArray(response?.metas) ? response.metas.slice(0, ITEMS_PER_PAGE).flatMap(meta => titleFacts(meta, catalog.type) ?? [])
         .map(({ description: _description, ...facts }) => ({ ...facts, country: facts.country ?? sure.country, genres: [...new Set([...facts.genres, ...sure.genres])] })) : null;
       const row = { items: items ?? [], fetched_at: items ? stamp() : null, attempted_at: stamp() };
       await db.run('INSERT INTO catalog_snapshots(user_id,addon_id,media_type,catalog_id,source_version,items_json,fetched_at,attempted_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(user_id,addon_id,media_type,catalog_id) DO UPDATE SET source_version=excluded.source_version,items_json=CASE WHEN excluded.fetched_at IS NULL THEN catalog_snapshots.items_json ELSE excluded.items_json END,fetched_at=COALESCE(excluded.fetched_at,catalog_snapshots.fetched_at),attempted_at=excluded.attempted_at',
-        user.id, catalog.addon.id, catalog.type, id, catalog.addon.updated_at, JSON.stringify(row.items), row.fetched_at, row.attempted_at).catch(() => { /* The addon was removed meanwhile. */ });
+        user.id, catalog.addon.id, catalog.type, id, catalog.addon.updated_at, JSON.stringify(row.items), row.fetched_at, row.attempted_at).catch(ignoreExpected);
       return row;
     })().finally(() => reading.delete(key)));
     return reading.get(key);
@@ -133,10 +134,10 @@ export function library({ db, userAddons, fetchMetadata, fetchCatalog, clock = D
     let found = null;
     for (const [index, addon] of addons.filter(item => supportsMeta(item, type, id)).slice(0, 2).entries()) {
       if (index && Date.now() >= deadline) break;
-      const meta = (await fetchMetadata(addon, type, id).catch(() => null))?.meta;
+      const meta = (await fetchMetadata(addon, type, id).catch(ignoreExpected))?.meta;
       found ??= titleFacts(meta && { ...meta, id }, type);
       if (!factsOnly && type === 'series' && Array.isArray(meta?.videos)) await db.run('INSERT INTO episode_catalogs(user_id,addon_id,media_type,media_id,source_version,episodes_json,fetched_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,addon_id,media_type,media_id) DO UPDATE SET source_version=excluded.source_version,episodes_json=excluded.episodes_json,fetched_at=excluded.fetched_at',
-        user.id, addon.id, type, id, addon.updated_at, JSON.stringify(normalizeEpisodes(meta.videos)), stamp()).catch(() => { /* The addon was removed meanwhile. */ });
+        user.id, addon.id, type, id, addon.updated_at, JSON.stringify(normalizeEpisodes(meta.videos)), stamp()).catch(ignoreExpected);
       if (found && (factsOnly || type === 'movie' || meta?.videos?.length)) break;
     }
     await saveFacts(user.id, type, id, found);
@@ -184,7 +185,7 @@ export function library({ db, userAddons, fetchMetadata, fetchCatalog, clock = D
     // Saved lists keep the addon's own description of a title. Leave its episode list behind.
     const saved = missing.filter(item => item.signal === 'saved' && !free.has(key(item)));
     const rows = saved.length ? await db.all(`SELECT DISTINCT ON (media_type,media_id) media_type,media_id,(meta_json::jsonb - 'videos')::text AS meta FROM list_items
-      WHERE user_id=? AND profile_id=? AND meta_json IS NOT NULL AND media_id=ANY(?::text[]) ORDER BY media_type,media_id`, user.id, user.profile_id, saved.map(item => item.media_id)).catch(() => []) : [];
+      WHERE user_id=? AND profile_id=? AND meta_json IS NOT NULL AND media_id=ANY(?::text[]) ORDER BY media_type,media_id`, user.id, user.profile_id, saved.map(item => item.media_id)).catch(error => ignoreExpected(error) ?? []) : [];
     for (const row of rows) { const own = titleFacts({ ...JSON.parse(row.meta), id: row.media_id }, row.media_type); if (own?.genres.length) free.set(key(row), own); }
     const found = missing.filter(item => free.has(key(item)));
     for (const item of found) facts.set(key(item), free.get(key(item)));

@@ -29,10 +29,10 @@ const checkEmail = (invite, email) => {
 
 /** A new account needs a working invite. Only the first account of an empty database does not, and it becomes the admin. */
 export function addInvites(app, { db, publicOrigin }) {
-  const limit = rateLimiter(db);
+  const limit = rateLimiter(db, { scope: 'invite' });
   const hasAccounts = async tx => Boolean(await tx.get('SELECT 1 FROM users LIMIT 1'));
   const find = async (req, res, value) => {
-    await limit(res, [[limitKey('invite', authClientIp(req)), 60, 900]], 'invite checks');
+    await limit(res, [[limitKey('ip', authClientIp(req), 'invite'), 60, 900]], 'invite checks');
     const invite = await db.get(`${SELECT} WHERE invites.code=?`, readCode(value));
     return works(invite) ? invite : invalid();
   };

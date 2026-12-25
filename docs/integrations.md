@@ -76,7 +76,7 @@ For clients that allow a manual Authorization header, an API key also works at t
 - Token endpoint: `/api/oauth/token` (form-encoded or JSON). Authorization-code exchange requires the same client ID, redirect URI and resource, plus code and verifier. Codes expire after five minutes and can be consumed once.
 - Access tokens last one hour; refresh tokens rotate on every use and expire after 30 days. Reusing a consumed refresh token revokes the entire connection. Store the replacement refresh token atomically; do not refresh concurrently. The connection itself expires after 90 days and requires renewed browser consent.
 - Revocation endpoint: `/api/oauth/revoke`, form-encoded or JSON `token` and `client_id`. Revokes the whole matching connection, including access and refresh tokens. Unknown tokens return success without disclosing ownership.
-- Registration is limited to 30 requests/day per server-observed IP and 500/day globally; token/request/revocation endpoints have per-IP limits. Configure trusted proxy handling deliberately before changing IP attribution; forwarded headers are not trusted by default.
+- Registration is limited to 30 requests/day per network and 500/day globally; token/request/revocation endpoints have limits per network too. The network comes from `authClientIp`, as for signing in: Vercel's own header there, the connection's address elsewhere, and no other forwarded header.
 - Expired records and abandoned authorizations are cleaned during registration. Consumed refresh hashes remain until expiry for replay detection. No client-secret, implicit or password grant, token passthrough, or automatic consent.
 
 ## Deployment and validation

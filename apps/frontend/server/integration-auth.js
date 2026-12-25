@@ -1,7 +1,9 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import express from "express";
 import { z } from "zod";
+import { authClientIp } from "./auth-throttle.js";
 import { fail } from "./integration-library.js";
+import { logFault } from "./log.js";
 const digest = (value) =>
   createHash("sha256").update(value).digest("hex");
 const secret = (prefix) => prefix + randomBytes(32).toString("base64url");
@@ -40,9 +42,12 @@ const wrap = (handler) => async (req, res) => {
   try {
     await handler(req, res);
   } catch (error) {
+    const status = error.status ?? (error instanceof z.ZodError ? 400 : 500);
+    if (status >= 500) logFault(error, { status });
     res
-      .status(error.status ?? (error instanceof z.ZodError ? 400 : 500))
+      .status(status)
       .json({
+        ...(status >= 500 ? { request_id: req.id } : {}),
         error:
           error.oauthError ??
           (error instanceof z.ZodError || error.status === 400
@@ -165,7 +170,7 @@ export function integrationAuth(app, { db, publicOrigin }) {
   app.post(
     "/api/oauth/register",
     wrap(async (req, res) => {
-      await rate("register:" + digest(req.ip ?? "unknown"), 30, 86400);
+      await rate("register:" + digest(authClientIp(req)), 30, 86400);
       await rate("register:global", 500, 86400);
       const input = z
         .object({
@@ -198,7 +203,7 @@ export function integrationAuth(app, { db, publicOrigin }) {
   app.post(
     "/api/oauth/request",
     wrap(async (req, res) => {
-      await rate("request:" + digest(req.ip ?? "unknown"), 120);
+      await rate("request:" + digest(authClientIp(req)), 120);
       const value = await validateRequest(req.body);
       res.json({
         client_name: value.client_name,
@@ -235,7 +240,7 @@ export function integrationAuth(app, { db, publicOrigin }) {
     "/api/oauth/token",
     express.urlencoded({ extended: false, limit: "16kb" }),
     wrap(async (req, res) => {
-      await rate("token:" + digest(req.ip ?? "unknown"), 120);
+      await rate("token:" + digest(authClientIp(req)), 120);
       const input = z
         .object({
           grant_type: z.enum(["authorization_code", "refresh_token"]),
@@ -335,7 +340,7 @@ export function integrationAuth(app, { db, publicOrigin }) {
     "/api/oauth/revoke",
     express.urlencoded({ extended: false, limit: "16kb" }),
     wrap(async (req, res) => {
-      await rate("revoke:" + digest(req.ip ?? "unknown"), 120);
+      await rate("revoke:" + digest(authClientIp(req)), 120);
       const input = z
         .object({ token: z.string().max(100), client_id: z.string().max(100) })
         .parse(req.body);
