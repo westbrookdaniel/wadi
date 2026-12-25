@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ignoreExpected } from './log.js';
 const text = value => typeof value === 'string' && value.trim() ? value.trim() : undefined;
 const integer = value => (typeof value === 'number' || typeof value === 'string' && /^\d+$/.test(value)) && Number.isSafeInteger(Number(value)) && Number(value) >= 0 ? Number(value) : null;
 const dateSchema = z.iso.date();
@@ -9,7 +10,7 @@ export function episodeRelease(value) {
   return { releasePrecision: 'unknown' };
 }
 export function normalizeEpisodes(videos) {
-  if (!Array.isArray(videos)) throw new Error('Provider did not return an episode list');
+  if (!Array.isArray(videos)) throw Object.assign(new Error('Provider did not return an episode list'), { status: 502 });
   return videos.flatMap(video => {
     if (!video || typeof video !== 'object' || !text(video.id)) return [];
     const season = integer(video.season), episode = integer(video.episode);
@@ -138,7 +139,7 @@ export function addEpisodeRoutes(app, { db, userAddons, fetchMetadata, clock = D
         pending.set(key, fetch().finally(() => pending.delete(key)));
       }
       try { return await pending.get(key); }
-      catch { return { addonId: addon.id, episodes: cached ? JSON.parse(cached.episodes_json) : [], fetchedAt: cached?.fetched_at ?? null, stale: true, error: 'Episode metadata could not be refreshed' }; }
+      catch (error) { ignoreExpected(error); return { addonId: addon.id, episodes: cached ? JSON.parse(cached.episodes_json) : [], fetchedAt: cached?.fetched_at ?? null, stale: true, error: 'Episode metadata could not be refreshed' }; }
     }));
     const watched = await db.all('SELECT video_id,watched,position_seconds,updated_at FROM watch_states WHERE user_id=? AND profile_id=? AND media_type=? AND media_id=?', req.user.id, req.user.profile_id, type, id);
     res.json({ media_type: type, media_id: id, items: mergeEpisodeSources(sources, watched, clock()), stale: sources.some(source => source.stale), sources: sources.map(({addonId,fetchedAt,stale,error}) => ({addonId,fetchedAt,stale,...(error ? {error} : {})})) });

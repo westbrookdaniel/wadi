@@ -17,6 +17,8 @@ import { passwordReset } from './password.js';
 import { addInvites } from './invites.js';
 import { fetchAddonJson } from './addon-fetch.js';
 import { createDatabase } from './database.js';
+import { databaseCheck } from './health.js';
+import { ignoreExpected, logFault, trackRequests } from './log.js';
 import { addDesktopAuth } from './desktop-auth.js';
 import { requireAdmin } from './admin.js';
 import { addAccountRoutes } from './account.js';
@@ -39,11 +41,12 @@ const subtitleStyleSchema = z.object({
 const digest = value => createHash('sha256').update(value).digest('hex');
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const now = () => new Date().toISOString();
-export function createApp({ database = process.env.DATABASE_URL, sessionDays = 30, allowPrivateAddons = false, publicOrigin = process.env.WADI_PUBLIC_ORIGIN || 'https://watchwadi.com', sendVerificationEmail, sendResetCode, sendPasswordChanged, passwordHashers = { hash, verify } } = {}) {
+export function createApp({ database = process.env.DATABASE_URL, sessionDays = 30, allowPrivateAddons = false, publicOrigin = process.env.WADI_PUBLIC_ORIGIN || 'https://watchwadi.com', sendVerificationEmail, sendResetCode, sendPasswordChanged, passwordHashers = { hash, verify }, slowMs } = {}) {
     const db = createDatabase(database);
     const { get, all, run } = db;
     const app = express();
     app.disable('x-powered-by');
+    app.use(trackRequests({ slowMs }));
     app.use((req, res, next) => {
         res.set('Cache-Control', 'private, no-store');
         if (req.path.startsWith('/api/oauth/') || req.path.startsWith('/.well-known/')) res.set('Access-Control-Allow-Origin', '*');
@@ -52,13 +55,14 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         res.set('Vary', 'Origin');
         res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, Range, MCP-Protocol-Version, X-Wadi-Profile');
         res.set('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, DELETE, OPTIONS');
-        res.set('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type, Retry-After');
+        res.set('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type, Retry-After, X-Request-Id');
         if (req.method === 'OPTIONS')
             return res.sendStatus(204);
         next();
     });
     app.use(express.json({ limit: '1mb' }));
-    app.get(['/health', '/api/health'], (_req, res) => res.json({ ok: true }));
+    const databaseAnswers = databaseCheck(db);
+    app.get(['/health', '/api/health'], async (_req, res) => { const ok = await databaseAnswers(); res.status(ok ? 200 : 503).json({ ok }); });
     const ensureList = async (user, profile) => {
         if (!(await get('SELECT id FROM lists WHERE user_id=? AND profile_id=? AND lower(name)=?', user, profile, 'saved')))
             (await run('INSERT INTO lists(id,user_id,profile_id,name) VALUES(?,?,?,?) ON CONFLICT DO NOTHING', randomUUID(), user, profile, 'Saved'));
@@ -389,7 +393,10 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
         const addon = await ownAddon(req, req.params.id);
         let error = null;
         try { await readManifest(addon.source_url); }
-        catch (caught) { error = caught instanceof z.ZodError ? new Error('The addon sent an unexpected answer.') : caught; }
+        catch (caught) {
+            error = caught instanceof z.ZodError ? new Error('The addon sent an unexpected answer.') : caught;
+            if (error === caught) ignoreExpected(caught);
+        }
         // Asking for the addon itself, so even a 404 means it is not there.
         await recordAddonResults([[addon, error && { message: error.message }]]);
         res.json(await ownAddon(req, addon.id));
@@ -405,8 +412,9 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
             if (addon.transport === 'legacy') url.searchParams.set('search', query);
             if (addon.config) url.searchParams.set('config', JSON.stringify(addon.config));
             const response = await fetchJson(url);
-            return Array.isArray(response.metas) ? response.metas.slice(0, 50).flatMap(meta => typeof meta.id === 'string' && typeof meta.name === 'string' ? [{ media_id: meta.id.slice(0,512), media_type: type, title: meta.name.slice(0,512), ...(typeof meta.poster === 'string' && /^https:\/\//.test(meta.poster) ? { poster: meta.poster.slice(0,2048) } : {}), ...(typeof meta.releaseInfo === 'string' ? { release_info: meta.releaseInfo.slice(0,100) } : {}) }] : []) : [];
+            return Array.isArray(response?.metas) ? response.metas.slice(0, 50).flatMap(meta => typeof meta.id === 'string' && typeof meta.name === 'string' ? [{ media_id: meta.id.slice(0,512), media_type: type, title: meta.name.slice(0,512), ...(typeof meta.poster === 'string' && /^https:\/\//.test(meta.poster) ? { poster: meta.poster.slice(0,2048) } : {}), ...(typeof meta.releaseInfo === 'string' ? { release_info: meta.releaseInfo.slice(0,100) } : {}) }] : []) : [];
         }));
+        for (const { reason } of results) if (reason) ignoreExpected(reason);
         const seen = new Set();
         return { items: results.flatMap(result => result.status === 'fulfilled' ? result.value : []).filter(item => !seen.has(item.media_id) && seen.add(item.media_id)).slice(0,100), unavailable_catalogs: results.filter(r => r.status === 'rejected').length, searched_catalogs: catalogs.length };
     }
@@ -440,19 +448,25 @@ export function createApp({ database = process.env.DATABASE_URL, sessionDays = 3
                 const extras = Object.entries(req.query).filter(([key, value]) => key !== 'addon_id' && typeof value === 'string').sort(([a], [b]) => a.localeCompare(b));
                 return { addon_id: a.id, response: await addonResource(kind)(a, type, id, undefined, extras) };
             }));
-            await recordAddonResults(results.map((result, index) => [addons[index], result.reason])).catch(() => {});
+            for (const { reason } of results) if (reason) ignoreExpected(reason);
+            await recordAddonResults(results.map((result, index) => [addons[index], result.reason])).catch(ignoreExpected);
             if (Buffer.byteLength(JSON.stringify(results)) > 4 * 1024 * 1024) fail(502, 'Combined addon response is too large. Reduce installed addons or narrow the query.');
             res.json({ responses: results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []), errors: results.flatMap((r, i) => r.status === 'rejected' ? [{ addon_id: addons[i].id, error: r.reason.message }] : []) });
         });
-    app.use((err, _req, res, _next) => {
-        if (res.headersSent)
+    app.use((err, req, res, _next) => {
+        if (res.headersSent) {
+            logFault(err, { event: 'answer cut short', status: res.statusCode });
             return res.destroy(err);
-        const status = err instanceof z.ZodError ? 400 : err.status ?? ((err.code === '23505' || err.code?.includes('CONSTRAINT') || [19, 1555, 2067].includes(err.errcode)) ? 409 : 500);
+        }
+        const status = err instanceof z.ZodError ? 400 : err.status ?? ((err.code === '23505' || String(err.code).includes('CONSTRAINT') || [19, 1555, 2067].includes(err.errcode)) ? 409 : 500);
         const message = status === 500 ? 'Server error'
             : err instanceof z.ZodError ? err.issues.map(issue => [issue.path.join('.'), issue.message].filter(Boolean).join(': ')).join('; ')
             : err.code === '23505' ? ({ lists: 'You already have a list with that name.', profiles: 'You already have a profile with that name.' }[err.table] ?? 'That already exists.')
             : err.message;
-        res.status(status).json({ error: message, ...(err.code === 'ADDON_PROVIDER_ERROR' || err.code?.startsWith?.('INVITE_') ? { code: err.code } : {}) });
+        // 502 is only ever an addon's failure.
+        const fault = status >= 500 && status !== 502;
+        if (fault) logFault(err, { status });
+        res.status(status).json({ error: message, ...(fault ? { request_id: req.id } : {}), ...(err.code === 'ADDON_PROVIDER_ERROR' || err.code?.startsWith?.('INVITE_') ? { code: err.code } : {}) });
     });
     return { app, db };
 }

@@ -54,6 +54,24 @@ Imported accounts are always members, so [choose an admin](#invites-and-the-admi
 
 The web player remains available. A sidebar link offers the desktop download, and failures expose external playback/copy-link options. Hosting costs exclude video transfer because it bypasses both Vercel and Railway. Railway still bills database traffic crossing to Vercel.
 
+## Server logs
+
+In Vercel, open the project's **Logs** and search for a request ID. Every API answer has one in `X-Request-Id`, and an answer that says something broke repeats it as `request_id`. `server/log.js` writes one JSON line for each of these:
+
+| `event` | Meaning |
+| --- | --- |
+| `request failed` | Answered with a 500 or 503. `answer cut short` is the same after the answer had begun |
+| `slow request` | Took over 3 seconds. At most one line a minute for a route on each server instance |
+| `carried on after a fault` | The answer went out, but something that is allowed to fail did so for an unexpected reason |
+| `tool failed`, `password email not sent` | A connected app's tool, and an email sent after the answer |
+| `idle database connection lost`, `health check failed`, `server did not start` | The database went away, or a setting is wrong |
+
+`route` is the pattern (`/api/lists/:id`), or `null` when it failed before one was found, such as while checking the session. `ms` is how long the request took. Addons that fail are not logged: the reason is kept with the addon (`addons.last_error`). A request that Vercel ends after 30 seconds only has Vercel's own line.
+
+**Nothing private may be logged**: no emails, tokens, codes, request bodies, addresses or addon links. Only the fields picked in `log.js` are written, never the whole error. A Postgres `detail` holds the row, so it is left out, and messages have quoted values, links, emails and anything like a token replaced. Give a new `throw` a fixed message. Use `logFault` rather than `console`, and `.catch(ignoreExpected)` rather than an empty catch.
+
+`/api/health` answers 200, or 503 when the database does not answer within 2 seconds. Each instance asks the database at most once every 5 seconds. The app's connections stop a statement after 15 seconds (`server/database.js`); migrations and other scripts have their own limits. PgBouncer refuses those settings unless `ignore_startup_parameters` lists `statement_timeout` and `idle_in_transaction_session_timeout`.
+
 ## Invites and the admin role
 
 **Sign-up is invite-only.** There is no setting for it: from the first deploy of this version, a new account needs a working invite. Existing accounts, signing in, desktop sign-in and finishing the verification of an existing account do not. Someone who asked for a sign-up code before the deploy and has not finished needs an invite to start again.

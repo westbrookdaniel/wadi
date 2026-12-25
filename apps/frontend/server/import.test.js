@@ -48,14 +48,14 @@ async function setUp(t) {
 
 test('addons are added after the others, in order, and one that fails stops nothing', async t => {
   const { call, send, db, origin } = await setUp(t);
-  const warned = t.mock.method(console, 'warn', () => {});
+  const logged = t.mock.method(console, 'error', () => {});
   await call('POST', '/api/addons/install', { url: `${origin}/secret-first/manifest.json` });
   const urls = ['secret-one/manifest.json', 'down/secret-two/manifest.json', 'odd/secret-three/manifest.json', 'secret-first', 'secret-four/manifest.json', 'manifest.json'].map(path => `${origin}/${path}`);
   const { items } = await send('addons', { urls });
   assert.deepEqual(items.map(item => item.status), ['added', 'failed', 'failed', 'already', 'added', 'added'], 'the same manifest id, set up differently, is another addon');
   assert.match(items[1].error, /^The addon provider \(127\.0\.0\.1\) returned HTTP 503/);
   assert.equal(items[2].error, 'The addon sent an unexpected answer.');
-  assert.doesNotMatch(JSON.stringify([items, warned.mock.calls.map(({ arguments: values }) => values)]), /secret/, 'links can hold keys');
+  assert.doesNotMatch(JSON.stringify(items), /secret/, 'links can hold keys'); assert.equal(logged.mock.callCount(), 0, 'an addon that fails is no fault of the server');
   const installed = async () => (await call('GET', '/api/addons')).body.items.map(item => item.source_url.replace(`${origin}/`, ''));
   const order = ['secret-first/manifest.json', 'secret-one/manifest.json', 'secret-four/manifest.json', 'manifest.json'];
   assert.deepEqual(await installed(), order);
@@ -72,7 +72,6 @@ test('addons are added after the others, in order, and one that fails stops noth
 
 test('addons on private addresses and other kinds of link are refused', async t => {
   const { app, db } = createApp({ database: await testDatabase(t) });
-  t.mock.method(console, 'warn', () => {});
   await db.run("INSERT INTO users(id,email,password_hash,email_verified_at) VALUES('u','u@example.test','unused','2026-01-01')");
   await db.run("INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES('u','u',?,'2099-01-01')", createHash('sha256').update('u').digest('hex'));
   const server = createServer(app).listen(0, '127.0.0.1');

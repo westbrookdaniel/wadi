@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import express from "express";
 import { z } from "zod";
 import { fail } from "./integration-library.js";
+import { logFault } from "./log.js";
 const digest = (value) =>
   createHash("sha256").update(value).digest("hex");
 const secret = (prefix) => prefix + randomBytes(32).toString("base64url");
@@ -40,9 +41,12 @@ const wrap = (handler) => async (req, res) => {
   try {
     await handler(req, res);
   } catch (error) {
+    const status = error.status ?? (error instanceof z.ZodError ? 400 : 500);
+    if (status >= 500) logFault(error, { status });
     res
-      .status(error.status ?? (error instanceof z.ZodError ? 400 : 500))
+      .status(status)
       .json({
+        ...(status >= 500 ? { request_id: req.id } : {}),
         error:
           error.oauthError ??
           (error instanceof z.ZodError || error.status === 400

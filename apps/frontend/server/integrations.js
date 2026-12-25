@@ -9,6 +9,7 @@ import {
   watchIdentityInput,
   fail,
 } from "./integration-library.js";
+import { logFault } from "./log.js";
 
 export function addIntegrations(app, options) {
   const { authenticate, management, resource } = integrationAuth(app, options);
@@ -97,6 +98,7 @@ export function addIntegrations(app, options) {
               ],
             };
           } catch (error) {
+            if (!(error instanceof z.ZodError) && !error.status) logFault(error, { event: 'tool failed' });
             return {
               isError: true,
               content: [
