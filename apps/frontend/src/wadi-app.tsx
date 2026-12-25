@@ -3,13 +3,17 @@ import '@fontsource-variable/geist/index.css'
 import { useAppStore } from '@/store/app-store'
 import { StrictMode, useEffect, useMemo } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { RouterProvider } from '@tanstack/react-router'
+import { CatchBoundary, RouterContextProvider, RouterProvider } from '@tanstack/react-router'
 import { preloadPages, router } from './router'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ToastProvider } from '@/components/ui/toast'
 import { DialogManagerProvider } from '@/components/dialogs'
+import { CrashedApp } from '@/features/app-shell/crashed-page'
 import { keepLastVisit } from '@/api/last-visit'
 import { openScope } from '@/api/query-scope'
+
+/** The router looks after the pages. This is for a crash in what is around them, such as a dialog. */
+const AroundPages = (props: { reset: () => void }) => <RouterContextProvider router={router}><CrashedApp {...props} /></RouterContextProvider>
 
 export default function WadiApp() {
   const profileId = useAppStore(state => state.activeProfileId)
@@ -31,9 +35,11 @@ export default function WadiApp() {
     <QueryClientProvider key={scope} client={queryClient}>
       <TooltipProvider>
         <ToastProvider>
-          <DialogManagerProvider>
-            <AppKeyboardShortcuts /><RouterProvider router={router} />
-          </DialogManagerProvider>
+          <CatchBoundary getResetKey={() => scope} errorComponent={AroundPages}>
+            <DialogManagerProvider>
+              <AppKeyboardShortcuts /><RouterProvider router={router} />
+            </DialogManagerProvider>
+          </CatchBoundary>
         </ToastProvider>
       </TooltipProvider>
     </QueryClientProvider>

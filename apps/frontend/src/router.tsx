@@ -24,6 +24,7 @@ import { readPlaybackSession, savePlaybackSession } from '@/features/media/detai
 import { episodesQuery, metaQuery, playbackPreferencesQuery, queryKeys, watchDataQuery } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 import { AppShell } from '@/features/app-shell/app-shell'
+import { CrashedApp } from '@/features/app-shell/crashed-page'
 import type { NavPath } from '@/features/app-shell/nav-items'
 import { ProtectedRoute } from '@/features/app-shell/protected-route'
 import { AuthPage } from '@/features/auth/auth-pages'
@@ -225,7 +226,7 @@ const routeTree = rootRoute.addChildren([
   mediaRoute,
 ])
 
-export const router = createRouter({ routeTree, history: openHistory(), scrollRestoration: true })
+export const router = createRouter({ routeTree, history: openHistory(), scrollRestoration: true, defaultErrorComponent: CrashedApp })
 function lastLocation() { return router.state.resolvedLocation }
 // Whoever goes to any other page has left the channel they were watching in another app. Loading a page early doesn't come through here.
 router.subscribe('onBeforeLoad', ({ toLocation }) => { if (toLocation.pathname !== '/channels/watch') forgetRemembered() })
