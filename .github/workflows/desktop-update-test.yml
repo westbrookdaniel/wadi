@@ -1,0 +1,64 @@
+name: Desktop update test
+# Installs one build and lets it update itself to the next. Only what takes part in an update starts it.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'apps/desktop/package.json'
+      - 'apps/desktop/electron-builder.config.cjs'
+      - 'apps/desktop/resources/installer.nsh'
+      - 'apps/desktop/src/main.mjs'
+      - 'apps/desktop/src/updates.mjs'
+      - 'apps/desktop/src/installers.mjs'
+      - 'apps/desktop/src/mac-bundle.mjs'
+      - 'apps/desktop/src/release-files.mjs'
+      - 'apps/desktop/src/single-instance.mjs'
+      - 'apps/desktop/src/closing.mjs'
+      - 'scripts/update-test/**'
+      - '.github/workflows/desktop-update-test.yml'
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, kind: mac }
+          - { os: windows-latest, kind: windows }
+          - { os: windows-latest, kind: windows-everyone }
+          - { os: ubuntu-latest, kind: appimage }
+          - { os: ubuntu-latest, kind: deb }
+    name: ${{ matrix.kind }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      CSC_FOR_PULL_REQUEST: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libfuse2t64
+          # Ubuntu lets only installed programs use Chromium's sandbox.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # Nobody is there to type a password, so sudo takes the place of the password window.
+          printf '#!/bin/sh\nshift\nexec sudo "$@"\n' | sudo tee /usr/local/bin/pkexec >/dev/null
+          sudo chmod 755 /usr/local/bin/pkexec
+          test -x /usr/bin/pkexec || sudo ln -s /usr/local/bin/pkexec /usr/bin/pkexec
+      - name: Update an installed copy
+        shell: bash
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} node scripts/update-test/run.mjs ${{ matrix.kind }}

@@ -173,9 +173,41 @@ The synthetic local-conversion checks run with `pnpm --filter @wadi/desktop test
 
 ### Desktop updates
 
-Wadi checks the public GitHub Releases API on launch, every six hours, and from Check for updates. It compares stable versions and shows Download update when a newer release exists. Clicking opens the matching installer in the browser. If no matching build exists, it opens the release page. Users install over the existing app; Wadi does not replace files, restart, or install on quit. User data stays in the existing application data directory.
+Wadi updates itself with [electron-updater](https://www.electron.build/auto-update), pinned to one exact version. It checks ten seconds after it opens, every six hours, and from Check for updates. It downloads quietly, never while something plays, and then shows one button, Restart to update. An ordinary quit installs it too, and leaves Wadi closed. After a restart, Wadi opens on the page where it was.
 
-macOS releases use explicit ad-hoc signing (`identity: "-"`) without Apple certificates or notarization. Hardened runtime is disabled because ad-hoc signatures have no Team ID for library validation. CI verifies the finished app and bundled media binaries before uploading installers. Users must approve the first launch in System Settings → Privacy & Security → Open Anyway. Windows and Linux installers remain unsigned. The version tag must match apps/desktop/package.json. The workflow builds installers for each platform into a draft release. Publish the complete draft after reviewing it. No updater YAML files or signing secrets are required.
+`updates.mjs` decides when, `installers.mjs` how this copy can be replaced, and `release-files.mjs` names the files of a release:
+
+| Copy | How it is replaced | On an ordinary quit |
+| --- | --- | --- |
+| macOS | `mac-bundle.mjs` unpacks the ZIP, checks it and exchanges the two apps in one system call (`renamex_np`) | Yes |
+| Windows, for one person | The new installer runs silently | Yes |
+| Windows, for everyone | The same, after the administrator prompt | No, only from the button |
+| AppImage | The new file takes the place of the old one in one step, under the name it has | Yes |
+| .deb | `dpkg`, after the system's password window | No, only from the button |
+
+A copy that cannot be replaced shows Download update, which opens its installer in the browser: one that runs from a disk image or a folder that this person may not change, one without `pkexec`, or one where the same version has failed twice.
+
+An update must be newer, come over HTTPS from `WADI_RELEASE_REPOSITORY`, name only the files a release has, and match their size and SHA-512. On a Mac it must also have an intact seal, the same bundle identifier, the expected version and architecture, a macOS that is not too old, and no path or link that leaves the app. The installers have no paid signature, so all this trusts whoever may publish a release in that repository. Squirrel, Electron's own updater for macOS, refuses apps with ad-hoc signatures, which is why Wadi exchanges the app itself.
+
+If Wadi stops during an update, the old app stays, whole. The one exception is a Windows installer that is stopped while it copies files; running it again repairs that. When an update for a quit finds Wadi open again, it waits for the next quit.
+
+`scripts/update-test/run.mjs` builds two versions under another name, installs the first and lets it update to the second from a feed on this computer. `desktop-update-test.yml` runs it on all three systems when something that takes part in an update changes. On a Mac, add `--hidden` to keep its window away. `scripts/update-test/applications.sh` does the same in the real Applications folder; run it yourself, because macOS may ask something.
+
+macOS releases use explicit ad-hoc signing (`identity: "-"`) without Apple certificates or notarization. Hardened runtime is disabled because ad-hoc signatures have no Team ID for library validation. CI verifies the finished app and bundled media binaries before uploading installers. Users must approve the first launch in System Settings → Privacy & Security → Open Anyway; updates that Wadi installs do not ask again. Windows and Linux installers remain unsigned.
+
+#### Publishing a release
+
+1. Raise `version` in `apps/desktop/package.json` and merge it. Installed copies only move to a higher version.
+2. Push the matching tag, such as `v0.4.0`, or run the Build desktop release workflow with `release_tag`. It fills a draft, which nobody is offered. `check-release.mjs` refuses it unless it has exactly these files and the three lists match them:
+   - `Wadi-<version>-mac-arm64.dmg`, `.zip` and `.zip.blockmap`
+   - `Wadi-<version>-win-x64.exe` and `.exe.blockmap`
+   - `Wadi-<version>-linux-amd64.deb` and `Wadi-linux-x64.AppImage`
+   - `latest-mac.yml`, `latest.yml` and `latest-linux.yml`, which installed copies read
+   - `SHA256SUMS`, which covers all of the above
+3. Download the draft's installers and try them. Never replace, rename or remove a file by hand: the lists hold their hashes. Run the workflow again instead.
+4. Publish the draft as the latest release, not as a pre-release. Installed copies find it within six hours.
+
+If a published release is bad, delete it or mark it as a pre-release. Copies that have not updated yet are then offered the one before it, which is not newer, so they stay. Copies that have updated do not go back: publish a fixed release with a higher version. Never publish different files under a version that has been published.
 
 ## iOS home-screen app
 

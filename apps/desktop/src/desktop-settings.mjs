@@ -6,7 +6,7 @@ const lookFields = { size: z.number().int().min(80).max(150), background: z.stri
 /** What the page may change about its window: its zoom in percent, and its colour while a page loads. */
 export const lookSchema = z.object(lookFields).partial().strict();
 
-const reopenSchema = z.object({ path: z.string().regex(/^\/[\w/%.:-]*$/), fullscreen: z.boolean() });
+const reopenSchema = z.object({ path: z.string().regex(/^\/(?!\/)[^\s?#\\]*$/), fullscreen: z.boolean() });
 const attemptsSchema = z.object({ version: z.string(), count: z.number().int().positive() });
 
 /** What has to be known before the page has loaded. Everything else is kept by the page itself. */

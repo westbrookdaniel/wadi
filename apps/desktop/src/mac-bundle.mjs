@@ -1,10 +1,12 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { lstat, mkdir, open, readdir, realpath, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { newerVersion } from './release-files.mjs';
 const run = async (program, ...args) => (await promisify(execFile)(program, args, { maxBuffer: 64 * 1024 * 1024 })).stdout;
 const infoOf = async bundle => JSON.parse(await run('/usr/bin/plutil', '-convert', 'json', '-o', '-', join(bundle, 'Contents/Info.plist')));
+/** Inside Electron, Node's own `rm` takes an app.asar for a folder and stops halfway. */
+export const removeBundle = folder => run('/bin/rm', '-rf', folder);
 const refuse = reason => { throw new Error(`Refused update: ${reason}`); };
 
 /** The one app a zip holds. Throws when any entry would be written elsewhere, by its name or through a link. */
@@ -34,7 +36,7 @@ async function architecture(program) {
 }
 /** Unpacks a downloaded update into an empty folder, and returns the app in it if it may replace the running one. */
 export async function unpackBundle({ zip, folder, running, version, currentVersion, arch, system }) {
-  await rm(folder, { recursive: true, force: true });
+  await removeBundle(folder);
   try {
     const name = bundleName((await run('/usr/bin/zipinfo', '-1', zip)).split('\n').filter(Boolean));
     await mkdir(folder, { recursive: true, mode: 0o700 });
@@ -50,7 +52,7 @@ export async function unpackBundle({ zip, folder, running, version, currentVersi
     if (info.CFBundleExecutable !== now.CFBundleExecutable || await architecture(join(next, 'Contents/MacOS', info.CFBundleExecutable)) !== arch) refuse('another architecture');
     if (system.localeCompare(info.LSMinimumSystemVersion ?? '0', 'en', { numeric: true }) < 0) refuse('this macOS is too old');
     return next;
-  } catch (error) { await rm(folder, { recursive: true, force: true }); throw error; }
+  } catch (error) { await removeBundle(folder); throw error; }
 }
 /**
  * Exchanges two folders in one step: whenever this stops, a whole app is in place.

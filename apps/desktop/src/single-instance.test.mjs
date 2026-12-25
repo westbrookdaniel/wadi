@@ -63,3 +63,8 @@ test('a launch while the first is quitting opens Wadi once it has gone', () => {
   closed.again({ fullscreen: true });
   assert.deepEqual(closed.calls.slice(1), [['relaunch', { args: ['--fullscreen'], execPath: '/home/viewer/Wadi.AppImage' }]]);
 });
+test('a restart opens Wadi once, also when someone opens it meanwhile', () => {
+  const { instance, again, calls } = launch({ argv: ['wadi', '--fullscreen'] });
+  instance.quitting(); instance.reopen(); again({ fullscreen: false }); instance.reopen();
+  assert.deepEqual(calls.slice(1), [['relaunch', { args: [] }]]);
+});

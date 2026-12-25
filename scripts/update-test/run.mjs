@@ -1,17 +1,18 @@
 // Installs one version of Wadi, publishes the next on this computer and lets the app update itself.
-// node scripts/update-test/run.mjs mac|windows|windows-everyone|appimage|deb [--hidden] [--keep]
+// node scripts/update-test/run.mjs mac|windows|windows-everyone|appimage|deb [--hidden] [--keep] [--applications]
+// applications.sh explains the last one, which is only for a Mac with someone in front of it.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync } from 'node:fs';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { createReadStream, existsSync, realpathSync } from 'node:fs';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { releaseFiles } from '../../apps/desktop/src/release-files.mjs';
 
-const kind = process.argv[2], hidden = process.argv.includes('--hidden'), FEED = 47811, CONTROL = 47812, OLD = '9.0.0', NEW = '9.0.1', NAME = 'Wadi Update Test';
-const work = await realpath(await mkdtemp(join(tmpdir(), 'wadi-update-test-'))), desktop = resolve('apps/desktop');
+const kind = process.argv[2], hidden = process.argv.includes('--hidden'), applications = kind === 'mac' && process.argv.includes('--applications'), FEED = 47811, CONTROL = 47812, OLD = '9.0.0', NEW = '9.0.1', NAME = 'Wadi Update Test';
+const work = realpathSync.native(await mkdtemp(join(tmpdir(), 'wadi-update-test-'))), desktop = resolve('apps/desktop');
 const file = version => join(work, 'release', version, releaseFiles(version)[{ mac: 'mac', windows: 'windows', 'windows-everyone': 'windows', appimage: 'appimage', deb: 'deb' }[kind]]);
 const pause = ms => new Promise(done => setTimeout(done, ms));
 const hash = async path => createHash('sha512').update(await readFile(path)).digest('base64');
@@ -25,11 +26,15 @@ async function until(what, attempt, seconds = 60) {
 /** How to install, start and inspect Wadi on each system. `folder` is where it goes. */
 const folder = join(work, 'Installed Here');
 const windowsFolder = kind === 'windows-everyone' ? join(process.env.ProgramFiles ?? '', NAME) : folder;
+const bundle = join(applications ? '/Applications' : folder, `${NAME}.app`);
 const systems = {
   mac: {
-    exe: join(folder, `${NAME}.app/Contents/MacOS/${NAME}`),
-    install: async () => { await rm(folder, { recursive: true, force: true }); await mkdir(folder); run('ditto', ['-x', '-k', file(OLD), folder]); },
-    version: () => run('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', join(folder, `${NAME}.app/Contents/Info.plist`)]).trim(),
+    exe: join(bundle, `Contents/MacOS/${NAME}`),
+    install: async () => { await rm(bundle, { recursive: true, force: true }); run('ditto', ['-x', '-k', file(OLD), dirname(bundle)]); },
+    version: () => run('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', join(bundle, 'Contents/Info.plist')]).trim(),
+    // As from the Finder: macOS then judges the app itself, and not the terminal that this runs in.
+    ...(applications ? { open: () => run('open', ['-n', bundle]) } : {}),
+    uninstall: () => run('rm', ['-rf', bundle]),
     onQuit: true,
   },
   windows: {
@@ -71,12 +76,17 @@ const feed = createServer(async (request, response) => {
 const pids = new Set();
 const ask = async command => { const response = await fetch(`http://127.0.0.1:${CONTROL}/${command}`, { signal: AbortSignal.timeout(20000) }); const text = await response.text(); if (!response.ok) throw new Error(text); return JSON.parse(text); };
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const open = () => spawn(system.exe, [], { detached: true, stdio: 'ignore' }).unref();
+const open = () => system.open ? system.open() : spawn(system.exe, [], { detached: true, stdio: 'ignore' }).unref();
 const running = async () => { const status = await until('Wadi to open', () => ask('status')); pids.add(status.pid); return status; };
 const start = async () => { open(); return running(); };
 const gone = pid => until('Wadi to close', () => !alive(pid));
 const quit = async ({ pid }) => { await ask('quit'); await gone(pid); };
-const ready = async () => { await ask('check'); return until('the update to be ready', async () => { const { update } = await ask('status'); if (update.kind === 'error') throw new Error(update.message); return update.kind === 'ready' && update; }, 120); };
+const ready = async () => {
+  await ask('check');
+  const update = await until('the update to be ready', async () => { const status = await ask('status'); return ['ready', 'error'].includes(status.update.kind) && status.update; }, 120);
+  if (update.kind === 'error') throw new Error(update.message);
+  return update;
+};
 /** Attempts at the same version are counted, and every part here tries that one again. */
 const forget = () => rm(join(work, 'data/Wadi/desktop-settings.json'), { force: true });
 
@@ -121,6 +131,7 @@ const parts = {
   },
 };
 
+if (applications && existsSync(bundle)) throw new Error(`${bundle} is already there. Remove it first.`);
 try {
   await mkdir(join(work, 'entry')); await writeFile(join(work, 'entry/work.json'), JSON.stringify({ work, control: CONTROL, hidden }));
   const pnpm = (args, env) => run('pnpm', args, { cwd: desktop, shell: process.platform === 'win32', env: { ...process.env, ...env }, stdio: ['ignore', 'ignore', 'inherit'] });
