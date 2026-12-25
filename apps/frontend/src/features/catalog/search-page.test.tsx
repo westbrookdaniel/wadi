@@ -154,7 +154,7 @@ describe('when part of a search fails', () => {
   })
   it('keeps the results when the same search fails later', async () => {
     const { queryClient } = await search('harbour'); await screen.findByText('Harbour a')
-    down.add('/api/'); await act(() => queryClient.refetchQueries())
+    down.add('/api/'); await act(async () => { await queryClient.refetchQueries(); await new Promise(done => setTimeout(done, 20)) })
     expect(screen.getByText('Harbour a')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
   })

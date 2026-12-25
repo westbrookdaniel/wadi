@@ -28,7 +28,7 @@ export function GuidePage(handlers: Handlers) {
   if (isLoading || !guide) return <GuideSkeleton phone={phone} />
   if (!guide.channels.length) return <NoChannels ready={guide.ready} onReady={refresh} onNew={() => handlers.onEdit()} />
   const note = isOld ? <ErrorState title="Couldn’t update channels" onRetry={refresh} /> : isFilling ? <p role="status" className="text-xs text-muted-foreground">Finding episodes for your channels…</p> : null
-  return phone ? <OnNow channels={guide.channels} note={note} {...handlers} /> : <Timetable channels={guide.channels} ready={guide.ready} isOld={isOld} note={note} {...handlers} />
+  return phone ? <OnNow channels={guide.channels} isOld={isOld} note={note} {...handlers} /> : <Timetable channels={guide.channels} ready={guide.ready} isOld={isOld} note={note} {...handlers} />
 }
 
 function useChannelActions() {
@@ -112,6 +112,7 @@ function Timetable({ channels, ready, isOld, note, onWatch, onEdit, onOpenMedia 
     </section>
 
     <div ref={pad} className="min-w-0 pb-10">
+      {isOld ? <div className="px-[50px] pb-4">{note}</div> : null}
       <div ref={grid} onKeyDown={move} className="guide-scroll relative overflow-x-auto overscroll-x-contain" tabIndex={-1}>
         <div className="relative" style={{ width: 250 + left(HOURS * 3600) }}>
           <div className="relative ml-[250px] h-9 text-[13px] text-muted-foreground tabular-nums" aria-hidden="true">
@@ -127,12 +128,12 @@ function Timetable({ channels, ready, isOld, note, onWatch, onEdit, onOpenMedia 
               </div>
               {lineup(entry, now).filter(programme => programme.end > from && programme.start < from + HOURS * 3600).map(programme => <Cell key={programme.id} programme={safe(programme)} from={from} now={now} channel={entry}
                 selected={entry.id === channel.id && programme.id === item?.id} onSelect={() => setChosen({ channel: entry.id, item: programme.id })} onWatch={() => onWatch(entry.id)} />)}
-              {!entry.items.length ? <p className="absolute inset-y-0 left-[250px] flex items-center px-4 text-[13px] text-muted-foreground">{entry.pending ? 'Finding episodes…' : 'Nothing to play yet'}</p> : null}
+              {!entry.items.length && !isOld ? <p className="absolute inset-y-0 left-[250px] flex items-center px-4 text-[13px] text-muted-foreground">{entry.pending ? 'Finding episodes…' : 'Nothing to play yet'}</p> : null}
             </div>)}
           </section>)}
         </div>
       </div>
-      {note ? <div className="px-[50px] pt-3">{note}</div> : null}
+      {note && !isOld ? <div className="px-[50px] pt-3">{note}</div> : null}
       {!channels.some(entry => entry.kind === 'own') ? <p className="px-[50px] pt-4 text-[13px] text-muted-foreground">Make a channel from any shows and films, and it appears here.</p> : null}
     </div>
   </div>
@@ -162,7 +163,7 @@ function Cell({ programme, channel, from, now, selected, onSelect, onWatch }: { 
   </button>
 }
 
-function OnNow({ channels, note, onWatch, onEdit, onOpenMedia }: Handlers & { channels: Channel[]; note: ReactNode }) {
+function OnNow({ channels, isOld, note, onWatch, onEdit, onOpenMedia }: Handlers & { channels: Channel[]; isOld: boolean; note: ReactNode }) {
   const now = useNow(10)
   const { keep, swap } = useChannelActions(), { picture } = useSafeProgramme()
   const swapping = swap.isPending ? swap.variables.id : undefined
@@ -173,7 +174,7 @@ function OnNow({ channels, note, onWatch, onEdit, onOpenMedia }: Handlers & { ch
       {channels.map(channel => {
         const item = onNow(channel, now), next = nextAfter(channel, item, now)
         const progress = item ? Math.min(100, (now - item.start) / (item.end - item.start) * 100) : 0
-        const status = channel.id === swapping ? 'Finding something else…' : !item ? channel.pending ? 'Finding episodes…' : 'Nothing to play yet'
+        const status = channel.id === swapping ? 'Finding something else…' : !item ? isOld ? null : channel.pending ? 'Finding episodes…' : 'Nothing to play yet'
           : channel.mode === 'waits' ? [item.label, channel.position ? `${Math.max(1, Math.round((item.end - now) / 60))} min left` : 'ready when you are'].filter(Boolean).join(', ')
             : `Until ${clockTime(item.end)}${next ? `, then ${next.media.name}` : ''}`
         return <li key={channel.id} className="flex items-center gap-1">
@@ -185,7 +186,7 @@ function OnNow({ channels, note, onWatch, onEdit, onOpenMedia }: Handlers & { ch
             <span className="grid min-w-0 gap-1">
               <span className={cn('truncate text-[13px] font-medium', numberColour[channel.colour])}><span className="mr-1.5 tabular-nums">{channel.number}</span>{channel.name}</span>
               <span className="truncate text-base font-medium">{item?.media.name ?? 'Nothing on'}</span>
-              <span className="line-clamp-2 text-[13px] text-muted-foreground">{status}</span>
+              {status ? <span className="line-clamp-2 text-[13px] text-muted-foreground">{status}</span> : null}
             </span>
           </button>
           <OptionsMenu label={`Options for ${channel.name}`} options={[

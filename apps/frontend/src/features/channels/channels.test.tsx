@@ -1,4 +1,4 @@
-import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useContext, useState } from 'react'
@@ -14,7 +14,7 @@ import { useDeviceStore } from '@/store/device-store'
 import { toggleAppFullscreen } from '@/lib/keyboard'
 import { fakeFullscreen } from '@/test/fullscreen'
 
-import { channelKeys, type Channel, type Programme } from './channels'
+import { channelKeys, mixQuery, previewQuery, type Channel, type Programme } from './channels'
 import { ChannelsArea } from './channels-area'
 import { ChannelEditor, type EditorView } from './editor'
 import { GuidePage } from './guide'
@@ -118,6 +118,22 @@ describe('a guide that fails', () => {
     expect(await alert()).toBe('Couldn’t update channelsTry again')
     expect(screen.getByRole('heading', { name: 'Nothing on yet' })).toBeInTheDocument()
     expect(screen.queryByText(/None of your addons/)).toBeNull()
+  })
+  it.each([[false], [true]])('says nothing about channels it knows nothing new about (phone: %s)', async isPhone => {
+    phone = isPhone; channels = [channel(1, 'Drama', []), channel(2, 'Films', [], { pending: 3 })]; fail('/api/channels/refresh'); mount(<GuidePage {...handlers()} />)
+    expect(await alert()).toBe('Couldn’t update channelsTry again'); expect(screen.getAllByText('Films').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Nothing to play yet|Finding episodes/)).toBeNull()
+  })
+  it('says so above the timetable, not below every channel', async () => {
+    fail('/api/channels/refresh'); mount(<GuidePage {...handlers()} />)
+    expect((await screen.findByRole('alert')).compareDocumentPosition(screen.getByRole('group', { name: 'Channel 1, For You' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  })
+  it.each([['a preview', () => previewQuery({ sources: [{ type: 'series', id: 'harbour', name: 'Harbour' }], timeZone: 'UTC', slots: [] } as never, 'seed')], ['a mix', () => mixQuery({ mix: {} as never, keep: [] })]])('stops asking for the rest of %s once that fails', async (_, query) => {
+    let asked = 0
+    api.mockImplementation(async () => { if (++asked > 1) throw new Error('Down'); return { pending: 3 } })
+    const Page = () => <p>{useQuery(query() as never).isError ? 'Failed' : 'Asking'}</p>
+    mount(<Page />); expect(await screen.findByText('Failed', {}, { timeout: 4000 })).toBeInTheDocument()
+    const before = asked; await act(() => new Promise(done => setTimeout(done, 1000))); expect(asked).toBe(before)
   })
   it('is not empty because it never loaded', async () => {
     channels = []; fail('/api/channels', '/api/channels/refresh'); mount(<GuidePage {...handlers()} />)

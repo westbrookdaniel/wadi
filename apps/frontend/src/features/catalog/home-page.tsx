@@ -53,7 +53,7 @@ export function HomePage({
   const continueStandIn = isMissing(continueWatching) ? <ErrorState title="Couldn’t load" onRetry={() => void continueWatching.refetch()} /> : continueWatching.isLoading ? <Skeleton className="h-24 rounded-md" /> : null
   const showContinueWatching = Boolean(continueItems.length || continueStandIn) && rows.some(row => row.kind === 'continue')
   // Only when everything answered: without the catalogs we cannot tell a new account from a failed request.
-  const showSetup = [...queries, ...listItems].every(query => Array.isArray(query.data) ? !query.data.length : query.data) && !isLoading
+  const showSetup = !isLoading && [lists, browseLayout].every(query => query.data) && [catalogs, continueWatching, ...listItems].every(query => query.data?.length === 0)
 
   if (hasNothing && !isLoading) return <ErrorState title="Couldn’t load Home" onRetry={() => queries.forEach(query => void query.refetch())} />
 

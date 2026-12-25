@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react'
-import { catalogsQuery, fetchCatalogItems, listItemsQuery, listsQuery } from '@/api/queries'
+import { catalogsQuery, fetchCatalogItems, isMissing, listItemsQuery, listsQuery } from '@/api/queries'
 import type { MediaPreview } from '@/api/types'
 import { EmptyState, ErrorState, PosterSkeletonGrid } from '@/components/status'
 import { Button } from '@/components/ui/button'
@@ -51,11 +51,11 @@ export function DiscoverPage({ search, onChange, onOpenMedia }: {
     ? (listItems.data ?? []).filter(item => !type || item.media_type === type).map(item => ({ id: item.media_id, type: item.media_type, name: item.title, poster: item.poster ?? undefined, releaseInfo: item.release_info ?? undefined, raw: item.meta ?? {} }))
     : catalogItems
   const loading = catalogs.isLoading || lists.isLoading || (source?.kind === 'watchlist' ? listItems.isLoading : items.isLoading)
-  const error = catalogs.error ?? lists.error ?? (source?.kind === 'watchlist' ? listItems.error : items.error)
-  const retry = () => {
-    for (const query of [catalogs, lists, listItems]) if (query.error) void query.refetch()
-    if (items.error) void (items.data ? items.fetchNextPage() : items.refetch())
-  }
+  const failed = [
+    { query: catalogs, title: 'Couldn’t load catalogs' },
+    { query: lists, title: 'Couldn’t load your lists' },
+    { query: source?.kind === 'watchlist' ? listItems : items, title: 'Couldn’t load titles' },
+  ].filter(({ query }) => isMissing(query))
   const typing = useRef(new Set<() => void>())
   // In the same event as the opening: a filter sent any sooner would replace the pressed card before it opens.
   const openMedia = (media: MediaPreview) => { typing.current.forEach(send => send()); onOpenMedia(media) }
@@ -83,12 +83,11 @@ export function DiscoverPage({ search, onChange, onOpenMedia }: {
       </label>)}
     </div>
     {loading ? <PosterSkeletonGrid label="Loading titles" /> : null}
-    {error && !visible.length ? <ErrorState error={error} onRetry={retry} /> : null}
+    {failed.map(({ query, title }) => <ErrorState key={title} title={title} onRetry={() => void query.refetch()} />)}
     {incomplete ? <EmptyState title={missing ? `Choose ${typeLabel(missing.name).toLowerCase()} to browse` : 'Choose a content type to use this catalog’s filters'} /> : null}
-    {!loading && !error && !incomplete && !visible.length ? <EmptyState title={sources.length ? 'No titles found' : 'No catalogs installed'} body={sources.length ? 'Try another catalog or filter.' : 'Add an addon in Settings to start discovering.'} /> : null}
+    {!loading && !failed.length && !incomplete && !visible.length ? <EmptyState title={sources.length ? 'No titles found' : 'No catalogs installed'} body={sources.length ? 'Try another catalog or filter.' : 'Add an addon in Settings to start discovering.'} /> : null}
     <div className={mediaGrid}>{visible.map(media => <MediaCard key={`${media.type}:${media.id}`} media={media} onOpen={() => openMedia(media)} />)}</div>
-    {error && visible.length ? <ErrorState error={error} onRetry={retry} /> : null}
-    {!error && source?.kind === 'catalog' && items.hasNextPage ? <div className="flex justify-center"><Button variant="outline" disabled={items.isFetchingNextPage} onClick={() => void items.fetchNextPage()}>{items.isFetchingNextPage ? 'Loading…' : 'Load more'}</Button></div> : null}
+    {items.isFetchNextPageError ? <ErrorState title="Couldn’t load more" onRetry={() => void items.fetchNextPage()} /> : source?.kind === 'catalog' && items.hasNextPage ? <div className="flex justify-center"><Button variant="outline" disabled={items.isFetchingNextPage} onClick={() => void items.fetchNextPage()}>{items.isFetchingNextPage ? 'Loading…' : 'Load more'}</Button></div> : null}
   </div>
 }
 

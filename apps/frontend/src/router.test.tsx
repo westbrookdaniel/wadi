@@ -94,7 +94,7 @@ it('leaves the page over a channel being made the way it came, so Back goes on t
 describe('a page that crashes', () => {
   beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(console, 'warn').mockImplementation(() => {}) })
   afterEach(() => { broken.page = broken.frame = false; vi.restoreAllMocks() })
-  const crashed = async () => { expect(await screen.findByText('Something went wrong')).toBeInTheDocument(); expect(document.body.textContent).not.toContain('secret'); expect(screen.getByRole('button', { name: 'Go to Home' })).toBeInTheDocument() }
+  const crashed = async () => { expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong'); expect(document.body.textContent).not.toContain('secret'); expect(screen.getByRole('button', { name: 'Go to Home' })).toBeInTheDocument() }
 
   it('keeps the navigation, and opens when tried again', async () => {
     broken.page = true; await act(() => router.navigate({ to: '/discover' })); show(); await crashed()

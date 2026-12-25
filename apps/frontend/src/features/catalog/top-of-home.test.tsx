@@ -110,7 +110,7 @@ describe('the banner', () => {
     catalogs.one = 'fail'; const again = () => act(() => client.refetchQueries({ queryKey: ['catalog'] }))
     home(layoutOf([key('one')]))
     expect(await screen.findByText('Couldn’t load suggestions')).toBeInTheDocument()
-    catalogs.one = ['A1', 'A2']; await userEvent.click(within(screen.getByRole('region', { name: 'No suggestions available' })).getByRole('button', { name: 'Try again' }))
+    catalogs.one = ['A1', 'A2']; await userEvent.click(within(screen.getByRole('region', { name: 'Suggestions' })).getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(shown()).toBe('A1'))
     cleanup(); client.clear(); catalogs.one = 'fail'
     home(layoutOf([key('one'), key('two')]))

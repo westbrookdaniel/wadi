@@ -112,6 +112,12 @@ describe('HomePage loading and state transitions', () => {
   })
 })
 
+it('leads a new account to addons, though it has a list for saved titles', async () => {
+  apiRequestMock.mockImplementation(async (path: string) => path === '/api/lists' ? { items: [{ id: 'saved', name: 'Saved', is_default: true }] } : path === '/api/settings/browse-layout' ? emptyBrowseLayout : { items: [] })
+  renderHomePage()
+  expect(await screen.findByText('Add an addon to get started')).toBeInTheDocument()
+})
+
 describe('when part of Home fails', () => {
   const poster = (name: string) => screen.findByRole('button', { name: `Open ${name}` })
   const retries = () => screen.getAllByRole('button', { name: 'Try again' })

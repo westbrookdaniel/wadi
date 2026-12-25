@@ -52,7 +52,7 @@ export const previewQuery = (config: ChannelConfig, seed: string, id?: string) =
   queryFn: ({ signal }) => apiRequest<Preview>('/api/channels/preview', { method: 'POST', body: { ...config, seed, id }, signal }),
   enabled: config.sources.length > 0,
   // Long lists learn their episodes a few at a time.
-  refetchInterval: query => query.state.data?.pending && query.state.dataUpdateCount < 10 ? 400 : false,
+  refetchInterval: ({ state }) => state.data?.pending && state.dataUpdateCount < 10 && !state.error ? 400 : false,
   staleTime: 60_000,
 })
 
@@ -64,7 +64,7 @@ export const mixQuery = (ask: MixAsk | null) => queryOptions({
   queryFn: ({ signal }) => apiRequest<Found>('/api/channels/mix', { method: 'POST', body: { ...ask, day: localDay() }, signal }),
   enabled: Boolean(ask),
   // Enough for the most a mix may read, from addons that take their time.
-  refetchInterval: query => query.state.data?.pending && query.state.dataUpdateCount < 20 ? 300 : false,
+  refetchInterval: ({ state }) => state.data?.pending && state.dataUpdateCount < 20 && !state.error ? 300 : false,
   staleTime: Infinity, gcTime: 60_000, retry: false,
 })
 
