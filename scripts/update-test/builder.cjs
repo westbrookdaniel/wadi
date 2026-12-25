@@ -10,5 +10,6 @@ module.exports = {
   // A file that only this version has, to find out whether an update leaves old ones behind.
   extraResources: [...production.extraResources, { from: __dirname, to: `only-in-${version}`, filter: ['entry.mjs'] }],
   extraMetadata: { version, main: 'update-test/entry.mjs', updateTest },
+  deb: { ...production.deb, compression: 'gz' },
   mac: { ...production.mac, target: ['zip'], extendInfo: updateTest.hidden ? { LSUIElement: true } : {} },
 };
