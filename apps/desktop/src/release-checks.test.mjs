@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkElectron, electronProblem } from '../scripts/electron-support.mjs';
-import { ARCHIVES, verifiedArchive } from '../scripts/media-binaries.mjs';
+import { ARCHIVES, FFMPEG_COMMIT, verifiedArchive } from '../scripts/media-binaries.mjs';
 
 test('an Electron that no longer gets fixes is a problem, and only then', async () => {
   assert.equal(electronProblem('45.8.2', '45.8.2'), null);
@@ -24,6 +24,14 @@ test('a registry that is down, slow or confused only warns', async () => {
   }
   assert.match(await checkElectron('1.0.0', { request: async () => Response.json({ latest: '45.8.2' }), warn: assert.fail }), /Move to 45\.8\.2/);
 });
+test('the prepared programs come with every licence they need', async () => {
+  const shipped = name => readFile(new URL(`../assets/${name}`, import.meta.url), 'utf8');
+  assert.match(await shipped('FFmpeg-LICENSE.txt'), /GNU GENERAL PUBLIC LICENSE\s+Version 3/);
+  const notes = await shipped('FFmpeg-build-notes.txt');
+  assert.match(notes, new RegExp(`/tree/${FFMPEG_COMMIT}`));
+  if (notes.includes('--enable-libfdk-aac')) assert.match(await shipped('FDK-AAC-LICENSE.txt'), /Fraunhofer[^]+NO PATENT LICENSE/);
+  else await assert.rejects(access(new URL('../assets/FDK-AAC-LICENSE.txt', import.meta.url)));
+});
 test('FFmpeg is used only when it is exactly the pinned file', async () => {
   const cache = await mkdtemp(join(tmpdir(), 'wadi-archive-test-')), good = Buffer.from('the pinned file');
   const source = { url: 'https://example.invalid/ffmpeg.tar.xz', sha256: createHash('sha256').update(good).digest('hex') };
@@ -34,14 +42,14 @@ test('FFmpeg is used only when it is exactly the pinned file', async () => {
     assert.equal(asked, 1, 'the wrong file is not asked for again');
     assert.deepEqual(await readdir(cache), []);
     asked = 0;
-    const path = await verifiedArchive(source, cache, { download: serving(new Error('reset'), good) });
+    const path = await verifiedArchive(source, cache, { pause: 0, download: serving(new Error('reset'), good) });
     assert.deepEqual(await readFile(path), good);
     await verifiedArchive(source, cache, { download: assert.fail });
     await writeFile(path, 'changed on disk'); asked = 0;
     await verifiedArchive(source, cache, { download: serving(good) });
     assert.deepEqual(await readFile(path), good);
     await rm(path); asked = 0;
-    await assert.rejects(verifiedArchive(source, cache, { download: serving(new Error('offline')) }), /Could not download/);
+    await assert.rejects(verifiedArchive(source, cache, { pause: 0, download: serving(new TypeError('fetch failed', { cause: new Error('offline') })) }), /Could not download .*: offline/);
     assert.equal(asked, 3);
   } finally { await rm(cache, { recursive: true, force: true }); }
   for (const { url, sha256 } of Object.values(ARCHIVES)) { assert.match(url, /^https:\/\/github\.com\/jellyfin\/jellyfin-ffmpeg\/releases\/download\/v/); assert.match(sha256, /^[0-9a-f]{64}$/); }

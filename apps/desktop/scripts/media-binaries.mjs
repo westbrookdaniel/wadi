@@ -24,7 +24,7 @@ export const ARCHIVES = {
 const matches = (bytes, sha256) => createHash('sha256').update(bytes).digest('hex') === sha256;
 
 /** The path of an archive whose contents have just been checked, downloaded only when there is no good copy yet. */
-export async function verifiedArchive({ url, sha256 }, cache, { download = fetch, attempts = 3 } = {}) {
+export async function verifiedArchive({ url, sha256 }, cache, { download = fetch, attempts = 3, pause = 2000 } = {}) {
   const path = join(cache, `${sha256}-${url.split('/').at(-1)}`);
   const saved = await readFile(path).catch(() => null);
   if (saved && matches(saved, sha256)) return path;
@@ -34,7 +34,11 @@ export async function verifiedArchive({ url, sha256 }, cache, { download = fetch
       const response = await download(url, { signal: AbortSignal.timeout(300000) });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       bytes = Buffer.from(await response.arrayBuffer());
-    } catch (error) { if (attempt >= attempts) throw new Error(`Could not download ${url}: ${error.message}`); }
+    } catch (error) {
+      // Node says only "fetch failed", and keeps the reason in the cause.
+      if (attempt >= attempts) throw new Error(`Could not download ${url}: ${error.cause?.message ?? error.message}`);
+      await new Promise(done => setTimeout(done, pause * attempt));
+    }
   }
   // Never retried: the wrong bytes are a reason to stop, not to ask again.
   if (!matches(bytes, sha256)) throw new Error(`${url} does not match its pinned SHA-256`);
@@ -44,15 +48,15 @@ export async function verifiedArchive({ url, sha256 }, cache, { download = fetch
   return path;
 }
 
-/** Puts the pinned ffmpeg and ffprobe, their licence and their source notes in `target`. */
-export async function installMediaBinaries({ target, cache, licence, platform = process.platform, arch = process.arch }) {
+/** Puts the pinned ffmpeg and ffprobe, their licences from `licences` and their source notes in `target`. */
+export async function installMediaBinaries({ target, cache, licences, platform = process.platform, arch = process.arch }) {
   const source = ARCHIVES[`${platform}-${arch}`];
   if (!source) throw new Error(`Wadi has no FFmpeg for ${platform}-${arch}`);
   const path = await verifiedArchive(source, cache), unpacked = await mkdtemp(join(tmpdir(), 'wadi-ffmpeg-'));
   const suffix = platform === 'win32' ? '.exe' : '';
   try {
     // Git's tar comes first in some Windows shells, and cannot open a zip.
-    await run(process.platform === 'win32' ? join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar', ['-xf', path, '-C', unpacked]);
+    await run(process.platform === 'win32' ? join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar', ['-xf', path, '-C', unpacked, 'ffmpeg' + suffix, 'ffprobe' + suffix]);
     await mkdir(target, { recursive: true });
     for (const name of ['ffmpeg', 'ffprobe']) {
       const file = join(target, name + suffix);
@@ -64,8 +68,11 @@ export async function installMediaBinaries({ target, cache, licence, platform = 
   } finally { await rm(unpacked, { recursive: true, force: true }); }
   const { stdout } = await run(join(target, 'ffmpeg' + suffix), ['-version'], { windowsHide: true });
   if (!stdout.startsWith(`ffmpeg version ${FFMPEG_VERSION.split('-')[0]}-Jellyfin `)) throw new Error('The bundled FFmpeg is not the pinned version');
-  await copyFile(licence, join(target, 'FFmpeg-LICENSE.txt'));
-  await writeFile(join(target, 'FFmpeg-build-notes.txt'), `Wadi includes unmodified ffmpeg and ffprobe programs from jellyfin-ffmpeg ${FFMPEG_VERSION}.
+  await copyFile(join(licences, 'ffmpeg-license.txt'), join(target, 'FFmpeg-LICENSE.txt'));
+  // Its licence asks for the whole text beside every copy. The Mac programs are built without it.
+  const fdk = stdout.includes('--enable-libfdk-aac');
+  if (fdk) await copyFile(join(licences, 'fdk-aac-license.txt'), join(target, 'FDK-AAC-LICENSE.txt'));
+  await writeFile(join(target, 'FFmpeg-build-notes.txt'), `Wadi includes the ffmpeg and ffprobe programs from jellyfin-ffmpeg ${FFMPEG_VERSION}. Only their macOS signature is changed.
 They are separate programs under the GNU General Public License, version 3 (see FFmpeg-LICENSE.txt).
 
 Download:    ${source.url}
@@ -73,10 +80,10 @@ SHA-256:     ${source.sha256}
 Source code: ${REPOSITORY}/tree/${FFMPEG_COMMIT}
              The "builder" and "msys2" folders there name the exact source of every library included.
 FFmpeg:      https://ffmpeg.org
-
-The Windows and Linux programs include Fedora's reduced version of the Fraunhofer FDK AAC library, under its own
-licence: https://gitlab.freedesktop.org/wtaymans/fdk-aac-stripped/-/blob/master/NOTICE
-
+${fdk ? `
+They include Fedora's Third-Party Modified Version of the Fraunhofer FDK AAC Codec Library for Android, under its own
+licence (see FDK-AAC-LICENSE.txt). Source code: https://gitlab.freedesktop.org/wtaymans/fdk-aac-stripped
+` : ''}
 ${stdout.trim()}
 `);
 }

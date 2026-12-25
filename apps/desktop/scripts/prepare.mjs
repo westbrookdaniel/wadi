@@ -11,7 +11,7 @@ if (process.env.CI && origin.protocol !== 'https:') throw new Error('Release bui
 await writeFile('desktop-config.json', JSON.stringify({ origin: origin.origin, releaseRepository: process.env.WADI_RELEASE_REPOSITORY || 'westbrookdaniel/wadi' }));
 // Everything in this folder is shipped, so nothing from an earlier build may stay in it.
 await rm('assets', { recursive: true, force: true });
-await installMediaBinaries({ target: 'assets', cache: 'node_modules/.cache/wadi-ffmpeg', licence: 'resources/ffmpeg-license.txt' });
+await installMediaBinaries({ target: 'assets', cache: 'node_modules/.cache/wadi-ffmpeg', licences: 'resources' });
 if (process.platform === 'darwin') for (const name of ['ffmpeg', 'ffprobe']) await verifyMacBinaryArchitecture(join('assets', name));
 
 // Give the macOS development bundle the same visible name as packaged Wadi.
