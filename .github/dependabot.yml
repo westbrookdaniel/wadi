@@ -15,7 +15,15 @@ updates:
         update-types: ['version-update:semver-major']
       # Later ones are a new cut of the font, which moves text.
       - dependency-name: '@fontsource-variable/geist'
+      # A new major can remove what the app calls, and drops systems it runs on. electron-support.mjs stops a
+      # release once this one is no longer supported.
+      - dependency-name: electron
+        update-types: ['version-update:semver-major']
     groups:
+      # On its own, because CI can't play everything: run web-formats before merging it.
+      # FFmpeg isn't here. It is pinned in apps/desktop/scripts/media-binaries.mjs.
+      player:
+        patterns: [mediabunny, '@mediabunny/*', hls.js]
       minor:
         update-types: [minor, patch]
       major:
