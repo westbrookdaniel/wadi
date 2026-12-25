@@ -1,11 +1,12 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chooseInstaller } from './installers.mjs';
+import { chooseInstaller, runningImage } from './installers.mjs';
 import { bundleName, exchange } from './mac-bundle.mjs';
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'wadi-install-test-')));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -38,9 +39,10 @@ function installed(options = {}) {
 }
 
 test('a Mac app is exchanged whole, twice in a row, whatever it is called', mac, async () => {
-  const { bundle, installer, data } = installed({ name: 'My Wadi.app' });
-  assert.equal(installer.automatic, true);
+  const { bundle, data } = installed({ name: 'My Wadi.app' });
   for (const version of ['0.5.0', '0.6.0']) {
+    const installer = chooseInstaller({ platform: 'darwin', arch: 'arm64', execPath: join(bundle, 'Contents/MacOS/Wadi'), folder: join(data, 'update'), currentVersion: '0.4.0', system: '15.1' });
+    assert.equal(installer.automatic, true);
     await installer.prepare({ file: zipped(app(place(), version)), version });
     installer.install({}); assert.equal(versionOf(bundle), version);
     execFileSync('codesign', ['--verify', '--deep', '--strict', bundle]);
@@ -65,6 +67,18 @@ test('a Mac update that is not exactly the expected app is refused, and nothing 
   }
   const cut = zipped(app(place(), '0.5.0')); writeFileSync(cut, readFileSync(cut).subarray(0, 900));
   await assert.rejects(installer.prepare({ file: cut, version: '0.5.0' })); assert.equal(versionOf(bundle), '0.4.0');
+});
+test('an app that was moved or replaced since it opened is left alone', mac, async () => {
+  const { folder, bundle, installer } = installed();
+  await installer.prepare({ file: zipped(app(place(), '0.5.0')), version: '0.5.0' });
+  renameSync(bundle, join(folder, 'Moved.app')); assert.throws(() => installer.install({}), /replaced or moved/); assert.equal(existsSync(bundle), false);
+  app(folder, '0.9.0'); assert.throws(() => installer.install({}), /replaced or moved/); assert.equal(versionOf(bundle), '0.9.0');
+});
+test('an app opened through a link is replaced where it really is', mac, async () => {
+  const { bundle, data } = installed(), link = join(place(), 'Wadi.app'); symlinkSync(bundle, link);
+  const installer = chooseInstaller({ platform: 'darwin', arch: 'arm64', execPath: join(link, 'Contents/MacOS/Wadi'), folder: join(data, 'update'), currentVersion: '0.4.0', system: '15.1' });
+  await installer.prepare({ file: zipped(app(place(), '0.5.0')), version: '0.5.0' }); installer.install({});
+  assert.equal(versionOf(bundle), '0.5.0'); assert.equal(realpathSync(link), bundle);
 });
 test('no file of a zip may land outside its app', () => {
   assert.equal(bundleName(['Wadi.app/', 'Wadi.app/Contents/', 'Wadi.app/Contents/Info.plist']), 'Wadi.app');
@@ -107,32 +121,58 @@ function appimage({ machine = 0x3e, magic = 'AI\x02', text } = {}) {
   const file = Buffer.alloc(64); file.write('\x7fELF', 0, 'latin1'); file.write(magic, 8, 'latin1'); file.writeUInt16LE(machine, 18); file.write(text, 32);
   const path = join(place(), 'download'); writeFileSync(path, file); return path;
 }
-const linux = (env, resources = root) => chooseInstaller({ platform: 'linux', arch: 'x64', execPath: join(resources, 'wadi'), resources, env });
+const linux = (image, resources = root, options) => chooseInstaller({ platform: 'linux', arch: 'x64', execPath: join(resources, 'wadi'), resources, image, ...options });
 test('an AppImage is replaced in one step under the name it has', posix, async () => {
   const folder = place(), image = join(folder, 'Wadi 0.4.0.AppImage'); cpSync(appimage({ text: 'old' }), image);
-  const installer = linux({ APPIMAGE: image }); assert.equal(installer.automatic, true);
   for (const text of ['new', 'newest']) {
+    const installer = linux(image); assert.equal(installer.automatic, true);
     await installer.prepare({ file: appimage({ text }) }); installer.install({});
     assert.match(readFileSync(image, 'latin1'), new RegExp(`${text}\0`)); assert.equal(statSync(image).mode & 0o777, 0o755); assert.deepEqual(readdirSync(folder), ['Wadi 0.4.0.AppImage']);
   }
+  const installer = linux(image);
   for (const wrong of [{ machine: 0xb7 }, { magic: 'no' }]) await assert.rejects(installer.prepare({ file: appimage({ ...wrong, text: 'wrong' }) }), /not an AppImage/);
   assert.throws(() => installer.install({})); assert.match(readFileSync(image, 'latin1'), /newest/);
   // Killed between the two: what was prepared goes at the next start.
-  await installer.prepare({ file: appimage({ text: 'left' }) }); await linux({ APPIMAGE: image }).tidy(); assert.deepEqual(readdirSync(folder), ['Wadi 0.4.0.AppImage']);
-  chmodSync(folder, 0o555); assert.equal(linux({ APPIMAGE: image }).automatic, false); chmodSync(folder, 0o755);
+  await installer.prepare({ file: appimage({ text: 'left' }) }); await linux(image).tidy(); assert.deepEqual(readdirSync(folder), ['Wadi 0.4.0.AppImage']);
+  chmodSync(folder, 0o555); assert.equal(linux(image).automatic, false); chmodSync(folder, 0o755);
+  // Someone puts a newer one there while Wadi is open.
+  await installer.prepare({ file: appimage({ text: 'late' }) }); rmSync(image); cpSync(appimage({ text: 'by hand' }), image);
+  assert.throws(() => installer.install({}), /replaced or moved/); assert.match(readFileSync(image, 'latin1'), /by hand/);
 });
-test('a .deb waits for the button and is never offered another kind of file', posix, () => {
-  const resources = place(); writeFileSync(join(resources, 'package-type'), 'deb');
-  const installer = linux({}, resources), asked = [];
-  assert.deepEqual([installer.file, installer.manual, installer.onQuit], ['deb', 'deb', false]);
-  installer.install({ updater: { install: (...args) => { asked.push(args); return true; } } }); assert.deepEqual(asked, [[true, false]]);
-  assert.throws(() => installer.install({ updater: { install: () => false } }));
-  assert.deepEqual([linux({}).automatic, linux({}).manual], [false, 'appimage'], 'an unpacked AppImage');
+test('only the AppImage that Wadi runs from counts as its own', posix, () => {
+  const mount = place(), other = place(), env = { APPIMAGE: '/home/viewer/Wadi.AppImage', APPDIR: mount };
+  assert.equal(runningImage({ env, execPath: join(mount, 'wadi') }), env.APPIMAGE);
+  // Opened from a terminal that is itself an AppImage, whose file must never be replaced by Wadi.
+  assert.equal(runningImage({ env, execPath: join(other, 'wadi') }), null);
+  for (const env of [{}, { APPIMAGE: '/a' }, { APPDIR: mount }]) assert.equal(runningImage({ env, execPath: join(mount, 'wadi') }), null);
+  assert.deepEqual([linux(null).automatic, linux(null).manual], [false, 'appimage']);
 });
-test('Windows runs the installer silently, and opens Wadi only after the button', () => {
-  const installer = chooseInstaller({ platform: 'win32', arch: 'x64', execPath: join(place(), 'Wadi.exe') }), asked = [];
+/** What an installer that asks for a password was given to check. */
+const download = () => { const file = join(place(), 'download'); writeFileSync(file, 'installer'); return { file, version: '0.5.0', sha512: createHash('sha512').update('installer').digest('base64') }; };
+test('a .deb asks for one password, for the file that was checked, and changes nothing else', posix, async () => {
+  const system = place(), resources = place(), asked = [], update = download();
+  writeFileSync(join(resources, 'package-type'), 'deb'); writeFileSync(join(resources, 'wadi'), '');
+  const choose = (run = async (...args) => { asked.push(args); }) => linux(null, resources, { root: system, run });
+  for (const path of ['usr/bin/pkexec', 'usr/bin/apt-get', 'var/lib/dpkg/info/wadi.list']) {
+    assert.equal(choose().automatic, false, `without ${path}`);
+    mkdirSync(join(system, path, '..'), { recursive: true }); writeFileSync(join(system, path), '');
+  }
+  const installer = choose(); assert.deepEqual([installer.file, installer.manual, installer.automatic, installer.onQuit], ['deb', 'deb', true, false]);
+  await installer.prepare(update); await installer.install({});
+  assert.equal(asked.length, 1); assert.equal(asked[0][0], join(system, 'usr/bin/pkexec')); assert.deepEqual([asked[0][1][1], asked[0][1].at(-1)], [join(system, 'usr/bin/apt-get'), update.file]);
+  const cancelled = choose(async () => { throw new Error('126'); }); await cancelled.prepare(update); await assert.rejects(cancelled.install({}), /126/);
+  writeFileSync(update.file, 'changed'); await assert.rejects(installer.install({}), /changed/);
+  writeFileSync(join(resources, 'new'), ''); renameSync(join(resources, 'new'), join(resources, 'wadi')); await assert.rejects(installer.install({}), /replaced or moved/);
+  assert.equal(asked.length, 1);
+});
+test('Windows runs the installer silently, and opens Wadi only after the button', async () => {
+  const installer = chooseInstaller({ platform: 'win32', arch: 'x64', execPath: join(place(), 'Wadi.exe') }), asked = [], update = download();
   assert.deepEqual([installer.automatic, installer.onQuit, installer.reopens], [true, true, true]);
-  for (const reopen of [false, true]) installer.install({ updater: { install: (...args) => { asked.push(args); return true; } }, reopen });
+  await installer.prepare(update);
+  const updater = { install: (...args) => { asked.push(args); return true; } };
+  for (const reopen of [false, true]) await installer.install({ updater, reopen });
   assert.deepEqual(asked, [[true, false], [true, true]]);
+  await assert.rejects(installer.install({ updater: { install: () => false } }), /did not start/);
+  rmSync(update.file); await assert.rejects(installer.install({ updater })); assert.equal(asked.length, 2);
   assert.equal(chooseInstaller({ platform: 'win32', arch: 'x64', execPath: join(root, 'missing', 'Wadi.exe') }).onQuit, false);
 });

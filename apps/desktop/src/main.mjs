@@ -10,7 +10,7 @@ import { createApiRequests } from './api-requests.mjs';
 import { createMediaService } from './media.mjs';
 import { lookSchema, openDesktopSettings } from './desktop-settings.mjs';
 import { createUpdates } from './updates.mjs';
-import { chooseInstaller } from './installers.mjs';
+import { chooseInstaller, runningImage } from './installers.mjs';
 import { assertTrustedMainFrame, registerCopyStreamLink } from './clipboard.mjs';
 import { openPlayerLink } from './player-link.mjs';
 import { askBeforeClosing } from './closing.mjs';
@@ -26,7 +26,8 @@ if (process.platform === 'linux') {
 }
 if (existsSync(legacyUserData)) app.setPath('userData', legacyUserData);
 // The lock belongs to the folder chosen above. Nothing before this line may write to it or use the network.
-const instance = claimSingleInstance({ app, argv: process.argv, env: process.env });
+const image = runningImage(process);
+const instance = claimSingleInstance({ app, argv: process.argv, image });
 if (!instance) app.exit(0); // Ends here and now, because Electron is not ready yet.
 protocol.registerSchemesAsPrivileged([{ scheme: 'wadi', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } }]);
 const desktopSettings = await openDesktopSettings(join(app.getPath('userData'), 'desktop-settings.json'));
@@ -204,11 +205,10 @@ let place;
 const updateAttempts = version => desktopSettings.values.updateAttempts?.version === version ? desktopSettings.values.updateAttempts.count : 0;
 updates = createUpdates({
   repository: config.releaseRepository, currentVersion: app.getVersion(), enabled: app.isPackaged, home: app.getPath('home'),
-  installer: chooseInstaller({ platform: process.platform, arch: process.arch, execPath: process.execPath, resources: process.resourcesPath, env: process.env, folder: join(app.getPath('userData'), 'update'), currentVersion: app.getVersion(), system: process.getSystemVersion() }),
+  installer: chooseInstaller({ platform: process.platform, arch: process.arch, execPath: process.execPath, resources: process.resourcesPath, image, folder: join(app.getPath('userData'), 'update'), currentVersion: app.getVersion(), system: process.getSystemVersion() }),
   async loadUpdater() {
     const { autoUpdater } = (await import('electron-updater')).default, [owner, repo] = config.releaseRepository.split('/');
-    // Only the update test has a feed of its own, on this computer.
-    autoUpdater.setFeedURL(config.updateFeed ? { provider: 'generic', url: config.updateFeed } : { provider: 'github', owner, repo });
+    autoUpdater.setFeedURL({ provider: 'github', owner, repo });
     return autoUpdater;
   },
   attempts: updateAttempts,

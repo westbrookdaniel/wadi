@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { claimSingleInstance } from './single-instance.mjs';
 
-function launch({ locked = true, argv = ['wadi'], env } = {}) {
+function launch({ locked = true, argv = ['wadi'], image } = {}) {
   const calls = [];
   let second;
   const app = {
@@ -10,7 +10,7 @@ function launch({ locked = true, argv = ['wadi'], env } = {}) {
     on: (name, listener) => { assert.equal(name, 'second-instance'); second = data => listener({}, [], '/', data); },
     relaunch: options => calls.push(['relaunch', options]),
   };
-  const instance = claimSingleInstance({ app, argv, env });
+  const instance = claimSingleInstance({ app, argv, image });
   return { instance, calls, again: data => second(data), listening: () => Boolean(second) };
 }
 function stubWindow({ minimized = false, destroyed = false } = {}) {
@@ -58,7 +58,7 @@ test('a launch while the first is quitting opens Wadi once it has gone', () => {
   assert.deepEqual(quitting.calls.slice(1), [['relaunch', { args: ['.'] }]], 'once, as it was asked for');
   assert.deepEqual(window.calls, []);
 
-  const closed = launch({ env: { APPIMAGE: '/home/viewer/Wadi.AppImage' } });
+  const closed = launch({ image: '/home/viewer/Wadi.AppImage' });
   closed.instance.opened(stubWindow({ destroyed: true }));
   closed.again({ fullscreen: true });
   assert.deepEqual(closed.calls.slice(1), [['relaunch', { args: ['--fullscreen'], execPath: '/home/viewer/Wadi.AppImage' }]]);
