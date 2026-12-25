@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { createUpdates } from './updates.mjs';
-import { acceptable, newerVersion, releaseFiles } from './release-files.mjs';
+import { newerVersion, releaseFiles, wantedFile } from './release-files.mjs';
 const settle = () => new Promise(done => setTimeout(done, 5));
 const sha512 = `${'A'.repeat(86)}==`;
 const release = (version, change = {}) => ({ version, files: Object.values(releaseFiles(version)).map(url => ({ url, sha512, size: 100, ...change })) });
@@ -141,13 +141,17 @@ test('the menu answers, and asks nothing twice', async t => {
   assert.deepEqual(ready.did('tell'), [['tell', 'Wadi 0.5.0 is ready.', 'Restart to update']]); assert.deepEqual(ready.did('quit'), []);
   const off = await menu({ enabled: false }); assert.equal(off.did('tell').length, 1); assert.deepEqual(off.did('check'), []);
 });
-test('only a newer release with the files of a release is accepted', async t => {
+test('only the file that this copy needs is taken from a newer release', async t => {
   assert.equal(newerVersion('0.10.0', '0.9.0'), true);
   for (const version of ['0.4.0', '0.3.9', '1.0.0-beta', 'v0.5.0', '', undefined]) assert.equal(newerVersion(version, '0.4.0'), false);
-  assert.equal(acceptable(release('0.5.0'), '0.4.0'), true);
-  const bad = [release('0.3.0'), { version: '0.5.0', files: [] }, { version: '0.5.0' }, release('0.5.0', { sha512: 'short' }), release('0.5.0', { size: 0 }), release('0.5.0', { url: 'https://example.invalid/Wadi-0.5.0-mac-arm64.zip' }), { ...release('0.5.0'), files: release('0.6.0').files }];
-  for (const info of bad) assert.equal(acceptable(info, '0.4.0'), false);
+  assert.equal(wantedFile(release('0.5.0'), 'mac').url, 'Wadi-0.5.0-mac-arm64.zip');
+  const bad = [undefined, { version: '0.5.0', files: [] }, { version: '0.5.0' }, { version: '0.5.0', files: [null] }, release('0.5.0', { sha512: 'short' }), release('0.5.0', { size: 0 }), release('0.5.0', { url: 'https://example.invalid/Wadi-0.5.0-mac-arm64.zip' }), { ...release('0.5.0'), files: release('0.6.0').files }];
+  for (const info of bad) assert.equal(wantedFile(info, 'mac'), null);
   const { service, did, checked } = setup({ info: bad.at(-1) }); t.after(service.dispose);
   assert.equal((await checked({ asked: true })).kind, 'error'); assert.deepEqual(did('download'), []);
   assert.throws(() => createUpdates({ repository: 'example/wadi/../other' }), /repository/);
+  // A release of years later, with a file that this version has never heard of.
+  const later = release('1.0.0'); later.files.unshift({ url: 'Wadi-1.0.0-mac-riscv.zip', sha512, size: 100 });
+  const old = setup({ info: later }); t.after(old.service.dispose);
+  assert.equal((await old.checked()).kind, 'ready'); assert.deepEqual(later.files.map(file => file.url), ['Wadi-1.0.0-mac-arm64.zip'], 'the updater can choose no other');
 });

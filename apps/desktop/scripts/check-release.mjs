@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { acceptable, releaseFiles } from '../src/release-files.mjs';
+import { newerVersion, releaseFiles } from '../src/release-files.mjs';
 
 /** Reads the few lines of a latest*.yml that matter. */
 export function readUpdateList(text) {
@@ -29,7 +29,7 @@ export async function checkRelease(folder, tag) {
   for (const [name, { size }] of Object.entries(digests)) if (!size) throw new Error(`${name} is empty`);
   for (const [list, names] of Object.entries(lists)) {
     const info = readUpdateList(await readFile(join(folder, list), 'utf8'));
-    if (info.version !== version || !acceptable(info, '0.0.0') || info.files.map(file => file.url).sort().join() !== [...names].sort().join()) throw new Error(`${list} does not describe ${tag}`);
+    if (info.version !== version || !newerVersion(version, '0.0.0') || info.files.map(file => file.url).sort().join() !== [...names].sort().join()) throw new Error(`${list} does not describe ${tag}`);
     for (const { url, sha512, size } of info.files) if (digests[url].sha512 !== sha512 || digests[url].size !== size) throw new Error(`${list} does not match ${url}`);
   }
   const sums = expected.map(name => `${digests[name].sha256}  ${name}\n`).join('');

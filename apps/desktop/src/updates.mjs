@@ -1,5 +1,5 @@
 import { statfs } from 'node:fs/promises';
-import { acceptable, newerVersion, releaseFiles } from './release-files.mjs';
+import { newerVersion, releaseFiles, wantedFile } from './release-files.mjs';
 
 const HOUR = 60 * 60 * 1000;
 /** Electron's requests have no time limit of their own, and one that hangs would end all updates until Wadi opens again. */
@@ -43,8 +43,7 @@ export function createUpdates({ repository, currentVersion, enabled, installer, 
     try { return (await updater.downloadUpdate(token))[0]; }
     finally { clearTimeout(timer); alive = () => {}; }
   }
-  async function download(info, token) {
-    const { version } = info, wanted = info.files.find(file => file.url === releaseFiles(version)[installer.file]);
+  async function download(version, wanted, token) {
     if (playing()) { whenStopped(); return; }
     // A newer download takes the place of the one before it.
     ready = null;
@@ -71,12 +70,14 @@ export function createUpdates({ repository, currentVersion, enabled, installer, 
       // A release that was withdrawn after it was downloaded is not installed either.
       if (!newerVersion(info.version, currentVersion)) { ready = null; return publish({ kind: 'idle', current: true }); }
       if (info.version === ready) return state;
-      if (!acceptable(info, currentVersion)) throw new Error('Not a release of Wadi');
+      const wanted = wantedFile(info, installer.file);
+      if (!wanted) throw new Error('Not in this release');
       // Trying again and again would not help where it has not worked twice.
       if (!installer.automatic || attempts(info.version) >= 2) return publish({ kind: 'available', version: info.version });
-      if (!info.files.some(file => file.url === releaseFiles(info.version)[installer.file])) throw new Error('Not in this release');
+      // The updater chooses from this list by itself.
+      info.files = [wanted];
       if (!ready) publish({ kind: 'idle' });
-      downloading = download(info, cancellationToken).finally(() => { downloading = null; });
+      downloading = download(info.version, wanted, cancellationToken).finally(() => { downloading = null; });
     } catch { if (!ready) publish(asking ? { kind: 'error', message: 'Could not check for updates. Please try again.' } : before.kind === 'available' ? before : { kind: 'idle' }); }
     return state;
   }

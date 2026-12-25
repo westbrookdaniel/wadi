@@ -1,4 +1,5 @@
-/** The files of one release. The updater accepts no others, and the release workflow requires exactly these. */
+/** The files of one release. The updater takes only its own from these, and the release workflow requires exactly these.
+ * Installed copies look for these names, so none may ever change. */
 export const releaseFiles = version => ({
   dmg: `Wadi-${version}-mac-arm64.dmg`,
   mac: `Wadi-${version}-mac-arm64.zip`,
@@ -15,9 +16,12 @@ export function newerVersion(candidate, current) {
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
   return false;
 }
-/** Whether a release's own description names a newer version and only the files such a release has. */
-export function acceptable(info, current) {
-  const names = Object.values(releaseFiles(info?.version));
-  return newerVersion(info?.version, current) && Array.isArray(info.files) && info.files.length > 0
-    && info.files.every(file => names.includes(file.url) && /^[A-Za-z0-9+/]{86}==$/.test(file.sha512) && file.size > 0);
+/**
+ * The one file of a release that this copy needs, from the release's own description, or null.
+ * Whatever else it names is ignored: a later release may well have files for more systems, and must still reach this copy.
+ */
+export function wantedFile(info, kind) {
+  if (!parse(info?.version) || !Array.isArray(info.files)) return null;
+  const name = releaseFiles(info.version)[kind];
+  return info.files.find(file => file?.url === name && /^[A-Za-z0-9+/]{86}==$/.test(file.sha512) && file.size > 0) ?? null;
 }
