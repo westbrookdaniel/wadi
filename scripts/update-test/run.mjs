@@ -55,7 +55,7 @@ const systems = {
     exe: join(windowsFolder, `${NAME}.exe`), files: windowsFolder, built: 'win-unpacked',
     // NSIS wants its folder last and without quotes.
     install: () => run(file(OLD), ['/S', kind === 'windows-everyone' ? '/allusers' : '/currentuser', `/D=${windowsFolder}`], { windowsVerbatimArguments: true }),
-    version: () => run('powershell', ['-NoProfile', '-Command', `(Get-Item '${join(windowsFolder, `${NAME}.exe`)}').VersionInfo.ProductVersion`]).trim().split('.').slice(0, 3).join('.'),
+    version: () => run('powershell', ['-NoProfile', '-Command', `(Get-Item '${join(windowsFolder, `${NAME}.exe`)}').VersionInfo.ProductVersion`], { stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('.').slice(0, 3).join('.'),
     uninstall: () => run(join(windowsFolder, `Uninstall ${NAME}.exe`), ['/S', kind === 'windows-everyone' ? '/allusers' : '/currentuser']),
     // The runner's user may write anywhere, so a copy for everyone installs on quit there too.
     onQuit: true,
@@ -94,6 +94,8 @@ const ask = async command => { const response = await fetch(`http://127.0.0.1:${
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const open = () => system.open ? system.open() : spawn(system.exe, [], { detached: true, stdio: 'ignore' }).unref();
 const running = async () => { const status = await until('Wadi to open', () => ask('status')); pids.add(status.pid); return status; };
+/** The installer that an update started, on Windows. It works on after Wadi has closed. */
+const installer = basename(file(NEW)), installing = () => process.platform === 'win32' && run('tasklist', ['/FI', `IMAGENAME eq ${installer}`, '/FO', 'CSV', '/NH']).includes(installer);
 const start = async () => { open(); return running(); };
 const gone = pid => until('Wadi to close', () => !alive(pid));
 const quit = async ({ pid }) => { await ask('quit'); await gone(pid); };
@@ -106,7 +108,8 @@ const ready = async () => {
 /** Also one that never answered, by the path that no other program has. */
 async function stopAll() {
   for (const pid of pids) if (alive(pid)) try { process.kill(pid, 'SIGKILL'); } catch { /* It has just gone. */ }
-  if (process.platform !== 'win32') try { execFileSync('pkill', ['-KILL', '-f', `^${dirname(system.exe)}/`]); } catch { /* None was left. */ }
+  if (process.platform === 'win32') try { execFileSync('taskkill', ['/F', '/T', '/IM', installer], { stdio: 'ignore' }); } catch { /* None was left. */ }
+  else try { execFileSync('pkill', ['-KILL', '-f', `^${dirname(system.exe)}/`]); } catch { /* None was left. */ }
   for (let i = 0; i < 40 && [...pids].some(alive); i++) await new Promise(done => setTimeout(done, 250));
   pids.clear();
 }
@@ -157,9 +160,10 @@ const parts = {
   },
   async 'opening Wadi at once after quitting leaves one that works'() {
     const status = await start(); await ready(); await quit(status); open();
-    const next = await running();
+    const next = await running(), from = Date.now();
     // On Windows the installer has to find out, and to give up.
-    await pause(process.platform === 'win32' ? 40000 : 10000);
+    await until('the installer to give up', () => !installing(), 90); console.log(`  no installer after ${Date.now() - from} ms`);
+    await pause(process.platform === 'win32' ? 2000 : 10000);
     assert.equal((await ask('status')).pid, next.pid, 'it was not closed again'); assert.equal(await system.version(), next.version);
     console.log(`  it opened ${next.version}`); await quit(next);
   },
