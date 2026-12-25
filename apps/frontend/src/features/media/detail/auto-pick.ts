@@ -84,6 +84,9 @@ export function speaksLanguage(metadata: StreamMetadata, language: string) {
   return Boolean(metadata.languages.value?.some(spoken => normalizeLanguage(spoken) === language || spoken.startsWith(language + '-')))
 }
 
+/** A day or a moment. Some addons leave out the seconds. */
+const releaseSchema = z.union([z.iso.date(), z.iso.datetime({ offset: true }), z.iso.datetime({ offset: true, precision: -1 })])
+
 export function nextReleasedEpisode(episodes: Episode[], currentId: string | null, now = Date.now()) {
   const ordered = episodes.filter(episode => episode.season !== null && episode.season > 0 && episode.episode !== null)
     .sort((a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0))
@@ -91,7 +94,7 @@ export function nextReleasedEpisode(episodes: Episode[], currentId: string | nul
   if (currentIndex < 0) return null
   const next = ordered[currentIndex + 1]
   if (!next || next.releaseConflicting || !next.released) return null
-  if (!z.iso.date().safeParse(next.released).success && !z.iso.datetime({ offset: true }).safeParse(next.released).success) return null
+  if (!releaseSchema.safeParse(next.released).success) return null
   const timestamp = Date.parse(next.released)
   const releasedAt = timestamp + (/^\d{4}-\d{2}-\d{2}$/.test(next.released) ? 86400000 : 0)
   return Number.isFinite(releasedAt) && releasedAt <= now ? next : null

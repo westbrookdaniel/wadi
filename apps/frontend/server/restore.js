@@ -14,16 +14,16 @@ const id = text(512), kind = text(100);
 const part = (item, most, more = {}) => z.object({ version: z.literal(VERSION), items: z.array(item).min(1).max(most), ...more });
 /** Lists and addons of the file, by the ids they have here. */
 const known = { lists: z.record(z.string(), id).default({}), addons: z.record(z.string(), id).default({}) };
-const profilesInput = part(z.object({ id, name: text(40), avatar_key: z.unknown(), theme_color: z.unknown(), at: date }), 50);
+const profilesInput = part(z.object({ id, name: text(40), avatar_key: z.unknown().optional(), theme_color: z.unknown().optional(), at: date }), 50);
 const listsInput = part(z.object({ id, name: text(100), description: text(1000).nullable(), at: date, changed: date }), 500, { create: z.boolean() });
-const itemsInput = part(z.object({ list: id, type: kind, id: identity, video: identity.nullable(), title: text(512), poster: z.unknown(), year: text(100).nullable(), at: date }), 500);
+const itemsInput = part(z.object({ list: id, type: kind, id: identity, video: identity.nullable(), title: text(512), poster: z.unknown().optional(), year: text(100).nullable(), at: date }), 500);
 const historyInput = part(z.object({ type: kind, id: identity, video: identity.nullable(), watched: z.boolean(), position: seconds, duration: seconds.min(1).nullable(), created: date, at: date, dismissed: date.nullable() }), 500);
 const dismissalsInput = part(z.object({ type: z.enum(['movie', 'series']), id: identity, at: date }), 500);
 const clearedInput = part(z.object({ show: identity, video: identity, at: date }), 500);
 const openedInput = part(z.object({ at: date }), 1);
-const channelsInput = part(z.object({ id, key: z.unknown(), name: z.unknown(), number: z.unknown(), colour: z.unknown(), config: z.unknown(), aired: z.unknown() }), MAX_CHANNELS, { ...known, taken: z.array(id).max(1000).default([]) });
-const settingsInput = part(z.object({ layout: z.unknown(), playback: z.unknown(), automatic: z.unknown(), subtitles: z.unknown(), skip: z.boolean().nullable() }), 1, known);
-const playerInput = part(z.object({ type: plain(512), id: plain(512), value: z.unknown() }), 500);
+const channelsInput = part(z.object({ id, key: z.unknown().optional(), name: z.unknown().optional(), number: z.unknown().optional(), colour: z.unknown().optional(), config: z.unknown().optional(), aired: z.unknown().optional() }), MAX_CHANNELS, { ...known, taken: z.array(id).max(1000).default([]) });
+const settingsInput = part(z.object({ layout: z.unknown().optional(), playback: z.unknown().optional(), automatic: z.unknown().optional(), subtitles: z.unknown().optional(), skip: z.boolean().nullable() }), 1, known);
+const playerInput = part(z.object({ type: plain(512), id: plain(512), value: z.unknown().optional() }), 500);
 
 // A made for you channel that was kept says what it was made of, so another like it is not made. For You is never kept itself.
 const readyKey = z.string().regex(/^(?:films|short|genre:.{1,80})$/).nullable().catch(null);

@@ -460,7 +460,7 @@ export function integrationAuth(app, { db, publicOrigin }) {
       await rate("consent:" + req.user.id, 30);
       const input = z
         .object({
-          request: z.unknown(),
+          request: z.unknown().optional(),
           profile_id: z.string().max(100).optional(),
           approve: z.boolean(),
         })
