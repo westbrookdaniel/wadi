@@ -4,6 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { AddonRecord } from '@/api/types'
 import { toast } from '@/components/ui/toast-context'
 
+import { DiscardDialog } from './discard-dialog'
+
 // This is around every page, so the dialogs and what their forms need are loaded apart from it.
 // Not with `lazy`: React shows that late the first time, even when it has already been fetched.
 let DialogHost: typeof import('./dialogs').DialogHost | undefined
@@ -15,7 +17,7 @@ export type DialogKey = 'watchlistCreate' | 'watchlistSettings' | 'addonConfigur
 
 export type DialogParamsMap = {
   watchlistCreate: { initialName?: string; title?: string }
-  watchlistSettings: { listId: string; currentName: string; canDelete: boolean }
+  watchlistSettings: { listId: string; currentName: string; canDelete: boolean; /** How many titles go with it, if that is known. */ titles?: number }
   addonConfigure: { addon: AddonRecord }
 }
 
@@ -125,6 +127,7 @@ export function DialogManagerProvider({ children }: { children: React.ReactNode 
           onResolve={resolveActive}
         />
       ) : null}
+      <DiscardDialog />
     </DialogManagerContext.Provider>
   )
 }

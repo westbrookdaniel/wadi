@@ -14,6 +14,7 @@ import { useDesktopUpdate } from '@/hooks/use-desktop-update'
 import { useIsPhone } from '@/hooks/use-media-query'
 import { lazyPage } from '@/lib/lazy-page'
 import { appNavigationItem } from '@/lib/styles'
+import { discardThen } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 import { useAppStore } from '@/store/app-store'
 import { ProfileAvatar } from '../app-shell/profile-avatar'
@@ -38,14 +39,14 @@ export function ProfileMenu({ active }: { active: boolean }) {
   const navigate = useNavigate(), switchProfile = useSwitchProfile(), signOut = useSignOut(), update = useDesktopUpdate(), phone = useIsPhone()
   const busy = switchProfile.isPending || signOut.isPending
 
-  const choose = (profile: Profile) => { if (profile.id !== activeProfileId && !busy) switchProfile.mutate(profile.id, { onError: () => toast({ title: `Couldn’t switch to ${profile.name}. Please try again.`, tone: 'error' }) }) }
+  const choose = (profile: Profile) => { if (profile.id !== activeProfileId && !busy) discardThen(() => switchProfile.mutate(profile.id, { onError: () => toast({ title: `Couldn’t switch to ${profile.name}. Please try again.`, tone: 'error' }) })) }
   const add: Action | null = profiles.length && profiles.length < PROFILE_LIMIT ? { label: 'Add profile', icon: Plus, quiet: true, onSelect: () => setDialog('profile') } : null
   const actions: Action[] = [
     ...(update.state.kind === 'available' ? [{ label: `Update to ${update.state.version}`, icon: Download, onSelect: () => void update.run('download') }] : []),
     { label: 'Settings', icon: Settings, onSelect: () => void navigate({ to: '/settings' }) },
     { label: 'Addons', icon: Puzzle, onSelect: () => void navigate({ to: '/settings/addons' }) },
     ...(invites ? [{ label: 'Invite someone', icon: UserPlus, onSelect: () => setDialog('invite') }] : []),
-    { label: 'Sign out', icon: LogOut, onSelect: () => { if (!busy) signOut.mutate() } },
+    { label: 'Sign out', icon: LogOut, onSelect: () => { if (!busy) discardThen(() => signOut.mutate()) } },
   ]
   const avatar = (profile: Profile, className: string) => <ProfileAvatar name={profile.name} avatarKey={profile.avatar_key} themeColor={profile.theme_color} className={cn('shrink-0 border-0 shadow-none', className)} />
   const line = ({ label, icon: Icon, quiet }: Action) => <><span className="grid w-7 shrink-0 place-items-center text-muted-foreground"><Icon className="size-[18px]" aria-hidden="true" /></span><span className={cn('min-w-0 flex-1 truncate text-left', quiet && 'text-muted-foreground')}>{label}</span></>

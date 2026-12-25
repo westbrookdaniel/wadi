@@ -12,6 +12,7 @@ import { lookSchema, openDesktopSettings } from './desktop-settings.mjs';
 import { createUpdates } from './updates.mjs';
 import { assertTrustedMainFrame, registerCopyStreamLink } from './clipboard.mjs';
 import { openPlayerLink } from './player-link.mjs';
+import { askBeforeClosing } from './closing.mjs';
 import { claimSingleInstance } from './single-instance.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const config = JSON.parse(await readFile(join(here, '../desktop-config.json'), 'utf8'));
@@ -175,7 +176,22 @@ window.webContents.on('render-process-gone', (_event, { reason }) => {
   if (crashes.length <= 3) window.webContents.reload();
   else dialog.showErrorBox('Wadi keeps closing unexpectedly', 'Restart Wadi. If it happens again, choose another source for this video.');
 });
-await window.loadURL('wadi://app/');
+let finishing = false;
+askBeforeClosing({
+  app, window,
+  ask: () => dialog.showMessageBoxSync(window, { type: 'question', buttons: ['Keep editing', 'Discard'], defaultId: 0, cancelId: 0, noLink: true, message: 'Discard your changes?' }) === 1,
+  finish: () => {
+    if (finishing) return;
+    finishing = true; instance.quitting(); updates?.dispose(); authServer?.close();
+    // Whatever will not stop in time is left behind: until this copy has gone, no other can open.
+    void Promise.race([Promise.allSettled([apiRequests.dispose(), media.close()]), new Promise(done => setTimeout(done, 5000))]).finally(() => app.exit(0));
+  },
+});
+let closing = false;
+window.once('close', () => { closing = true; });
+// Closing it stops the loading, which is no failure: quitting is under way, and cleans up.
+await window.loadURL('wadi://app/').catch(error => { if (!closing) throw error; });
+if (closing) return;
 updates = createUpdates({
   repository: config.releaseRepository || 'westbrookdaniel/wadi', currentVersion: app.getVersion(),
   platform: process.platform, arch: process.arch, enabled: app.isPackaged,
@@ -185,11 +201,6 @@ updates = createUpdates({
 });
 if (process.platform !== 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Wadi', submenu: [{ label: 'Check for Updates…', click: () => void updates.check(true) }, { type: 'separator' }, { role: 'quit' }] }, { role: 'editMenu' }, { label: 'View', submenu: [{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, ...sizeItems(), { type: 'separator' }, { role: 'togglefullscreen' }, fullscreenPreference()] }]));
 app.on('window-all-closed', () => app.quit());
-let quitting = false;
-app.on('before-quit', event => { if (quitting) return; event.preventDefault(); updates?.dispose(); quitting = true; instance.quitting(); authServer?.close(); 
-  // Whatever will not stop in time is left behind: until this copy has gone, no other can open.
-  void Promise.race([Promise.allSettled([apiRequests.dispose(), media.close()]), new Promise(done => setTimeout(done, 5000))]).finally(() => app.exit(0));
-});
 
 }
 void app.whenReady().then(startDesktop).catch(error => { console.error(error); app.exit(1); });

@@ -74,6 +74,7 @@ export function WatchlistsPage({ onOpenMedia }: { onOpenMedia: (media: MediaPrev
       listId: activeList.id,
       currentName: activeList.name,
       canDelete: !activeList.is_default,
+      titles: items.data?.length,
     })
     if (result.action === 'save') {
       renameMutation.mutate({ listId: activeList.id, name: result.name })

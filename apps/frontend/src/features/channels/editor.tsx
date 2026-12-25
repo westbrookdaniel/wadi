@@ -8,9 +8,11 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
+import { discardThen, useUnsaved } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 
 import { AddTitles } from './add-titles'
+import { sameChannel, sameMix } from './changes'
 import { channelKeys, channelQuery, clockTime, deleteChannel, guideQuery, isMix, localTimeZone, mixNote, mixQuery, newMixSource, previewQuery, programmeLine, refreshGuide, saveChannel, sourceKey, tileColour, updateGuide, type ChannelConfig, type ChannelInput, type ChannelTitle, type Colour, type Guide, type MixSource, type Preview, type Source } from './channels'
 import { useSafeProgramme } from './use-safe-programme'
 import { MixSuggestion } from './mix-suggestion'
@@ -37,11 +39,13 @@ const countTitles = (sources: Source[]) => sources.reduce((count, source) => cou
 export function ChannelEditor({ id, like, ...props }: Props & { id?: string; like?: Like }) {
   const guide = useQuery(guideQuery())
   const channel = useQuery({ ...channelQuery(id ?? ''), enabled: Boolean(id) })
+  // What the draft began from. Anything loaded after that must not touch the draft.
+  const [initial, setInitial] = useState<ChannelInput>()
+  if (!initial && channel.data) { const { name, number, colour, sources, order, mode, timeZone, slots } = channel.data; setInitial({ name, number, colour, sources, order, mode, timeZone, slots }) }
+  if (!initial && !id && !guide.isLoading) setInitial(blank(guide.data, like))
+  if (initial) return <EditorForm id={id} initial={initial} {...props} />
   if (channel.error) return <div className="p-6"><ErrorState error={channel.error} onRetry={() => void channel.refetch()} /></div>
-  if (id ? !channel.data : guide.isLoading) return <div role="status" aria-label="Loading channel" className="grid gap-6 p-[50px] max-[800px]:p-[22px]"><Skeleton className="h-24 w-72" /><Skeleton className="h-40 w-full max-w-[780px]" /><Skeleton className="h-14 w-full max-w-[780px]" /></div>
-  const saved = channel.data
-  if (saved) return <EditorForm key={saved.id} id={saved.id} initial={{ name: saved.name, number: saved.number, colour: saved.colour, sources: saved.sources, order: saved.order, mode: saved.mode, timeZone: saved.timeZone, slots: saved.slots }} {...props} />
-  return <EditorForm initial={blank(guide.data, like)} {...props} />
+  return <div role="status" aria-label="Loading channel" className="grid gap-6 p-[50px] max-[800px]:p-[22px]"><Skeleton className="h-24 w-72" /><Skeleton className="h-40 w-full max-w-[780px]" /><Skeleton className="h-14 w-full max-w-[780px]" /></div>
 }
 
 function blank(guide?: Guide, like?: Like): ChannelInput {
@@ -62,6 +66,8 @@ function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: 
   const [reshuffled, setReshuffled] = useState(!id)
   // The mix being made or changed. One that was not added yet is still there on the way back to it.
   const [unfinished, setUnfinished] = useState(() => newMixSource())
+  // The mix last taken out of the channel. It waits there too, but nobody would miss it.
+  const [removed, setRemoved] = useState<MixSource>()
   // The one its page is about, until something else is opened: also just after it was added or removed.
   const [editing, setEditing] = useState<string>()
   // Where focus goes when a page over this one closes.
@@ -75,11 +81,13 @@ function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: 
   const shown = sources.length ? preview.data : undefined
   const save = useMutation({
     mutationFn: () => saveChannel({ ...draft, name: draft.name.trim(), seed: reshuffled ? seed : undefined }, id),
-    onSuccess: channel => { updateGuide(client, channel); client.removeQueries({ queryKey: channelKeys.detail(channel.id) }); onDone() },
+    onSuccess: channel => { updateGuide(client, channel); client.removeQueries({ queryKey: channelKeys.detail(channel.id) }) },
   })
   const remove = useMutation({ mutationFn: () => deleteChannel(id ?? ''), onSuccess: () => {
-    client.setQueryData<Guide>(channelKeys.guide, guide => guide && { ...guide, channels: guide.channels.filter(item => item.id !== id) }); void refreshGuide(client); onDone()
+    client.setQueryData<Guide>(channelKeys.guide, guide => guide && { ...guide, channels: guide.channels.filter(item => item.id !== id) }); void refreshGuide(client)
   } })
+  const begun = ![newMixSource(), removed].some(mix => mix && sameMix(mix, unfinished))
+  useUnsaved(!save.isSuccess && !remove.isSuccess && (begun || Boolean(id) && reshuffled || !sameChannel(draft, initial)))
   const toggle = (source: Source) => setDraft(current => ({ ...current, sources: current.sources.some(item => sourceKey(item) === sourceKey(source)) ? current.sources.filter(item => sourceKey(item) !== sourceKey(source)) : [...current.sources, source].slice(0, MAX_TITLES) }))
   const full = countTitles(draft.sources) >= MAX_TITLES
   const changeMix = useCallback((list: string, next: (source: MixSource) => MixSource) => {
@@ -94,14 +102,14 @@ function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: 
   if (add === 'mix' && another) {
     return <MixView key={mix?.list ?? unfinished.list} {...frame} tab="mix" source={mix ?? unfinished} added={Boolean(mix)}
       onChange={changeMix}
-      onAdd={() => { toggle(unfinished); setEditing(unfinished.list); setLeft(sourceKey(unfinished)); onView({}) }} onRemove={() => { if (mix) { toggle(mix); setUnfinished(mix) } setLeft('add'); onView({}) }} />
+      onAdd={() => { toggle(unfinished); setEditing(unfinished.list); setLeft(sourceKey(unfinished)); onView({}) }} onRemove={() => { if (mix) { toggle(mix); setUnfinished(mix); setRemoved(mix) } setLeft('add'); onView({}) }} />
   }
   if (add) return <AddTitles {...frame} tab={add === 'mix' ? 'titles' : add} chosen={draft.sources} onToggle={toggle} full={full} limit={MAX_TITLES} />
   const detail = draft.sources.find(source => sourceKey(source) === open)
-  return <form className="grid min-h-svh grid-cols-[minmax(0,1fr)_minmax(320px,600px)] max-[1100px]:grid-cols-1" onSubmit={event => { event.preventDefault(); if (ready && !save.isPending) save.mutate() }}>
+  return <form className="grid min-h-svh grid-cols-[minmax(0,1fr)_minmax(320px,600px)] max-[1100px]:grid-cols-1" onSubmit={event => { event.preventDefault(); if (ready && !save.isPending) save.mutate(undefined, { onSuccess: onDone }) }}>
     <div className="px-[60px] py-[50px] max-[800px]:px-[22px] max-[800px]:py-[22px]"><div className="max-w-[800px]">
       <header className="flex items-start gap-6 max-[800px]:gap-4">
-        <Button type="button" variant="ghost" size="icon-lg" aria-label="Back to the guide" onClick={onDone} className="mt-1 -ml-3 rounded-full"><ArrowLeft aria-hidden="true" /></Button>
+        <Button type="button" variant="ghost" size="icon-lg" aria-label="Back to the guide" onClick={() => discardThen(onDone)} className="mt-1 -ml-3 rounded-full"><ArrowLeft aria-hidden="true" /></Button>
         <span aria-hidden="true" className={cn('grid size-[94px] shrink-0 place-items-center overflow-hidden rounded-2xl text-5xl font-semibold text-black/80 tabular-nums max-[800px]:size-[68px] max-[800px]:text-3xl', numberText.length > 2 && 'text-3xl max-[800px]:text-2xl', tileColour[draft.colour])}>{numberText}</span>
         <div className="min-w-0 flex-1">
           <input aria-label="Channel name" placeholder="Channel name" maxLength={40} autoFocus={!id && !left} value={draft.name} onChange={event => change({ name: event.target.value })} className="w-full min-w-0 rounded-md bg-transparent !text-[44px] !leading-[1.15] !font-semibold !tracking-tight max-[800px]:!text-[28px] outline-none placeholder:text-muted-foreground/60 focus-visible:underline focus-visible:decoration-ring focus-visible:decoration-2 focus-visible:underline-offset-8" />
@@ -165,7 +173,7 @@ function EditorForm({ id, initial, slots, add, onView, onDone }: Props & { id?: 
       onSeasons={seasons => change({ sources: draft.sources.map(source => source === detail && !('list' in source) ? { ...source, seasons } : source) })} onRemove={() => { toggle(detail); setOpen(null) }} /> : null}</DialogContent></Dialog>
     <Dialog open={deleting} onOpenChange={setDeleting}><DialogContent><div><DialogTitle>Delete {initial.name}?</DialogTitle><DialogDescription className="mt-2">Its lineup goes too. Your watch history and lists stay as they are.</DialogDescription></div>
       {remove.error ? <p role="alert" className="text-destructive">{remove.error.message}</p> : null}
-      <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={() => setDeleting(false)}>Cancel</Button><Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>Delete channel</Button></div></DialogContent></Dialog>
+      <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={() => setDeleting(false)}>Cancel</Button><Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate(undefined, { onSuccess: onDone })}>Delete channel</Button></div></DialogContent></Dialog>
   </form>
 }
 

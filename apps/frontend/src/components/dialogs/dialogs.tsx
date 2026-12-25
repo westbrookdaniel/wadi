@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { z } from 'zod'
 
@@ -9,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { canSubmitForm, fieldError, fieldErrorClass } from '@/lib/form'
 import { notALogin } from '@/lib/passwords'
+import { discardThen } from '@/lib/unsaved'
 import type { ActiveDialogItem, DialogKey, DialogParamsMap, DialogResultMap } from './dialog-manager'
 
 const createListSchema = z.object({ name: z.string().trim().min(1, 'Enter a list name.') })
@@ -111,6 +113,24 @@ function WatchlistSettingsDialog({
     validators: { onSubmit: renameListSchema },
     onSubmit: ({ value }) => onResolve({ action: 'save', name: value.name }),
   })
+  const [deleting, setDeleting] = useState(false)
+
+  if (deleting) {
+    return (
+      <Dialog open onOpenChange={(open) => !open && onResolve({ action: 'cancel' })}>
+        <DialogContent {...(params.titles ? undefined : { 'aria-describedby': undefined })}>
+          <DialogHeader>
+            <DialogTitle className="[overflow-wrap:anywhere]">Delete {params.currentName}?</DialogTitle>
+            {params.titles ? <DialogDescription>{params.titles === 1 ? 'The title on it goes too.' : `The ${params.titles} titles on it go too.`}</DialogDescription> : null}
+          </DialogHeader>
+          <DialogFooter>
+            <Button autoFocus variant="secondary" type="button" onClick={() => setDeleting(false)}>Cancel</Button>
+            <Button variant="destructive" type="button" onClick={() => onResolve({ action: 'delete' })}>Delete list</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )
+  }
 
   return (
     <Dialog open onOpenChange={(open) => !open && onResolve({ action: 'cancel' })}>
@@ -137,7 +157,7 @@ function WatchlistSettingsDialog({
           </form.Field>
           <DialogFooter className="justify-between">
             {params.canDelete ? (
-              <Button variant="destructive" type="button" onClick={() => onResolve({ action: 'delete' })}>
+              <Button variant="destructive" type="button" onClick={() => setDeleting(true)}>
                 Delete
               </Button>
             ) : (
@@ -177,7 +197,7 @@ function AddonConfigureDialog({
   })
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onResolve({ action: 'cancel' })}>
+    <Dialog open onOpenChange={(open) => !open && discardThen(() => onResolve({ action: 'cancel' }), !form.state.isDefaultValue)}>
       <ReturnFocusDialogContent>
         <DialogHeader>
           <DialogTitle className="[overflow-wrap:anywhere]">Set up {addon.manifest.name ?? 'addon'}</DialogTitle>

@@ -5,11 +5,13 @@ import { DropdownMenu } from 'radix-ui'
 import { createInvite, deleteInvite, invitesQuery, queryKeys } from '@/api/queries'
 import type { Invite, NewInvite } from '@/api/types'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, ReturnFocusDialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useAfterClose } from '@/hooks/use-after-close'
 import { desktopBridge } from '@/lib/desktop'
 import { notALogin } from '@/lib/passwords'
+import { discardThen } from '@/lib/unsaved'
 import { cn } from '@/lib/utils'
 import { inviteDetails, inviteTitle, linkSummary, parseEntries } from './invite-text'
 
@@ -20,18 +22,18 @@ const alertText = 'text-sm text-destructive [overflow-wrap:anywhere]'
 /** Makes and manages the admin's invites. Mount it to open it. */
 export function InviteDialog({ onClose }: { onClose: () => void }) {
   const client = useQueryClient(), invites = useQuery(invitesQuery())
-  const [making, setMaking] = useState(false), [ready, setReady] = useState<Invite | null>(null)
+  const [making, setMaking] = useState(false), [ready, setReady] = useState<Invite | null>(null), [entries, setEntries] = useState<string[]>([])
   const opener = useRef<Element | null>(null)
   const setItems = (change: (items: Invite[]) => Invite[]) => client.setQueryData<Invite[]>(queryKeys.invites, items => items && change(items))
   const items = invites.data
 
   const [title, content] = ready ? ['Your link is ready', <ReadyLink key="ready" invite={ready} onDone={onClose} />]
-    : making || items?.length === 0 ? ['Invite someone', <NewInviteForm key="new" onCreated={invite => { setItems(items => [invite, ...items]); setReady(invite) }} />]
+    : making || items?.length === 0 ? ['Invite someone', <NewInviteForm key="new" entries={entries} setEntries={setEntries} onCreated={invite => { setItems(items => [invite, ...items]); setReady(invite) }} />]
     : items ? ['Invites', <InviteList key="list" items={items} onNew={() => setMaking(true)} onRemoved={id => setItems(items => items.filter(item => item.id !== id))} />]
     : ['Invites', invites.isError ? <div key="error" role="alert" className="grid justify-items-start gap-3"><p>Couldn’t load your invites. {invites.error.message}</p><Button variant="secondary" onClick={() => void invites.refetch()}>Try again</Button></div>
       : <div key="loading" role="status" aria-label="Loading your invites" className="grid gap-4"><Skeleton className="h-12 rounded-xl" /><Skeleton className="h-10" /><Skeleton className="h-10" /></div>]
 
-  return <Dialog open onOpenChange={open => { if (!open) onClose() }}>
+  return <Dialog open onOpenChange={open => { if (!open) discardThen(onClose, entries.length > 0 && !ready) }}>
     <DialogContent aria-describedby={undefined} className="gap-6 rounded-[22px] p-5 text-[15px] sm:max-w-[500px] sm:p-7"
       onOpenAutoFocus={event => { opener.current = document.activeElement; event.preventDefault(); if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus() }}
       onCloseAutoFocus={event => { event.preventDefault(); if (opener.current instanceof HTMLElement) opener.current.focus() }}>
@@ -41,9 +43,9 @@ export function InviteDialog({ onClose }: { onClose: () => void }) {
   </Dialog>
 }
 
-function NewInviteForm({ onCreated }: { onCreated: (invite: Invite) => void }) {
+function NewInviteForm({ entries, setEntries, onCreated }: { entries: string[]; setEntries: (entries: string[]) => void; onCreated: (invite: Invite) => void }) {
   const [certain, setCertain] = useState(false)
-  const [entries, setEntries] = useState<string[]>([]), [text, setText] = useState(''), [entryProblem, setEntryProblem] = useState('')
+  const [text, setText] = useState(''), [entryProblem, setEntryProblem] = useState('')
   // Until it is chosen, one person for an open link and no limit for named people.
   const [chosenLimit, setChosenLimit] = useState<string | null>(null), [amount, setAmount] = useState(''), [amountProblem, setAmountProblem] = useState('')
   const [days, setDays] = useState('7')
@@ -164,19 +166,23 @@ function CopyResult({ state, url }: { state: 'idle' | 'copied' | 'failed'; url?:
 }
 
 function InviteList({ items, onNew, onRemoved }: { items: Invite[]; onNew: () => void; onRemoved: (id: string) => void }) {
-  const [message, setMessage] = useState('')
-  const remove = useMutation({ mutationFn: (invite: Invite) => deleteInvite(invite.id), onSuccess: (_, invite) => { onRemoved(invite.id); setMessage(invite.status === 'active' ? 'Link turned off.' : 'Invite removed.') } })
+  const [message, setMessage] = useState(''), [asking, setAsking] = useState<Invite | null>(null)
+  const remove = useMutation({ mutationFn: (invite: Invite) => deleteInvite(invite.id), onSettled: () => setAsking(null), onSuccess: (_, invite) => { onRemoved(invite.id); setMessage(invite.status === 'active' ? 'Link turned off.' : 'Invite removed.') } })
   return <div className="grid min-w-0 gap-4">
     <Button type="button" className={wide} onClick={onNew}><Plus aria-hidden="true" />New invite</Button>
-    <ul className="grid grid-cols-1">{items.map(invite => <InviteRow key={invite.id} invite={invite} busy={remove.isPending} onRemove={() => { setMessage(''); remove.mutate(invite) }} />)}</ul>
+    <ul className="grid grid-cols-1">{items.map(invite => <InviteRow key={invite.id} invite={invite} busy={remove.isPending} onRemove={() => { setMessage(''); if (invite.status === 'active') setAsking(invite); else remove.mutate(invite) }} />)}</ul>
     {remove.error ? <p role="alert" className={alertText}>{remove.error.message}</p> : null}
     <p role="status" className="sr-only">{message}</p>
+    <Dialog open={Boolean(asking)} onOpenChange={open => { if (!open && !remove.isPending) setAsking(null) }}><ReturnFocusDialogContent aria-describedby={undefined}>
+      <DialogHeader><DialogTitle>Turn off this link?</DialogTitle></DialogHeader>
+      <DialogFooter><Button variant="secondary" type="button" disabled={remove.isPending} onClick={() => setAsking(null)}>Cancel</Button><Button variant="destructive" type="button" disabled={remove.isPending} onClick={() => { if (asking) remove.mutate(asking) }}>Turn off</Button></DialogFooter>
+    </ReturnFocusDialogContent></Dialog>
   </div>
 }
 
 const rowButton = 'size-11 rounded-full text-muted-foreground'
 function InviteRow({ invite, busy, onRemove }: { invite: Invite; busy: boolean; onRemove: () => void }) {
-  const { state, copy } = useCopy(invite.url)
+  const { state, copy } = useCopy(invite.url), { afterClose, onCloseAutoFocus } = useAfterClose()
   const active = invite.status === 'active', title = inviteTitle(invite)
   return <li className="grid grid-cols-1 gap-1 border-t border-border py-2.5">
     <div className="flex items-center">
@@ -187,8 +193,8 @@ function InviteRow({ invite, busy, onRemove }: { invite: Invite; busy: boolean; 
       {active ? <Button type="button" variant="ghost" size="icon-lg" className={rowButton} aria-label={`Copy link: ${title}`} onClick={() => void copy()}>{state === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</Button> : null}
       <DropdownMenu.Root>
         <DropdownMenu.Trigger asChild><Button type="button" variant="ghost" size="icon-lg" className={cn(rowButton, '-mr-2')} disabled={busy} aria-label={`Options: ${title}`}><Ellipsis aria-hidden="true" /></Button></DropdownMenu.Trigger>
-        <DropdownMenu.Portal><DropdownMenu.Content align="end" sideOffset={4} collisionPadding={12} className="z-50 min-w-40 rounded-xl border border-border bg-popover p-1.5 text-[15px] text-popover-foreground shadow-xl outline-none">
-          <DropdownMenu.Item className={cn('flex min-h-11 cursor-default items-center rounded-lg px-3 font-medium outline-none select-none data-[highlighted]:bg-muted', active && 'text-destructive')} onSelect={onRemove}>{active ? 'Turn off' : 'Remove'}</DropdownMenu.Item>
+        <DropdownMenu.Portal><DropdownMenu.Content onCloseAutoFocus={onCloseAutoFocus} align="end" sideOffset={4} collisionPadding={12} className="z-50 min-w-40 rounded-xl border border-border bg-popover p-1.5 text-[15px] text-popover-foreground shadow-xl outline-none">
+          <DropdownMenu.Item className={cn('flex min-h-11 cursor-default items-center rounded-lg px-3 font-medium outline-none select-none data-[highlighted]:bg-muted', active && 'text-destructive')} onSelect={() => afterClose(onRemove)}>{active ? 'Turn off' : 'Remove'}</DropdownMenu.Item>
         </DropdownMenu.Content></DropdownMenu.Portal>
       </DropdownMenu.Root>
     </div>

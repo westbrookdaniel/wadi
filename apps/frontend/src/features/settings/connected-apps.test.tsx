@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { apiRequest } from '@/api/client'
@@ -30,6 +30,9 @@ it('requires an explicit profile, creates scoped keys and forgets the one-time s
   await user.selectOptions(screen.getByRole('combobox', { name: 'API key expiry' }), '30')
   await user.click(screen.getByRole('button', { name: 'Create key' }))
   expect(await screen.findByRole('textbox', { name: 'New API key' })).toHaveValue('synthetic-one-time-key')
+  // It is never shown again, so nothing but its own buttons closes it.
+  await user.keyboard('{Escape}'); fireEvent.pointerDown(document.querySelector('[data-slot="dialog-overlay"]')!)
+  expect(screen.getByRole('textbox', { name: 'New API key' })).toBeInTheDocument()
   expect(apiRequest).toHaveBeenCalledWith('/api/account/integrations', { method: 'POST', body: { name: 'My automation', profile_id: 'qa-second', scope: 'library:read library:write', expires_in_days: 30 } })
   await user.click(screen.getByRole('button', { name: 'Done' }))
   expect(screen.queryByRole('textbox', { name: 'New API key' })).toBeNull()

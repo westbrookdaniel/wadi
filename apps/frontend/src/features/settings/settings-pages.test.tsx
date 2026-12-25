@@ -400,8 +400,19 @@ describe('Addons', () => {
     await option('Sample Streams', 'Set up')
     const dialog = await screen.findByRole('dialog')
     await user.type(within(dialog).getByRole('textbox'), 'north')
+    // Escape asks about what was typed.
+    await user.keyboard('{Escape}'); await user.click(await screen.findByRole('button', { name: 'Keep editing' }))
+    expect(within(dialog).getByRole('textbox')).toHaveValue('north')
+    // It comes back with what was typed when saving failed.
+    app.before(call => { if (call.path.endsWith('/configure')) throw new Error('Offline') })
     await user.click(within(dialog).getByRole('button', { name: /Save/ }))
-    await waitFor(() => expect(app.writes('/api/addons/sample-streams/configure')).toMatchObject([{ body: { region: 'north' } }]))
+    await user.click(await screen.findByRole('button', { name: 'Try again' }))
+    app.before(() => {})
+    const again = await screen.findByRole('dialog'); expect(within(again).getByRole('textbox')).toHaveValue('north')
+    await user.click(within(again).getByRole('button', { name: /Save/ }))
+    await waitFor(() => expect(app.api.state.addons.find(addon => addon.id === 'sample-streams')).toMatchObject({ config: { region: 'north' } }))
+    // Nothing was typed this time.
+    await option('Sample Streams', 'Set up'); await screen.findByRole('dialog'); await user.keyboard('{Escape}'); await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await option('Film Shelf', 'Copy link')
     expect(await navigator.clipboard.readText()).toBe('https://film-shelf.example.test/manifest.json')
     await option('Film Shelf', 'Move down')
